@@ -96,6 +96,18 @@ jobs:
           pwsh -File scripts/package-win.ps1 -Version ${{
           steps.version.outputs.version }} -SkipBuild -Installer
 
+      - name: Build clipboard helper
+        run: cargo build --release --locked -p xboct-log-clipboard
+
+      - name: Stage clipboard helper
+        shell: pwsh
+        run: |
+          $targetDir = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
+          $source = Join-Path $targetDir "release\xboct-log-clipboard.exe"
+          $destination = "vscode-extension\bin\win32-x64"
+          New-Item -ItemType Directory -Force $destination | Out-Null
+          Copy-Item $source (Join-Path $destination "xboct-log-clipboard.exe")
+
       - name: Build extension
         run: |
           npm --prefix vscode-extension install --no-audit --no-fund --no-package-lock

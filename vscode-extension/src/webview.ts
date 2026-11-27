@@ -8,6 +8,7 @@ import {
 	serverUrl,
 	VIEW_TYPE,
 } from "./config";
+import { debugLog } from "./debug-log";
 import { openRepoFile } from "./repo";
 import {
 	ensureStarted,
@@ -125,8 +126,15 @@ function attach(
 				requestId?: unknown;
 				png?: unknown;
 			};
+			debugLog(
+				"webview copy-image",
+				`requestId=${typeof requestId === "string" ? requestId : "none"} png=${
+					typeof png === "string" ? png.length : "none"
+				}`,
+			);
 			if (typeof requestId === "string" && typeof png === "string") {
 				void copyImageToClipboard(png).then((ok) => {
+					debugLog("webview reply", `requestId=${requestId} ok=${ok}`);
 					void panel.webview.postMessage({
 						type: "xboct-log:copy-image-result",
 						requestId,

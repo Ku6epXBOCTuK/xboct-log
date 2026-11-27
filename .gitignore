@@ -46,6 +46,7 @@ vite.config.ts.timestamp-*
 /blob-report/
 
 # VS Code extension
+/vscode-extension/bin
 /vscode-extension/node_modules
 /vscode-extension/out
 *.vsix

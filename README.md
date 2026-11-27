@@ -207,8 +207,8 @@ install the generated `.vsix`. Settings: `xboctLog.autoStart`,
 
 Copying an attachment image from the webview needs the OS clipboard: the page
 cannot write an image itself, so the extension host does it, and on Windows a
-warm `powershell.exe` helper starts with the extension. Details and fallbacks
-are in `vscode-extension/README.md`.
+small `xboct-log-clipboard` binary shipped in the VSIX runs as a warm helper.
+Details and fallbacks are in `vscode-extension/README.md`.
 
 ## Notes
 

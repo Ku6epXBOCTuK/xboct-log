@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/clipboard",
     "crates/core",
     "crates/ops",
     "crates/server",
@@ -38,6 +39,8 @@ axum = "0.8.9"
 tower-http = "0.7.1"
 tower = "0.5.3"
 mime_guess = "2"
+arboard = "3.7"
+image = { version = "0.25", default-features = false, features = ["png"] }
 rmcp = { version = "=3.9.0", features = ["server", "transport-streamable-http-server"] }
 base64 = "0.23.1"
 tracing = "0.1.41"

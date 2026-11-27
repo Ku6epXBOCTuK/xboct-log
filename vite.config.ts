@@ -71,6 +71,14 @@ export default defineConfig(() => {
 						exclude: ["src/**/*.svelte.{test,spec}.{js,ts}"],
 					},
 				},
+				{
+					test: {
+						name: "extension",
+						environment: "node",
+						expect: { requireAssertions: true },
+						include: ["vscode-extension/src/**/*.{test,spec}.{js,ts}"],
+					},
+				},
 			],
 		},
 	};

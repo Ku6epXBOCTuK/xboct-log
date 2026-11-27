@@ -1,5 +1,9 @@
 import * as vscode from "vscode";
-import { ensureClipboardHelper, stopClipboardHelper } from "./clipboard";
+import {
+	configureClipboardHelper,
+	ensureClipboardHelper,
+	stopClipboardHelper,
+} from "./clipboard";
 import { VIEW_TYPE } from "./config";
 import { stopServer } from "./server";
 import {
@@ -12,6 +16,7 @@ import {
 } from "./webview";
 
 export function activate(context: vscode.ExtensionContext): void {
+	configureClipboardHelper(context.extensionPath);
 	context.subscriptions.push(
 		vscode.commands.registerCommand(`${VIEW_TYPE}.open`, () => {
 			void openBoard(context);

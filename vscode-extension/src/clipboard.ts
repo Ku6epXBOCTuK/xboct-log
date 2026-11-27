@@ -1,41 +1,13 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { debugLog } from "./debug-log";
 
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const PNG_SIGNATURE = "89504e470d0a1a0a";
 const CLIPBOARD_TIMEOUT_MS = 10_000;
-
-const HELPER_SCRIPT = `
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-$ErrorActionPreference = 'Stop'
-$probe = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
-$probeStream = New-Object System.IO.MemoryStream(,$probe)
-$probeImage = [System.Drawing.Image]::FromStream($probeStream)
-$probeImage.Dispose()
-$probeStream.Dispose()
-$clipboardType = [System.Windows.Forms.Clipboard]
-[Console]::Out.WriteLine('ready')
-[Console]::Out.Flush()
-while ($true) {
-	$line = [Console]::In.ReadLine()
-	if ($null -eq $line) { break }
-	try {
-		$bytes = [Convert]::FromBase64String($line)
-		$stream = New-Object System.IO.MemoryStream(,$bytes)
-		$image = [System.Drawing.Image]::FromStream($stream)
-		[System.Windows.Forms.Clipboard]::SetImage($image)
-		$image.Dispose()
-		$stream.Dispose()
-		[Console]::Out.WriteLine('ok')
-	} catch {
-		[Console]::Out.WriteLine('err ' + $_.Exception.Message)
-	}
-	[Console]::Out.Flush()
-}
-`;
 
 interface ClipboardHelper {
 	process: ChildProcess;
@@ -44,23 +16,49 @@ interface ClipboardHelper {
 }
 
 let clipboardHelper: ClipboardHelper | undefined;
+let helperCommand: { name: string; args: string[] } | undefined;
+
+export function configureClipboardHelper(extensionPath: string): void {
+	const platform = `${process.platform}-${process.arch}`;
+	const name =
+		process.platform === "win32"
+			? "xboct-log-clipboard.exe"
+			: "xboct-log-clipboard";
+	const path = join(extensionPath, "bin", platform, name);
+	const found = existsSync(path);
+	helperCommand = found ? { name: path, args: [] } : undefined;
+	debugLog("configure", `${path} found=${found}`);
+}
 
 export async function copyImageToClipboard(png: string): Promise<boolean> {
 	const data = Buffer.from(png, "base64");
-	if (data.byteLength === 0 || data.byteLength > MAX_IMAGE_BYTES) return false;
-	if (data.subarray(0, 8).toString("hex") !== PNG_SIGNATURE) return false;
+	if (data.byteLength === 0 || data.byteLength > MAX_IMAGE_BYTES) {
+		debugLog("copyImage", `rejected: size=${data.byteLength}`);
+		return false;
+	}
+	if (data.subarray(0, 8).toString("hex") !== PNG_SIGNATURE) {
+		debugLog("copyImage", "rejected: not a png");
+		return false;
+	}
+	debugLog(
+		"copyImage",
+		`valid png, bytes=${data.byteLength}, platform=${process.platform}`,
+	);
 	if (process.platform === "win32" && (await copyWithHelper(png))) return true;
 	return copyWithCommand(data);
 }
 
 async function copyWithCommand(data: Buffer): Promise<boolean> {
+	debugLog("fallback", `enter, bytes=${data.byteLength}`);
 	const folder = await mkdtemp(join(tmpdir(), "xboct-log-"));
 	const file = join(folder, "image.png");
 	try {
 		await writeFile(file, data);
 		await setClipboardImage(file);
+		debugLog("fallback", "done");
 		return true;
 	} catch (error) {
+		debugLog("fallback failed", String(error));
 		console.warn("xboct-log: cannot copy the image", error);
 		return false;
 	} finally {
@@ -70,15 +68,17 @@ async function copyWithCommand(data: Buffer): Promise<boolean> {
 
 export function ensureClipboardHelper(): ClipboardHelper | undefined {
 	if (clipboardHelper !== undefined) return clipboardHelper;
-	const encoded = Buffer.from(HELPER_SCRIPT, "utf16le").toString("base64");
+	const command = helperCommand;
+	if (command === undefined) return undefined;
 	let child: ChildProcess;
 	try {
-		child = spawn(
-			"powershell.exe",
-			["-NoProfile", "-NonInteractive", "-Sta", "-EncodedCommand", encoded],
-			{ windowsHide: true, stdio: ["pipe", "pipe", "ignore"] },
-		);
+		child = spawn(command.name, command.args, {
+			windowsHide: true,
+			stdio: ["pipe", "pipe", "ignore"],
+		});
+		debugLog("spawn", `${command.name} pid=${child.pid ?? "none"}`);
 	} catch (error) {
+		debugLog("spawn failed", String(error));
 		console.warn("xboct-log: cannot start the clipboard helper", error);
 		return undefined;
 	}
@@ -90,6 +90,7 @@ export function ensureClipboardHelper(): ClipboardHelper | undefined {
 		while (end !== -1) {
 			const line = helper.buffer.slice(0, end).trim();
 			helper.buffer = helper.buffer.slice(end + 1);
+			debugLog("helper line", `${line} pending=${helper.pending.length}`);
 			if (line !== "ready") helper.pending.shift()?.(line === "ok");
 			end = helper.buffer.indexOf("\n");
 		}
@@ -114,16 +115,22 @@ export function stopClipboardHelper(): void {
 
 function copyWithHelper(png: string): Promise<boolean> {
 	const helper = ensureClipboardHelper();
-	if (helper === undefined) return Promise.resolve(false);
+	if (helper === undefined) {
+		debugLog("helper unavailable", "no helper command");
+		return Promise.resolve(false);
+	}
 	return new Promise((resolve) => {
 		const timer = setTimeout(() => {
+			debugLog("helper timeout", `pending=${helper.pending.length}`);
 			stopClipboardHelper();
 			resolve(false);
 		}, CLIPBOARD_TIMEOUT_MS);
 		helper.pending.push((copied) => {
 			clearTimeout(timer);
+			debugLog("helper result", String(copied));
 			resolve(copied);
 		});
+		debugLog("helper stdin", `chars=${png.length}`);
 		helper.process.stdin?.write(`${png}\n`);
 	});
 }

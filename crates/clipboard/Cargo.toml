@@ -1,0 +1,19 @@
+[package]
+name = "xboct-log-clipboard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "xboct_log_clipboard"
+path = "src/lib.rs"
+
+[[bin]]
+name = "xboct-log-clipboard"
+path = "src/main.rs"
+
+[dependencies]
+arboard.workspace = true
+base64.workspace = true
+image.workspace = true
