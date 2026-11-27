@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CLIENT_ID } from "./id.ts";
 import { CLIENT_HEADER } from "#lib/types.ts";
+import { CLIENT_ID } from "./id.ts";
 import { createRemoteFetch, installRemoteFetch } from "./remote-fetch.ts";
 
 const TIMEOUT_MS = 20;
 const retryDelaysMs = [5];
 
 function hanging(signal?: AbortSignal | null): Promise<Response> {
+	if (signal?.aborted) {
+		return Promise.reject(signal.reason);
+	}
 	return new Promise((_, reject) => {
 		signal?.addEventListener("abort", () => reject(signal.reason), {
 			once: true,
@@ -106,7 +109,7 @@ describe("createRemoteFetch", () => {
 	it("does not retry when the caller aborts", async () => {
 		const controller = new AbortController();
 		const base = vi.fn<typeof fetch>().mockImplementation((_input, init) => {
-			setTimeout(() => controller.abort(), 0);
+			queueMicrotask(() => controller.abort());
 			return hanging(init?.signal);
 		});
 		const fetch = createRemoteFetch(options(base));

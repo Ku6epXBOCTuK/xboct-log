@@ -172,6 +172,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn waits_for_a_concurrent_writer() {
+        let dir = scratch_dir();
+        let db = Db::open(dir.join("tasks.db")).await.unwrap();
+        sqlx::query("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        let mut holder = db.pool().acquire().await.unwrap();
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let pool = db.pool().clone();
+        let mut writer = tokio::spawn(async move {
+            let mut connection = pool.acquire().await.unwrap();
+            started_tx.send(()).unwrap();
+            sqlx::query("INSERT INTO notes (body) VALUES ('waits')")
+                .execute(&mut *connection)
+                .await
+        });
+
+        started_rx.await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), &mut writer)
+                .await
+                .is_err(),
+            "the second writer must wait for the lock"
+        );
+
+        sqlx::query("ROLLBACK").execute(&mut *holder).await.unwrap();
+        drop(holder);
+
+        let result = tokio::time::timeout(Duration::from_secs(5), writer)
+            .await
+            .unwrap()
+            .unwrap();
+        result.unwrap();
+
+        let body: String = sqlx::query_scalar("SELECT body FROM notes")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(body, "waits");
+
+        db.close().await;
+        remove_scratch_dir(dir).await;
+    }
+
+    #[tokio::test]
     async fn commits_a_transaction() {
         let db = memory_db().await;
 
