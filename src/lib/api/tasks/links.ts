@@ -1,12 +1,12 @@
+import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
 import type { Task, TaskWithChanges } from "#lib/types.ts";
-import { client, unwrap } from "#lib/api/system/client.ts";
 
 export async function addBlocker(input: {
 	task_id: string;
 	blocked_by: string;
 }): Promise<TaskWithChanges> {
-	return unwrap<TaskWithChanges>(
-		await client.POST("/api/tasks_add_blocker", { body: input }),
+	return unwrap(
+		await client.POST(apiPath("tasks_add_blocker"), { body: input }),
 	);
 }
 
@@ -14,8 +14,8 @@ export async function removeBlocker(input: {
 	task_id: string;
 	blocked_by: string;
 }): Promise<TaskWithChanges> {
-	return unwrap<TaskWithChanges>(
-		await client.POST("/api/tasks_remove_blocker", { body: input }),
+	return unwrap(
+		await client.POST(apiPath("tasks_remove_blocker"), { body: input }),
 	);
 }
 
@@ -26,9 +26,7 @@ export async function addLink(input: {
 	link_type: LinkType;
 	target: string;
 }): Promise<TaskWithChanges> {
-	return unwrap<TaskWithChanges>(
-		await client.POST("/api/tasks_add_link", { body: input }),
-	);
+	return unwrap(await client.POST(apiPath("tasks_add_link"), { body: input }));
 }
 
 export async function removeLink(input: {
@@ -36,8 +34,8 @@ export async function removeLink(input: {
 	link_type: LinkType;
 	target: string;
 }): Promise<TaskWithChanges> {
-	return unwrap<TaskWithChanges>(
-		await client.POST("/api/tasks_remove_link", { body: input }),
+	return unwrap(
+		await client.POST(apiPath("tasks_remove_link"), { body: input }),
 	);
 }
 

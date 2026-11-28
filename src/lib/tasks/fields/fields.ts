@@ -1,3 +1,4 @@
+import { openChildren } from "#lib/tasks/progress/epic-progress.ts";
 import { hasLinks, type TaskLinkDraft } from "#lib/tasks/relations/links.ts";
 import {
 	CLOSED_STATUSES,
@@ -7,7 +8,6 @@ import {
 	type Scope,
 	type Task,
 } from "#lib/types.ts";
-import { openChildren } from "#lib/tasks/progress/epic-progress.ts";
 
 export type TaskPatch = Partial<
 	Pick<
@@ -67,7 +67,7 @@ export function draftHasContent(
 ): boolean {
 	return (
 		title.trim() !== "" ||
-		values.description.trim() !== "" ||
+		(values.description ?? "").trim() !== "" ||
 		values.tags.some((tag) => tag.trim() !== "") ||
 		advancedFilledCount(values) > 0 ||
 		(links !== undefined && hasLinks(links))

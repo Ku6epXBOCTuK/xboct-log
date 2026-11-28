@@ -30,7 +30,7 @@ import type {
 export interface NewTaskInput {
 	project_id: string;
 	title: string;
-	description?: string;
+	description?: string | null;
 	status?: Status;
 	priority?: Priority;
 	is_epic?: boolean;

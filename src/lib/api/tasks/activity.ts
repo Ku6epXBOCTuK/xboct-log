@@ -1,6 +1,7 @@
-import type { ActivityItem, ActivityLogItem } from "#lib/types.ts";
-import { client, unwrap } from "#lib/api/system/client.ts";
 import type { operations } from "#lib/api/schema.d.ts";
+import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
+import { requireChanges } from "#lib/api/system/guards.ts";
+import type { ActivityItem, ActivityLogItem } from "#lib/types.ts";
 
 type ActivitySearch =
 	operations["activity_list"]["requestBody"]["content"]["application/json"];
@@ -14,9 +15,16 @@ export async function getTaskHistory(input: {
 	task_id: string;
 	limit?: number;
 }): Promise<TaskHistoryPage> {
-	return unwrap<TaskHistoryPage>(
-		await client.POST("/api/tasks_history", { body: input }),
+	const page = unwrap(
+		await client.POST(apiPath("tasks_history"), { body: input }),
 	);
+	return {
+		...page,
+		items: page.items.map((item) => ({
+			...item,
+			changes: requireChanges(item.changes, "tasks_history"),
+		})),
+	};
 }
 
 export type ActivityLogPage = {
@@ -37,7 +45,14 @@ export async function listActivityLog(
 		offset?: number;
 	} = {},
 ): Promise<ActivityLogPage> {
-	return unwrap<ActivityLogPage>(
-		await client.POST("/api/activity_list", { body: input }),
+	const page = unwrap(
+		await client.POST(apiPath("activity_list"), { body: input }),
 	);
+	return {
+		...page,
+		items: page.items.map((item) => ({
+			...item,
+			changes: requireChanges(item.changes, "activity_list"),
+		})),
+	};
 }

@@ -50,8 +50,8 @@
 		openExternal(new URL(fileUrl(item), location.href).href);
 	}
 
-	function deletedLabel(value: string | null): string {
-		if (value === null) return "";
+	function deletedLabel(value: string | null | undefined): string {
+		if (value === null || value === undefined) return "";
 		const date = new Date(value);
 		if (Number.isNaN(date.getTime())) return "";
 		const time = date.toLocaleTimeString(undefined, {

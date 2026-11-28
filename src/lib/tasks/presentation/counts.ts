@@ -1,9 +1,9 @@
 import {
 	ACTIVE_STATUSES,
-	STATUSES,
 	type EpicSummary,
 	type Project,
 	type Scope,
+	STATUSES,
 } from "#lib/types.ts";
 
 export type StatusCounts = Record<string, number>;
@@ -57,8 +57,8 @@ export function summarize(
 	return groupsOf(mergeCounts(counts, fromEpics));
 }
 
-export function activeCount(counts: StatusCounts | undefined): number {
-	if (counts === undefined) return 0;
+export function activeCount(counts: StatusCounts | null | undefined): number {
+	if (counts === undefined || counts === null) return 0;
 
 	return ACTIVE_STATUSES.reduce(
 		(sum, status) => sum + (counts[status] ?? 0),
@@ -66,8 +66,8 @@ export function activeCount(counts: StatusCounts | undefined): number {
 	);
 }
 
-export function totalCount(counts: StatusCounts | undefined): number {
-	if (counts === undefined) return 0;
+export function totalCount(counts: StatusCounts | null | undefined): number {
+	if (counts === undefined || counts === null) return 0;
 
 	return STATUSES.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
 }

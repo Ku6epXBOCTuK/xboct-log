@@ -1,15 +1,10 @@
-import type { EpicSummary, Status } from "#lib/types.ts";
-import { client, unwrap } from "#lib/api/system/client.ts";
+import type { Reply } from "#lib/api/contract.ts";
+import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
 
-export type TaskStats = {
-	tasks: Record<Status, number>;
-	epics: EpicSummary[];
-};
+export type TaskStats = Reply<"tasks_stats">;
 
 export async function getTaskStats(
 	input: Record<string, never> = {},
 ): Promise<TaskStats> {
-	return unwrap<TaskStats>(
-		await client.POST("/api/tasks_stats", { body: input }),
-	);
+	return unwrap(await client.POST(apiPath("tasks_stats"), { body: input }));
 }

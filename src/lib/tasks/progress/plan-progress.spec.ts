@@ -4,6 +4,12 @@ import { planProgress } from "./plan-progress";
 
 function task(overrides: Partial<Task>): Task {
 	return {
+		attachments_count: 0,
+		blocked_by: [],
+		blocks: [],
+		relates_to: [],
+		duplicates: [],
+		duplicated_by: [],
 		plan_ids: [],
 		id: "X-1",
 		project_id: "inbox",

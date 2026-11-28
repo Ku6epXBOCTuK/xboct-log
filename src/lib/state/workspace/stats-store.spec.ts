@@ -17,6 +17,12 @@ const { createStatsStore } = await import(
 
 function epic(id: string, counts: Record<string, number>): Task {
 	return {
+		attachments_count: 0,
+		blocked_by: [],
+		blocks: [],
+		relates_to: [],
+		duplicates: [],
+		duplicated_by: [],
 		plan_ids: [],
 		id,
 		project_id: "spa",

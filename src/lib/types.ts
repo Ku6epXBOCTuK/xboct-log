@@ -62,20 +62,24 @@ export const BLOCKED_REASON_MAX_LENGTH = 200;
 export const INBOX_PROJECT_ID = "inbox";
 export const INBOX_PROJECT_PREFIX = "INB";
 
-import type { z } from "zod";
-import type {
-	attachmentSchema,
-	commentSchema,
-	projectSchema,
-	scopeSchema,
-	taskSchema,
-} from "./entities.ts";
+import type { Reply } from "./api/contract.ts";
+import type { components } from "./api/schema.d.ts";
 
-export type Project = z.infer<typeof projectSchema>;
+export type Task = components["schemas"]["Task"];
+
+export type Project = Reply<"projects_create"> & {
+	task_counts?: components["schemas"]["ProjectWithCounts"]["task_counts"];
+	epic_counts?: components["schemas"]["ProjectWithCounts"]["epic_counts"];
+	scope_counts?: components["schemas"]["ScopeCount"][];
+};
 
 export type ProjectFilter = string | null;
 
-export type Scope = z.infer<typeof scopeSchema>;
+export type Scope = components["schemas"]["Scope"] & {
+	task_count?: number;
+	tasks_total?: number;
+	epics_count?: number;
+};
 
 export const ACTIVITY_ENTITIES = [
 	"task",
@@ -104,19 +108,14 @@ export const CLIENT_HEADER = "x-xboct-client";
 
 export type ActivitySource = "ui" | "mcp" | "cli";
 
-export type ActivityValue = string | number | boolean | string[] | null;
-
-export interface ActivityChange {
-	field: string;
-	from: ActivityValue;
-	to: ActivityValue;
-	ref_id?: string;
-}
+export type ActivityChange = components["schemas"]["Change"] & {
+	ref_id?: string | null;
+};
 
 export interface ActivityItem {
 	ts: string;
 	source: string;
-	client: string | null;
+	client?: string | null;
 	op: string;
 	fields: string[];
 	changes: ActivityChange[];
@@ -131,12 +130,12 @@ export interface TaskRevision {
 	id: number;
 	task_id: string;
 	field: string;
-	ref_id: string | null;
+	ref_id?: string | null;
 	body: string;
 	created_at: string;
 }
 
-export type Comment = z.infer<typeof commentSchema>;
+export type Comment = components["schemas"]["Comment"];
 
 export interface TaskWithChanges extends Task {
 	changes: ActivityChange[];
@@ -150,20 +149,12 @@ export interface ChangedTaskWithWarnings extends TaskWithChanges {
 	warnings: string[];
 }
 
-export type Task = z.infer<typeof taskSchema>;
+export type EpicSummary = components["schemas"]["EpicSummary"];
 
-export interface EpicSummary {
-	id: string;
-	project_id: string;
-	title: string;
-	status: Status;
-	children_counts?: Record<string, number>;
-}
-
-export type TaskAttachment = z.infer<typeof attachmentSchema>;
+export type TaskAttachment = components["schemas"]["Attachment"];
 
 export type DeletedAttachment = TaskAttachment & {
-	task_title: string | null;
+	task_title?: string | null;
 };
 
 export type BackupKind = "auto" | "daily" | "weekly" | "manual";

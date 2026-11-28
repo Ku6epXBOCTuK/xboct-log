@@ -1,14 +1,14 @@
 <script lang="ts">
 	interface Props {
 		source: string;
-		client: string | null;
+		client: string | null | undefined;
 	}
 
 	let { source, client }: Props = $props();
 </script>
 
 <span class="source" data-source={source}>{source}</span>
-{#if client !== null}
+{#if client != null}
 	<span class="client">{client}</span>
 {/if}
 

@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Task } from "#lib/types.ts";
 import {
 	addConnection,
 	connectionCandidates,
@@ -7,9 +6,16 @@ import {
 	type LinkCommands,
 	removeConnection,
 } from "#lib/tasks/relations/connections.ts";
+import type { Task } from "#lib/types.ts";
 
 function task(id: string, extra: Partial<Task> = {}): Task {
 	return {
+		attachments_count: 0,
+		blocked_by: [],
+		blocks: [],
+		relates_to: [],
+		duplicates: [],
+		duplicated_by: [],
 		plan_ids: [],
 		id,
 		project_id: "spa",
@@ -32,8 +38,6 @@ function task(id: string, extra: Partial<Task> = {}): Task {
 		closed_reason: null,
 		blocked_reason: null,
 		deleted_at: null,
-		blocked_by: [],
-		blocks: [],
 		...extra,
 	};
 }

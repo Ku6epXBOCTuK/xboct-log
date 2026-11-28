@@ -4,6 +4,12 @@ import { exactFirst, matchesSearch, parseSearchQuery } from "./search";
 
 function task(overrides: Partial<Task> = {}): Task {
 	return {
+		attachments_count: 0,
+		blocked_by: [],
+		blocks: [],
+		relates_to: [],
+		duplicates: [],
+		duplicated_by: [],
 		plan_ids: [],
 		id: "LOG-1",
 		project_id: "xboct-log",

@@ -1,8 +1,8 @@
-import { CLOSED_STATUSES, type EpicSummary, type Task } from "#lib/types.ts";
 import {
 	type EpicProgress,
 	epicProgress,
 } from "#lib/tasks/progress/epic-progress.ts";
+import { CLOSED_STATUSES, type EpicSummary, type Task } from "#lib/types.ts";
 
 export interface TagCount {
 	tag: string;
@@ -17,7 +17,7 @@ export function collectEpicProgress(
 	const progress = new Map<string, EpicProgress>();
 
 	for (const task of tasks) {
-		if (task.epic_id === null) continue;
+		if (task.epic_id === null || task.epic_id === undefined) continue;
 
 		const entry = progress.get(task.epic_id);
 

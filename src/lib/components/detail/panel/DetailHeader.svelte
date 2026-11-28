@@ -1,13 +1,14 @@
 <script lang="ts">
 	import IconButton from "@ku6epxboctuk/ui-kit/components/IconButton.svelte";
-	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import EpicBadge from "#lib/components/table/EpicBadge.svelte";
+	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
 	import StatusDot from "#lib/components/ui/StatusDot.svelte";
 	import { useTaskPanel } from "#lib/state/tasks/task-panel.ts";
 	import {
 		CLOSED_REASON_LABELS,
 		formatDateTime,
+		isClosedReason,
 		STATUS_LABELS,
 	} from "#lib/tasks/presentation/display.ts";
 	import type { Task } from "#lib/types.ts";
@@ -42,7 +43,7 @@
 			{/if}
 			<StatusDot status={task.status} />
 			<span>{STATUS_LABELS[task.status]}</span>
-			{#if task.closed_reason !== null}
+			{#if isClosedReason(task.closed_reason)}
 				<span class="muted">{CLOSED_REASON_LABELS[task.closed_reason]}</span>
 			{/if}
 			<span class="muted">{panel.saving ? "saving…" : stamp(task)}</span>

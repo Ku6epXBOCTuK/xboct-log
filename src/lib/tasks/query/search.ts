@@ -65,8 +65,9 @@ function matchesTerm(task: Task, term: SearchTerm): boolean {
 			return (
 				task.id.toLowerCase().includes(term.text) ||
 				task.title.toLowerCase().includes(term.text) ||
-				task.description.toLowerCase().includes(term.text) ||
+				(task.description ?? "").toLowerCase().includes(term.text) ||
 				(task.epic_id !== null &&
+					task.epic_id !== undefined &&
 					task.epic_id.toLowerCase().includes(term.text))
 			);
 	}

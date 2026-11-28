@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { Task } from "#lib/types.ts";
 import {
 	epicProgress,
 	openChildren,
 } from "#lib/tasks/progress/epic-progress.ts";
+import type { Task } from "#lib/types.ts";
 
 function epic(counts?: Record<string, number>): Task {
 	return {
+		attachments_count: 0,
+		blocked_by: [],
+		blocks: [],
+		relates_to: [],
+		duplicates: [],
+		duplicated_by: [],
 		plan_ids: [],
 		id: "E-1",
 		project_id: "inbox",

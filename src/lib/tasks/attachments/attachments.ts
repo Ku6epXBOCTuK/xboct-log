@@ -52,6 +52,6 @@ export function formatSize(bytes: number): string {
 	return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function isImage(mime: string | null): boolean {
-	return mime !== null && mime.startsWith("image/");
+export function isImage(mime: string | null | undefined): boolean {
+	return typeof mime === "string" && mime.startsWith("image/");
 }

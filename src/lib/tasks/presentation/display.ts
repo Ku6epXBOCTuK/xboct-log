@@ -1,4 +1,4 @@
-import type { ClosedReason, Status } from "#lib/types.ts";
+import { CLOSED_REASONS, type ClosedReason, type Status } from "#lib/types.ts";
 
 export const STATUS_LABELS: Record<Status, string> = {
 	backlog: "backlog",
@@ -16,6 +16,16 @@ export const CLOSED_REASON_LABELS: Record<ClosedReason, string> = {
 	duplicate: "Duplicate",
 	"not-reproduced": "Not reproduced",
 };
+
+export function isClosedReason(
+	value: string | null | undefined,
+): value is ClosedReason {
+	return (
+		value !== null &&
+		value !== undefined &&
+		(CLOSED_REASONS as readonly string[]).includes(value)
+	);
+}
 
 export function messageOf(error: unknown): string {
 	if (error !== null && typeof error === "object" && "body" in error) {

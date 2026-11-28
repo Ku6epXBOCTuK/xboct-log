@@ -1,5 +1,3 @@
-import type { ActivityValue } from "#lib/types.ts";
-
 const FIELD_LABELS: Record<string, string> = {
 	title: "Title",
 	description: "Description",
@@ -96,12 +94,15 @@ export function activityFieldLabel(field: string): string {
 	return FIELD_LABELS[field] ?? field;
 }
 
-export function activityValueLabel(value: ActivityValue): string {
-	if (value === null) {
+export function activityValueLabel(value: unknown): string {
+	if (value === null || value === undefined) {
 		return "—";
 	}
 	if (Array.isArray(value)) {
 		return value.length === 0 ? "—" : value.join(", ");
+	}
+	if (typeof value === "object") {
+		return JSON.stringify(value);
 	}
 	return String(value);
 }

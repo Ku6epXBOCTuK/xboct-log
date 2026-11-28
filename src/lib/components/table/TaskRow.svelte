@@ -52,6 +52,7 @@
 
 	const overdue = $derived(
 		task.due_at !== null &&
+			task.due_at !== undefined &&
 			task.due_at < today &&
 			!CLOSED_STATUSES.includes(task.status),
 	);
