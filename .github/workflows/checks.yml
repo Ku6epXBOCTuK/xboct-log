@@ -40,11 +40,8 @@ jobs:
         with:
           workspaces: "."
 
-      - name: Lint
-        run: pnpm lint
+      - name: Install just
+        uses: taiki-e/install-action@just
 
-      - name: Check
-        run: pnpm check
-
-      - name: Test
-        run: pnpm test
+      - name: Checks
+        run: pnpm run check:all

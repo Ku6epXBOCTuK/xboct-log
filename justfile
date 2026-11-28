@@ -1,4 +1,4 @@
 check:
     cargo fmt --all -- --check
-    cargo clippy --all-targets --all-features -- -D warnings
-    cargo test
+    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    cargo test --workspace --all-features --locked
