@@ -1,5 +1,9 @@
 use super::*;
+use axum::body::{Body, to_bytes};
+use axum::http::Request;
 use rmcp::model::ResultType;
+use serde_json::Map;
+use tower::ServiceExt;
 use xboct_log_core::{Config, Events, OpName};
 
 async fn backlog() -> Backlog {
@@ -290,7 +294,6 @@ fn every_tool_result_carries_result_type() {
     for result in [
         success(json!({"ok": true})),
         failure(&AppError::validation("bad input")),
-        bare_failure("bad input"),
     ] {
         assert_eq!(result.result_type, Some(ResultType::COMPLETE));
     }
@@ -320,18 +323,6 @@ fn create_many_item_schema_documents_required_fields_and_example() {
     assert!(required.iter().any(|field| field.as_str() == Some("title")));
 }
 
-#[test]
-fn validation_error_reports_relationship_fields_inside_batch_items() {
-    let message = validation_error(
-        "tasks_update_many",
-        &json!({"items": [{"task_id": "LOG-1", "blocked_by": ["LOG-2"]}]}),
-    )
-    .expect("invalid item");
-    assert!(message.contains("blocked_by"), "{message}");
-    assert!(message.contains("items[0]"), "{message}");
-    assert!(message.contains("tasks_add_blocker"), "{message}");
-}
-
 #[tokio::test]
 async fn call_named_rejects_relationship_fields_in_batch_items() {
     let backlog = backlog().await;
@@ -342,7 +333,11 @@ async fn call_named_rejects_relationship_fields_in_batch_items() {
             None,
         )
         .await;
-    assert_eq!(result.is_error, Some(true));
+    let (kind, message) = failure_details(&result).expect("validation error");
+    assert_eq!(kind, "validation");
+    assert!(message.contains("blocked_by"), "{message}");
+    assert!(message.contains("items[0]"), "{message}");
+    assert!(message.contains("tasks_add_blocker"), "{message}");
 }
 
 #[tokio::test]
@@ -386,6 +381,41 @@ async fn call_named_reports_open_blockers_when_setting_a_status() {
     assert!(message.contains("tasks_close"), "{message}");
     assert!(!message.contains("tasks_remove_blocker"), "{message}");
     assert!(message.contains("in-progress"), "{message}");
+}
+
+#[tokio::test]
+async fn rest_and_mcp_validate_arguments_identically() {
+    let backlog = backlog().await;
+    let state = crate::AppState {
+        db: backlog.db.clone(),
+        config: backlog.config.clone(),
+        events: backlog.events.clone(),
+        tags_hint: String::new(),
+    };
+    let args = json!({
+        "project_id": "e2e",
+        "title": "Bad priority",
+        "priority": "urgent",
+        "nope": 1
+    });
+
+    let response = crate::app(state)
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/tasks_create")
+                .body(Body::from(args.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let rest: Value = serde_json::from_slice(&bytes).unwrap();
+
+    let (_, _, result) = backlog.call_named("tasks_create", args, None).await;
+    let (mcp_kind, mcp_message) = failure_details(&result).expect("validation error");
+    assert_eq!(rest["kind"], mcp_kind);
+    assert_eq!(rest["message"], mcp_message);
 }
 
 fn assert_refs_resolve(schema: &Map<String, Value>, name: &str) {

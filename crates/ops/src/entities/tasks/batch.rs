@@ -82,7 +82,7 @@ impl Op for TasksUpdateMany {
             let id = item.task_id.to_string();
             let patch = match item.patch {
                 Some(value) => serde_json::from_value::<TaskPatch>(value)
-                    .map_err(|error| AppError::validation(error.to_string())),
+                    .map_err(crate::validation::patch_error),
                 None => Ok(item.flat),
             };
             let result = match patch {

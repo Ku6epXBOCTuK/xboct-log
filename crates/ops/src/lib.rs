@@ -33,33 +33,6 @@ pub fn schema_of<T: JsonSchema>() -> serde_json::Value {
     serde_json::to_value(schemars::schema_for!(T)).unwrap_or(serde_json::Value::Null)
 }
 
-pub fn patch_fields(name: &str) -> &'static [&'static str] {
-    match name {
-        "projects_update" => &["name", "archived", "repo"],
-        "scopes_update" => &["name"],
-        "plans_update" => &["key", "name", "description", "status"],
-        "documents_update" => &["kind", "title", "body", "status", "source_file"],
-        "tags_update" => &["archived"],
-        "tasks_update" => &[
-            "title",
-            "description",
-            "status",
-            "priority",
-            "is_epic",
-            "epic_id",
-            "scope_id",
-            "scope",
-            "source_file",
-            "tags",
-            "estimate",
-            "assignee",
-            "due_at",
-            "blocked_reason",
-        ],
-        _ => &[],
-    }
-}
-
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct EmptyInput {}
@@ -237,9 +210,7 @@ macro_rules! ops {
 			}
 			$(
 				if name == <$op as $crate::Op>::NAME.as_str() {
-					$crate::validation::validate_arguments(name, &input)?;
-					let parsed = ::serde_json::from_value::<<$op as $crate::Op>::Input>(input.clone())
-						.map_err(|error| ::xboct_log_core::AppError::validation(error.to_string()))?;
+					let parsed = $crate::validation::parse_input::<$op>(name, input.clone())?;
 					let mut value = $crate::execute::<$op>(ctx, parsed, input).await?;
 					if ctx.source == ::xboct_log_core::ActivitySource::Mcp {
 						$crate::middleware::mcp_response(&mut value);

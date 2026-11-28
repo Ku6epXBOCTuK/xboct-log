@@ -15,17 +15,14 @@ use rmcp::model::{
     ReadResourceResult, Resource, ResourceContents, ResourceTemplate, ServerCapabilities, Tool,
 };
 use rmcp::service::RequestContext;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use xboct_log_core::{
     ActivitySource, AppError, Attachment, AttachmentContents, AttachmentId, AutoBackup, Config, Db,
     Document, DocumentIdRef, Events, RequestLogEntry, RequestStatus, attachment_by_id,
     attachment_format, list_all_attachments, list_documents, read_attachment_file, record_request,
     require_document, resolve_document_id,
 };
-use xboct_log_ops::{
-    Ctx, Kind, OpInfo, dispatch, metadata, patch_fields, schema_of, tool_schema,
-    validation as ops_validation,
-};
+use xboct_log_ops::{Ctx, Kind, OpInfo, dispatch, metadata, schema_of, tool_schema};
 
 use crate::mcp_text;
 
@@ -383,10 +380,6 @@ fn failure_details(result: &CallToolResult) -> Option<(String, String)> {
         error.get("kind")?.as_str()?.to_string(),
         error.get("message")?.as_str()?.to_string(),
     ))
-}
-
-fn bare_failure(message: &str) -> CallToolResult {
-    CallToolResult::error(vec![ContentBlock::text(message.to_string())])
 }
 
 fn settle_success(result: &mut CallToolResult) {

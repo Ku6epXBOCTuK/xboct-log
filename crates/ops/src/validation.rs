@@ -1,7 +1,8 @@
-use serde_json::{Map, Value};
+use serde_json::Value;
+use serde_path_to_error::{Error, Path, Segment};
 use xboct_log_core::AppError;
 
-use crate::schema;
+use crate::{Op, schema};
 
 const LINK_HINTS: &[(&str, &str)] = &[
     (
@@ -16,20 +17,95 @@ const LINK_HINTS: &[(&str, &str)] = &[
     ("duplicates", "use tasks_add_link to mark a duplicate"),
 ];
 
-pub fn validate_arguments(name: &str, input: &Value) -> Result<(), AppError> {
-    let Some((_, schema, _)) = crate::operation_schema(name) else {
-        return Ok(());
+pub fn parse_input<O: Op>(name: &str, value: Value) -> Result<O::Input, AppError> {
+    serde_path_to_error::deserialize(value)
+        .map_err(|error: Error<serde_json::Error>| AppError::validation(explain(name, &error)))
+}
+
+pub fn patch_error(error: serde_json::Error) -> AppError {
+    let message = error.to_string();
+    let schema = crate::schema_of::<xboct_log_core::TaskPatch>();
+    let allowed = properties(&schema);
+    let key = message_key(&message).map(str::to_string);
+    let enriched = match key {
+        Some(key) => enrich(message, &key, &allowed),
+        None => message,
     };
-    let mut problems = Vec::new();
-    check_value(name, input, &schema, &schema, "", &mut problems);
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(AppError::validation(problems.join("; ")))
+    AppError::validation(enriched)
+}
+
+fn explain(name: &str, error: &Error<serde_json::Error>) -> String {
+    let message = error.to_string();
+    let inner = error.inner().to_string();
+    if !inner.starts_with("unknown field") {
+        return message;
+    }
+    let key = path_key(error.path()).or_else(|| message_key(&inner).map(str::to_string));
+    let Some(key) = key else {
+        return message;
+    };
+    enrich(message, &key, &allowed_fields(name, error.path()))
+}
+
+fn enrich(mut message: String, key: &str, allowed: &[String]) -> String {
+    if let Some((_, hint)) = LINK_HINTS.iter().find(|(field, _)| *field == key) {
+        message.push_str(&format!(": {hint}"));
+    }
+    if let Some(guess) = suggestion(key, allowed) {
+        message.push_str(&format!(" Did you mean `{guess}`?"));
+    }
+    if !allowed.is_empty() {
+        message.push_str(&format!("; allowed fields: {}", allowed.join(", ")));
+    }
+    message
+}
+
+fn path_key(path: &Path) -> Option<String> {
+    match path.iter().next_back()? {
+        Segment::Map { key } => Some(key.clone()),
+        _ => None,
     }
 }
 
-pub fn suggestion<'a>(key: &str, allowed: &'a [String]) -> Option<&'a str> {
+fn message_key(message: &str) -> Option<&str> {
+    let rest = message.strip_prefix("unknown field `")?;
+    let (key, _) = rest.split_once('`')?;
+    Some(key)
+}
+
+fn allowed_fields(name: &str, path: &Path) -> Vec<String> {
+    let Some((_, root, _)) = crate::operation_schema(name) else {
+        return Vec::new();
+    };
+    properties(schema_at(&root, path))
+}
+
+fn properties(schema: &Value) -> Vec<String> {
+    schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .map(|properties| properties.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+fn schema_at<'a>(root: &'a Value, path: &Path) -> &'a Value {
+    let mut current = root;
+    for segment in path {
+        current = match segment {
+            Segment::Map { key } => current
+                .get("properties")
+                .and_then(Value::as_object)
+                .and_then(|properties| properties.get(key))
+                .unwrap_or(current),
+            Segment::Seq { .. } => current.get("items").unwrap_or(current),
+            Segment::Enum { .. } | Segment::Unknown => current,
+        };
+        current = schema::deref(current, root);
+    }
+    current
+}
+
+fn suggestion<'a>(key: &str, allowed: &'a [String]) -> Option<&'a str> {
     let suffix = format!("_{key}");
     let endings: Vec<&String> = allowed
         .iter()
@@ -65,118 +141,54 @@ fn edit_distance(left: &str, right: &str) -> usize {
     previous[target.len()]
 }
 
-fn check_value(
-    op: &str,
-    value: &Value,
-    schema: &Value,
-    root: &Value,
-    path: &str,
-    problems: &mut Vec<String>,
-) {
-    let schema = schema::deref(schema, root);
-    match value {
-        Value::Object(object) => {
-            let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
-                return;
-            };
-            let allowed: Vec<String> = properties.keys().cloned().collect();
-            for key in object.keys() {
-                if properties.contains_key(key) {
-                    continue;
-                }
-                let location = if path.is_empty() {
-                    String::new()
-                } else {
-                    format!(" at {path}")
-                };
-                let mut message = format!("unknown field `{key}`{location}");
-                if let Some((_, hint)) = LINK_HINTS.iter().find(|(field, _)| *field == key) {
-                    message.push_str(&format!(": {hint}"));
-                }
-                if let Some(guess) = suggestion(key, &allowed) {
-                    message.push_str(&format!(" Did you mean `{guess}`?"));
-                }
-                message.push_str(&format!("; allowed fields: {}", allowed.join(", ")));
-                problems.push(message);
-            }
-            for (key, child) in object {
-                let child_schema = if key == "patch" && properties.contains_key("patch") {
-                    patch_schema(op)
-                } else {
-                    properties.get(key).cloned().unwrap_or(Value::Null)
-                };
-                let child_root = if key == "patch" && properties.contains_key("patch") {
-                    child_schema.clone()
-                } else {
-                    root.clone()
-                };
-                let child_path = if path.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{path}.{key}")
-                };
-                check_value(op, child, &child_schema, &child_root, &child_path, problems);
-            }
-        }
-        Value::Array(items) => {
-            let child = schema.get("items").cloned().unwrap_or(Value::Null);
-            for (index, item) in items.iter().enumerate() {
-                check_value(
-                    op,
-                    item,
-                    &child,
-                    root,
-                    &format!("{path}[{index}]"),
-                    problems,
-                );
-            }
-        }
-        _ => {}
-    }
-}
-
-fn patch_schema(op: &str) -> Value {
-    let fields = if op == "tasks_update_many" {
-        crate::patch_fields("tasks_update")
-    } else {
-        crate::patch_fields(op)
-    };
-    let properties: Map<String, Value> = fields
-        .iter()
-        .map(|field| (field.to_string(), Value::Object(Map::new())))
-        .collect();
-    Value::Object(Map::from_iter([
-        ("type".to_string(), Value::String("object".to_string())),
-        ("properties".to_string(), Value::Object(properties)),
-    ]))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xboct_log_core::TaskPatch;
+    use crate::{TasksCreate, TasksGet, TasksUpdateMany};
 
     #[test]
-    fn patch_fields_match_the_task_patch_schema() {
-        let schema = crate::schema_of::<TaskPatch>();
-        let properties = schema["properties"].as_object().expect("patch properties");
-        let mut expected: Vec<&str> = properties.keys().map(String::as_str).collect();
-        expected.sort_unstable();
-        let mut actual = crate::patch_fields("tasks_update").to_vec();
-        actual.sort_unstable();
-        assert_eq!(actual, expected);
+    fn an_unknown_field_gets_a_hint_and_a_replacement() {
+        let error = parse_input::<TasksGet>(
+            "tasks_get",
+            serde_json::json!({"task_id": "LOG-1", "blocked_by": "LOG-2"}),
+        )
+        .expect_err("unknown field");
+        let message = error.message();
+        assert!(message.contains("blocked_by"), "{message}");
+        assert!(message.contains("tasks_add_blocker"), "{message}");
+        assert!(message.contains("allowed fields"), "{message}");
     }
 
     #[test]
-    fn finds_a_replacement_for_a_relationship_field() {
-        let allowed = vec!["title".to_string(), "blocked_reason".to_string()];
-        assert_eq!(suggestion("blocked_by", &allowed), None);
-        assert_eq!(
-            LINK_HINTS
-                .iter()
-                .find(|(field, _)| *field == "blocked_by")
-                .map(|(_, hint)| *hint),
-            Some("use tasks_add_blocker to add a blocker to the task")
-        );
+    fn a_relationship_field_inside_a_batch_item_is_reported() {
+        let error = parse_input::<TasksUpdateMany>(
+            "tasks_update_many",
+            serde_json::json!({"items": [{"task_id": "LOG-1", "blocked_by": ["LOG-2"]}]}),
+        )
+        .expect_err("unknown field");
+        let message = error.message();
+        assert!(message.contains("items[0]"), "{message}");
+        assert!(message.contains("blocked_by"), "{message}");
+        assert!(message.contains("tasks_add_blocker"), "{message}");
+    }
+
+    #[test]
+    fn a_missing_field_is_reported() {
+        let error =
+            parse_input::<TasksCreate>("tasks_create", serde_json::json!({"project_id": "e2e"}))
+                .expect_err("missing title");
+        assert!(error.message().contains("title"), "{error}");
+    }
+
+    #[test]
+    fn an_invalid_enum_carries_the_field_path() {
+        let error = parse_input::<TasksCreate>(
+            "tasks_create",
+            serde_json::json!({"project_id": "e2e", "title": "Bad", "priority": "urgent"}),
+        )
+        .expect_err("invalid enum");
+        let message = error.message();
+        assert!(message.contains("priority"), "{message}");
+        assert!(message.contains("unknown variant"), "{message}");
     }
 }

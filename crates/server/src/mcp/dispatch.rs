@@ -12,13 +12,21 @@ impl Backlog {
                 Ok(input) => input,
                 Err(error) => {
                     let message = format!("Input validation error for xboct_log_call: {error}");
-                    return (name.to_string(), arguments, bare_failure(&message));
+                    return (
+                        name.to_string(),
+                        arguments,
+                        failure(&AppError::validation(message)),
+                    );
                 }
             };
             if input.tool == "xboct_log_call" || input.tool == "xboct_log_tool_description" {
                 let message =
                     "xboct_log_call cannot call xboct_log_tool_description or xboct_log_call";
-                return (name.to_string(), arguments, bare_failure(message));
+                return (
+                    name.to_string(),
+                    arguments,
+                    failure(&AppError::validation(message)),
+                );
             }
             return self.call_direct(&input.tool, input.args, client).await;
         }
@@ -28,7 +36,7 @@ impl Backlog {
                 Err(error) => {
                     let message =
                         format!("Input validation error for xboct_log_tool_description: {error}");
-                    bare_failure(&message)
+                    failure(&AppError::validation(message))
                 }
             };
             return (name.to_string(), arguments, result);
@@ -42,14 +50,10 @@ impl Backlog {
         arguments: Value,
         client: Option<String>,
     ) -> (String, Value, CallToolResult) {
-        let problem = validation_error(name, &arguments);
-        let arguments = normalize_arguments(name, arguments);
-        let result = if let Some(message) = problem {
-            bare_failure(&message)
-        } else if name == "attachments_read" {
+        let ctx = self.context(client);
+        let result = if name == "attachments_read" {
             self.call_attachments_read(&arguments).await
         } else {
-            let ctx = self.context(client);
             match dispatch(&ctx, name, arguments.clone()).await {
                 Ok(value) => success(value),
                 Err(error) => failure(&error),

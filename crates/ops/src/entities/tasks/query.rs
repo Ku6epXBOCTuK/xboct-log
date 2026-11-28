@@ -78,7 +78,10 @@ impl Op for TasksCreate {
 
 pub struct TasksUpdate;
 
+// NOTE: serde ignores deny_unknown_fields on a flattened field, so the outer
+// struct must deny unknown keys to reject typos in flat patch fields.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateInput {
     #[schemars(description = "Full task id, e.g. 'LOG-82'.")]
     pub task_id: TaskKey,
@@ -106,8 +109,7 @@ impl Op for TasksUpdate {
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
         let patch = match input.patch {
-            Some(value) => serde_json::from_value(value)
-                .map_err(|error| AppError::validation(error.to_string()))?,
+            Some(value) => serde_json::from_value(value).map_err(crate::validation::patch_error)?,
             None => input.flat,
         };
         update_task(&ctx.db, input.task_id.as_str(), patch).await
