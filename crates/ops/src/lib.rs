@@ -204,10 +204,6 @@ macro_rules! ops {
 			name: &str,
 			input: ::serde_json::Value,
 		) -> ::xboct_log_core::Result<::serde_json::Value> {
-			let mut input = input;
-			if ctx.source == ::xboct_log_core::ActivitySource::Ui {
-				$crate::middleware::ui_request(&mut input);
-			}
 			$(
 				if name == <$op as $crate::Op>::NAME.as_str() {
 					let parsed = $crate::validation::parse_input::<$op>(name, input.clone())?;

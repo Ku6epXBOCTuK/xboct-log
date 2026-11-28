@@ -1,3 +1,4 @@
+import type { operations } from "#lib/api/schema.d.ts";
 import { client, unwrap } from "#lib/api/system/client.ts";
 import type {
 	BatchItem,
@@ -5,11 +6,25 @@ import type {
 	DeleteTaskOutcome,
 	NewTask,
 	TaskPatch,
-	TaskQuery,
 	TasksByIds,
 	TaskUpdateOutcome,
 } from "#lib/api/types.ts";
 import type { ClosedReason, Task } from "#lib/types.ts";
+
+type TasksListBody =
+	operations["tasks_list"]["requestBody"]["content"]["application/json"];
+type DeletedListBody =
+	operations["tasks_deleted_list"]["requestBody"]["content"]["application/json"];
+
+export type TaskQueryInput = Omit<TasksListBody, "offset" | "fields"> & {
+	page?: number;
+};
+export type DeletedTaskQueryInput = Omit<
+	DeletedListBody,
+	"offset" | "fields"
+> & {
+	page?: number;
+};
 
 export type TaskPage = {
 	items: Task[];
@@ -20,21 +35,52 @@ export type TaskPage = {
 	next_offset?: number | null;
 };
 
-export async function getTasks(input: TaskQuery): Promise<TaskPage> {
-	return unwrap<TaskPage>(
-		await client.POST("/api/tasks_list", {
-			body: { ...input, limit: input.limit ?? 100 } as never,
-		}),
-	);
+const UI_PAGE_SIZE = 50;
+const UI_FIELDS = [
+	"title",
+	"status",
+	"priority",
+	"is_epic",
+	"epic_id",
+	"scope_id",
+	"tags",
+	"estimate",
+	"due_at",
+	"attachments_count",
+	"created_at",
+	"closed_at",
+	"blocked_by",
+	"blocked_reason",
+	"blocks",
+] as const satisfies readonly string[];
+
+function pagePaging(page: number, fields?: readonly string[]) {
+	if (!Number.isSafeInteger(page) || page < 1) {
+		throw new RangeError("page must be a positive integer");
+	}
+	return {
+		limit: UI_PAGE_SIZE,
+		offset: (page - 1) * UI_PAGE_SIZE,
+		...(fields === undefined ? {} : { fields: [...fields] }),
+	};
 }
 
-export async function listDeletedTasks(input: {
-	project_id?: string;
-	q?: string;
-	page?: number;
-}): Promise<TaskPage> {
+export async function getTasks(input: TaskQueryInput): Promise<TaskPage> {
+	const { page, limit, ...filters } = input;
+	const paging =
+		page === undefined ? { limit: limit ?? 100 } : pagePaging(page, UI_FIELDS);
+	const body: TasksListBody = { ...filters, ...paging };
+	return unwrap<TaskPage>(await client.POST("/api/tasks_list", { body }));
+}
+
+export async function listDeletedTasks(
+	input: DeletedTaskQueryInput,
+): Promise<TaskPage> {
+	const { page, limit, ...filters } = input;
+	const paging = page === undefined ? { limit: limit ?? 50 } : pagePaging(page);
+	const body: DeletedListBody = { ...filters, ...paging };
 	return unwrap<TaskPage>(
-		await client.POST("/api/tasks_deleted_list", { body: input }),
+		await client.POST("/api/tasks_deleted_list", { body }),
 	);
 }
 

@@ -1,55 +1,6 @@
 use serde_json::{Value, json};
 
-pub const UI_PAGE_SIZE: u32 = 50;
 pub const RESPONSE_BUDGET_BYTES: usize = 24 * 1024;
-
-const UI_FIELDS: &[&str] = &[
-    "title",
-    "status",
-    "priority",
-    "is_epic",
-    "epic_id",
-    "scope_id",
-    "tags",
-    "estimate",
-    "due_at",
-    "attachments_count",
-    "created_at",
-    "closed_at",
-    "blocked_by",
-    "blocked_reason",
-    "blocks",
-];
-
-pub fn ui_request(input: &mut Value) {
-    let Some(object) = input.as_object_mut() else {
-        return;
-    };
-    let Some(page) = object
-        .get("page")
-        .and_then(Value::as_u64)
-        .and_then(|value| u32::try_from(value).ok())
-        .filter(|value| *value > 0)
-    else {
-        return;
-    };
-    object.remove("page");
-    object.insert(
-        "offset".to_string(),
-        json!((page - 1).saturating_mul(UI_PAGE_SIZE)),
-    );
-    object.insert("limit".to_string(), json!(UI_PAGE_SIZE));
-    object.insert("fields".to_string(), json!(UI_FIELDS));
-    for key in [
-        "include_description",
-        "description_chars",
-        "include_plan_names",
-        "include_project",
-        "include_scope",
-    ] {
-        object.remove(key);
-    }
-}
 
 pub fn mcp_response(value: &mut Value) {
     let Ok(full) = serde_json::to_string(value) else {
@@ -103,56 +54,6 @@ pub fn mcp_response(value: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ui_request_turns_a_page_into_a_compact_limit_and_offset() {
-        let mut input = json!({
-            "page": 3,
-            "include_description": true,
-            "description_chars": 2000,
-            "include_plan_names": true,
-            "include_project": true,
-            "include_scope": true,
-            "project_id": "log"
-        });
-        ui_request(&mut input);
-        assert!(input.get("page").is_none());
-        assert_eq!(input["offset"], 100);
-        assert_eq!(input["limit"], UI_PAGE_SIZE);
-        assert_eq!(
-            input["fields"],
-            json!([
-                "title",
-                "status",
-                "priority",
-                "is_epic",
-                "epic_id",
-                "scope_id",
-                "tags",
-                "estimate",
-                "due_at",
-                "attachments_count",
-                "created_at",
-                "closed_at",
-                "blocked_by",
-                "blocked_reason",
-                "blocks",
-            ])
-        );
-        assert!(input.get("include_description").is_none());
-        assert!(input.get("description_chars").is_none());
-        assert!(input.get("include_plan_names").is_none());
-        assert!(input.get("include_project").is_none());
-        assert!(input.get("include_scope").is_none());
-        assert_eq!(input["project_id"], "log");
-    }
-
-    #[test]
-    fn ui_request_leaves_non_paged_requests_untouched() {
-        let mut input = json!({"task_id": "LOG-1"});
-        ui_request(&mut input);
-        assert_eq!(input, json!({"task_id": "LOG-1"}));
-    }
 
     #[test]
     fn mcp_response_truncates_only_over_budget_lists() {

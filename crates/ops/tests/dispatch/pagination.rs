@@ -24,14 +24,18 @@ async fn seed(ctx: &Ctx) {
 }
 
 #[tokio::test]
-async fn ui_first_page_has_fifty_items_even_with_long_descriptions() {
+async fn a_documented_page_has_fifty_items_even_with_long_descriptions() {
     let mut ctx = context().await;
     seed(&ctx).await;
     ctx.source = ActivitySource::Ui;
 
-    let page = dispatch(&ctx, "tasks_list", json!({"page": 1}))
-        .await
-        .unwrap();
+    let page = dispatch(
+        &ctx,
+        "tasks_list",
+        json!({"offset": 0, "limit": 50, "fields": ["title"]}),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(page["total"], 60);
     assert_eq!(page["offset"], 0);
@@ -42,14 +46,18 @@ async fn ui_first_page_has_fifty_items_even_with_long_descriptions() {
 }
 
 #[tokio::test]
-async fn ui_pages_are_bounded_by_the_server_page_size_and_have_no_description() {
+async fn a_documented_page_is_bounded_and_has_no_description() {
     let mut ctx = context().await;
     seed(&ctx).await;
     ctx.source = ActivitySource::Ui;
 
-    let page = dispatch(&ctx, "tasks_list", json!({"page": 2}))
-        .await
-        .unwrap();
+    let page = dispatch(
+        &ctx,
+        "tasks_list",
+        json!({"offset": 50, "limit": 50, "fields": ["title"]}),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(page["total"], 60);
     assert_eq!(page["offset"], 50);
@@ -62,7 +70,7 @@ async fn ui_pages_are_bounded_by_the_server_page_size_and_have_no_description() 
 }
 
 #[tokio::test]
-async fn ui_page_keeps_the_blocked_reason_used_by_the_badge() {
+async fn a_documented_page_keeps_the_blocked_reason_used_by_the_badge() {
     let mut ctx = context().await;
     dispatch(
         &ctx,
@@ -85,9 +93,13 @@ async fn ui_page_keeps_the_blocked_reason_used_by_the_badge() {
     .unwrap();
     ctx.source = ActivitySource::Ui;
 
-    let page = dispatch(&ctx, "tasks_list", json!({"page": 1}))
-        .await
-        .unwrap();
+    let page = dispatch(
+        &ctx,
+        "tasks_list",
+        json!({"offset": 0, "limit": 50, "fields": ["title", "blocked_reason"]}),
+    )
+    .await
+    .unwrap();
     let item = page["items"]
         .as_array()
         .unwrap()
@@ -96,6 +108,53 @@ async fn ui_page_keeps_the_blocked_reason_used_by_the_badge() {
         .expect("blocked task is on the first page");
 
     assert_eq!(item["blocked_reason"], "waiting for review");
+}
+
+#[tokio::test]
+async fn page_is_rejected_as_an_unknown_field_on_both_surfaces() {
+    for source in [ActivitySource::Ui, ActivitySource::Mcp] {
+        let ctx = context().await.with_source(source);
+        let error = dispatch(&ctx, "tasks_list", json!({"page": 1}))
+            .await
+            .expect_err("page is not in the published contract");
+        let message = error.message();
+        assert!(message.contains("page"), "{message}");
+        assert!(message.contains("allowed fields"), "{message}");
+    }
+}
+
+#[tokio::test]
+async fn a_deleted_page_keeps_deleted_at_without_hidden_field_rewriting() {
+    let mut ctx = context().await;
+    dispatch(
+        &ctx,
+        "projects_create",
+        json!({"project_id": "log", "name": "Log", "prefix": "LOG"}),
+    )
+    .await
+    .unwrap();
+    let task = dispatch(
+        &ctx,
+        "tasks_create",
+        json!({"project_id": "log", "title": "Gone"}),
+    )
+    .await
+    .unwrap();
+    dispatch(&ctx, "tasks_delete", json!({"task_id": task["id"]}))
+        .await
+        .unwrap();
+    ctx.source = ActivitySource::Ui;
+
+    let page = dispatch(
+        &ctx,
+        "tasks_deleted_list",
+        json!({"offset": 0, "limit": 50}),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(page["total"], 1);
+    assert!(page["items"][0]["deleted_at"].is_string());
 }
 
 #[tokio::test]
