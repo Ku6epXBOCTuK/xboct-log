@@ -1,6 +1,6 @@
 use super::*;
 
-pub async fn delete_attachment(db: &Db, id: &str) -> Result<Attachment> {
+pub async fn delete_attachment(db: &Db, id: &AttachmentId) -> Result<Attachment> {
     let row = row_by_id(db, id)
         .await?
         .filter(|row| row.deleted_at.is_none())
@@ -8,7 +8,7 @@ pub async fn delete_attachment(db: &Db, id: &str) -> Result<Attachment> {
     let now = now_iso();
     sqlx::query("UPDATE task_attachments SET deleted_at = ? WHERE id = ?")
         .bind(&now)
-        .bind(id)
+        .bind(id.as_str())
         .execute(db.pool())
         .await?;
     to_attachment(
@@ -20,7 +20,11 @@ pub async fn delete_attachment(db: &Db, id: &str) -> Result<Attachment> {
     )
 }
 
-pub async fn restore_attachment(db: &Db, media_dir: &Path, id: &str) -> Result<Attachment> {
+pub async fn restore_attachment(
+    db: &Db,
+    media_dir: &Path,
+    id: &AttachmentId,
+) -> Result<Attachment> {
     let row = row_by_id(db, id)
         .await?
         .filter(|row| row.deleted_at.is_some())
@@ -52,7 +56,7 @@ pub async fn restore_attachment(db: &Db, media_dir: &Path, id: &str) -> Result<A
         )));
     }
     sqlx::query("UPDATE task_attachments SET deleted_at = NULL WHERE id = ?")
-        .bind(id)
+        .bind(id.as_str())
         .execute(db.pool())
         .await?;
     to_attachment(
@@ -64,17 +68,17 @@ pub async fn restore_attachment(db: &Db, media_dir: &Path, id: &str) -> Result<A
     )
 }
 
-async fn task_deleted_at(db: &Db, task_id: &str) -> Result<Option<Option<String>>> {
+async fn task_deleted_at(db: &Db, task_id: &TaskKey) -> Result<Option<Option<String>>> {
     Ok(
         sqlx::query_scalar("SELECT deleted_at FROM tasks WHERE key = ?")
-            .bind(task_id)
+            .bind(task_id.as_str())
             .fetch_optional(db.pool())
             .await?,
     )
 }
 
-async fn check_target(db: &Db, id: &str, row: &Row, target: &str) -> Result<()> {
-    if row.task_id == target {
+async fn check_target(db: &Db, id: &AttachmentId, row: &Row, target: &TaskKey) -> Result<()> {
+    if row.task_id == target.as_str() {
         return Err(AppError::validation(format!(
             "the attachment {id} is already on the task {target}"
         )));
@@ -93,8 +97,8 @@ async fn check_target(db: &Db, id: &str, row: &Row, target: &str) -> Result<()> 
 pub async fn move_attachment(
     db: &Db,
     media_dir: &Path,
-    id: &str,
-    target_task_id: &str,
+    id: &AttachmentId,
+    target_task_id: &TaskKey,
 ) -> Result<MovedAttachment> {
     let row = row_by_id(db, id)
         .await?
@@ -104,8 +108,8 @@ pub async fn move_attachment(
         "UPDATE task_attachments SET task_id = (SELECT id FROM tasks WHERE key = ?), deleted_at = NULL
          WHERE id = ?",
     )
-    .bind(target_task_id)
-    .bind(id)
+    .bind(target_task_id.as_str())
+    .bind(id.as_str())
     .execute(db.pool())
     .await?;
     let missing = is_missing(media_dir, &row).await;
@@ -113,7 +117,7 @@ pub async fn move_attachment(
     Ok(MovedAttachment {
         item: to_attachment(
             &Row {
-                task_id: target_task_id.to_owned(),
+                task_id: target_task_id.as_str().to_owned(),
                 deleted_at: None,
                 ..row.clone()
             },
@@ -127,8 +131,8 @@ pub async fn move_attachment(
 pub async fn copy_attachment(
     db: &Db,
     media_dir: &Path,
-    id: &str,
-    target_task_id: &str,
+    id: &AttachmentId,
+    target_task_id: &TaskKey,
 ) -> Result<Attachment> {
     let row = row_by_id(db, id)
         .await?
@@ -145,7 +149,7 @@ pub async fn copy_attachment(
         }
         Err(error) => return Err(error.into()),
     };
-    let new_id = AttachmentId::new();
+    let new_id = AttachmentId::generate();
     let extension = row
         .stored_name
         .rsplit_once('.')
@@ -164,7 +168,7 @@ pub async fn copy_attachment(
          VALUES (?, (SELECT id FROM tasks WHERE key = ?), ?, ?, ?, ?, ?)",
     )
     .bind(new_id.as_str())
-    .bind(target_task_id)
+    .bind(target_task_id.as_str())
     .bind(&row.file_name)
     .bind(&row.mime_type)
     .bind(row.size)
@@ -179,18 +183,22 @@ pub async fn copy_attachment(
 
     Ok(Attachment {
         id: new_id.clone(),
-        task_id: TaskKey::new(target_task_id),
+        task_id: target_task_id.clone(),
         file_name: row.file_name,
         mime_type: row.mime_type,
         size: row.size,
         created_at,
-        uri: attachment_uri(new_id.as_str()),
+        uri: attachment_uri(&new_id),
         missing: false,
         deleted_at: None,
     })
 }
 
-pub async fn purge_attachment(db: &Db, media_dir: &Path, id: &str) -> Result<PurgedAttachment> {
+pub async fn purge_attachment(
+    db: &Db,
+    media_dir: &Path,
+    id: &AttachmentId,
+) -> Result<PurgedAttachment> {
     let row = row_by_id(db, id)
         .await?
         .filter(|row| row.deleted_at.is_some())
@@ -201,7 +209,7 @@ pub async fn purge_attachment(db: &Db, media_dir: &Path, id: &str) -> Result<Pur
         let _ = tokio::fs::remove_file(&path).await;
     }
     sqlx::query("DELETE FROM task_attachments WHERE id = ?")
-        .bind(id)
+        .bind(id.as_str())
         .execute(db.pool())
         .await?;
     Ok(PurgedAttachment {

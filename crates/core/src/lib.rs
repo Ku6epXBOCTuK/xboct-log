@@ -15,7 +15,7 @@ pub mod workspace;
 pub use activity::activity_read;
 pub use activity::events;
 pub use activity::request_log;
-pub use activity::{ActivityEntry, prune_activity, record_activity};
+pub use activity::{ActivityEntry, EntityId, prune_activity, record_activity};
 pub use activity_read::{
     ActivityEntity, ActivityItem, ActivityPage, ActivitySearch, HistoryItem, HistoryPage,
     list_activity, search_activity, validate_activity_search,
@@ -52,13 +52,14 @@ pub use documents::{
     DocumentSort, DocumentStatus, DocumentView, TextRevision, create_document, delete_document,
     documents_for_plan, get_document, get_document_by_key, link_document_to_plan,
     list_deleted_documents, list_document_revisions, list_documents, query_documents,
-    require_document, restore_document, unlink_document_from_plan, update_document,
+    require_document, resolve_document_id, restore_document, unlink_document_from_plan,
+    update_document,
 };
 pub use error::{AppError, AppErrorKind, ErrorStatus, Result};
 pub use events::{ActivitySource, ChangeEvent, Entity, Events, entity_of};
 pub use ids::{
-    AttachmentId, CommentId, DocumentId, DocumentKey, PlanId, PlanKey, PlanNoteId, Prefix,
-    ProjectId, ScopeId, Seq, TagName, TaskKey, TaskUuid,
+    AttachmentId, CommentId, DocumentId, DocumentIdRef, DocumentKey, PlanId, PlanIdRef, PlanKey,
+    PlanNoteId, Prefix, ProjectId, ScopeId, Seq, TagName, TaskKey, TaskUuid,
 };
 pub use media::{
     AttachmentContents, AttachmentFormat, AttachmentKind, attachment_format, read_attachment_file,

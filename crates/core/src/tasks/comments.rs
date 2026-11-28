@@ -5,13 +5,13 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
 use super::{now_iso, record_revision, resolve_task_id};
-use crate::{AppError, Db, Result, TaskKey, fetch::fetch_by_id, ids::CommentId};
+use crate::{AppError, CommentId, Db, Result, TaskKey, fetch::fetch_by_id};
 
 pub const MAX_COMMENT_BODY_LENGTH: usize = 20_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Comment {
-    pub id: String,
+    pub id: CommentId,
     pub task_id: TaskKey,
     pub body: String,
     pub created_at: String,
@@ -21,8 +21,9 @@ pub struct Comment {
 
 impl<'r> FromRow<'r, SqliteRow> for Comment {
     fn from_row(row: &'r SqliteRow) -> sqlx::Result<Self> {
+        let id: String = row.try_get("id")?;
         Ok(Comment {
-            id: row.try_get("id")?,
+            id: CommentId::parse(&id).map_err(|error| crate::fetch::unexpected(error.message()))?,
             task_id: TaskKey::new(row.try_get::<String, _>("task_id")?),
             body: row.try_get("body")?,
             created_at: row.try_get("created_at")?,
@@ -34,22 +35,22 @@ impl<'r> FromRow<'r, SqliteRow> for Comment {
 
 const SELECT_COMMENT: &str = "SELECT c.id, tasks.key AS task_id, c.body, c.created_at, c.edited_at, c.deleted_at FROM task_comments c JOIN tasks ON tasks.id = c.task_id";
 
-pub async fn get_comment(db: &Db, id: &str) -> Result<Option<Comment>> {
+pub async fn get_comment(db: &Db, id: &CommentId) -> Result<Option<Comment>> {
     fetch_by_id(
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "{SELECT_COMMENT} WHERE c.id = ?"
         )))
-        .bind(id),
+        .bind(id.as_str()),
         db.pool(),
     )
     .await
 }
 
-pub async fn list_comments(db: &Db, task_id: &str) -> Result<Vec<Comment>> {
+pub async fn list_comments(db: &Db, task_id: &TaskKey) -> Result<Vec<Comment>> {
     let rows = sqlx::query_as::<_, Comment>(sqlx::AssertSqlSafe(format!(
         "{SELECT_COMMENT} WHERE tasks.key = ? AND c.deleted_at IS NULL ORDER BY c.created_at ASC, c.rowid ASC"
     )))
-    .bind(task_id)
+    .bind(task_id.as_str())
     .fetch_all(db.pool())
     .await?;
     Ok(rows)
@@ -68,10 +69,10 @@ fn normalize_body(body: &str) -> Result<String> {
     Ok(trimmed.to_owned())
 }
 
-pub async fn add_comment(db: &Db, task_id: &str, body: &str) -> Result<Comment> {
-    let key = resolve_task_id(db, task_id).await?;
+pub async fn add_comment(db: &Db, task_id: &TaskKey, body: &str) -> Result<Comment> {
+    let key = resolve_task_id(db, task_id.as_str()).await?;
     let body = normalize_body(body)?;
-    let id = CommentId::new();
+    let id = CommentId::generate();
     let now = now_iso();
 
     sqlx::query(
@@ -84,12 +85,12 @@ pub async fn add_comment(db: &Db, task_id: &str, body: &str) -> Result<Comment> 
     .execute(db.pool())
     .await?;
 
-    get_comment(db, id.as_str())
+    get_comment(db, &id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
 }
 
-pub async fn edit_comment(db: &Db, id: &str, body: &str) -> Result<Comment> {
+pub async fn edit_comment(db: &Db, id: &CommentId, body: &str) -> Result<Comment> {
     let current = get_comment(db, id)
         .await?
         .filter(|comment| comment.deleted_at.is_none())
@@ -103,9 +104,9 @@ pub async fn edit_comment(db: &Db, id: &str, body: &str) -> Result<Comment> {
     let mut tx = db.begin().await?;
     record_revision(
         &mut tx,
-        current.task_id.as_str(),
+        &current.task_id,
         "comment",
-        Some(current.id.as_str()),
+        Some(&current.id),
         &current.body,
         Utc::now(),
     )
@@ -113,7 +114,7 @@ pub async fn edit_comment(db: &Db, id: &str, body: &str) -> Result<Comment> {
     sqlx::query("UPDATE task_comments SET body = ?, edited_at = ? WHERE id = ?")
         .bind(&next)
         .bind(&now)
-        .bind(id)
+        .bind(id.as_str())
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
@@ -123,7 +124,7 @@ pub async fn edit_comment(db: &Db, id: &str, body: &str) -> Result<Comment> {
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
 }
 
-pub async fn delete_comment(db: &Db, id: &str) -> Result<Comment> {
+pub async fn delete_comment(db: &Db, id: &CommentId) -> Result<Comment> {
     get_comment(db, id)
         .await?
         .filter(|comment| comment.deleted_at.is_none())
@@ -131,7 +132,7 @@ pub async fn delete_comment(db: &Db, id: &str) -> Result<Comment> {
 
     sqlx::query("UPDATE task_comments SET deleted_at = ? WHERE id = ?")
         .bind(now_iso())
-        .bind(id)
+        .bind(id.as_str())
         .execute(db.pool())
         .await?;
 

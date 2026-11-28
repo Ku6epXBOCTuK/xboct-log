@@ -160,7 +160,7 @@ async fn execute<O: Op>(
             ctx.events
                 .publish_change(entity, O::NAME.as_str(), ctx.source, ctx.client.clone());
         }
-        let entries = entries::entries(O::NAME.as_str(), &raw, &value);
+        let entries = entries::entries(O::NAME.as_str(), &raw, &value)?;
         if !entries.is_empty() {
             record_activity(
                 &ctx.db,

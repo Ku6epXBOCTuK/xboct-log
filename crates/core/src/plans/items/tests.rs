@@ -20,7 +20,7 @@ async fn open() -> Db {
         ("LOG-2", "log", 2, 1),
         ("SPA-1", "spa", 1, 0),
     ] {
-        let uuid = TaskUuid::new();
+        let uuid = TaskUuid::generate();
         sqlx::query(
             "INSERT INTO tasks (id, project_id, number, is_epic, key, title, status, priority, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, 'task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
@@ -43,10 +43,10 @@ async fn keeps_items_from_different_projects_in_one_order() {
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
         .expect("plan");
-    add_plan_item(&db, &plan.id, "LOG-1")
+    add_plan_item(&db, &plan.id, &TaskKey::parse("LOG-1").expect("task key"))
         .await
         .expect("add log");
-    add_plan_item(&db, &plan.id, "SPA-1")
+    add_plan_item(&db, &plan.id, &TaskKey::parse("SPA-1").expect("task key"))
         .await
         .expect("add spa");
 
@@ -57,15 +57,22 @@ async fn keeps_items_from_different_projects_in_one_order() {
     assert_eq!(items[1].key, "SPA-1");
     assert_eq!(items[1].project_id, "spa");
 
-    let reordered = reorder_plan_items(&db, &plan.id, &["SPA-1".to_string(), "LOG-1".to_string()])
-        .await
-        .expect("reorder");
+    let reordered = reorder_plan_items(
+        &db,
+        &plan.id,
+        &[
+            TaskKey::parse("SPA-1").expect("task key"),
+            TaskKey::parse("LOG-1").expect("task key"),
+        ],
+    )
+    .await
+    .expect("reorder");
     assert_eq!(reordered[0].key, "SPA-1");
     assert_eq!(reordered[1].key, "LOG-1");
     assert_eq!(reordered[0].position, 1024);
     assert_eq!(reordered[1].position, 2048);
 
-    let stale = reorder_plan_items(&db, &plan.id, &["LOG-1".to_string()])
+    let stale = reorder_plan_items(&db, &plan.id, &[TaskKey::parse("LOG-1").expect("task key")])
         .await
         .expect_err("incomplete list");
     assert_eq!(stale.kind(), crate::AppErrorKind::Validation);
@@ -81,14 +88,14 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
         .expect("plan");
-    for key in ["LOG-1", "LOG-2", "SPA-1"] {
-        add_plan_item(&db, &plan.id, key).await.expect("add item");
+    for key in ["LOG-1", "LOG-2", "SPA-1"].map(|raw| TaskKey::parse(raw).expect("task key")) {
+        add_plan_item(&db, &plan.id, &key).await.expect("add item");
     }
 
     let order = [
-        "LOG-2".to_string(),
-        "SPA-1".to_string(),
-        "LOG-1".to_string(),
+        TaskKey::parse("LOG-2").expect("task key"),
+        TaskKey::parse("SPA-1").expect("task key"),
+        TaskKey::parse("LOG-1").expect("task key"),
     ];
     let first = reorder_plan_items(&db, &plan.id, &order)
         .await
@@ -96,7 +103,7 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
     assert_eq!(
         first
             .iter()
-            .map(|item| item.key.as_str())
+            .map(|item| item.key.clone())
             .collect::<Vec<_>>(),
         order
     );
@@ -113,14 +120,14 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
 
     for bad in [
         vec![
-            "LOG-2".to_string(),
-            "NOPE-1".to_string(),
-            "LOG-1".to_string(),
+            TaskKey::parse("LOG-2").expect("task key"),
+            TaskKey::parse("NOPE-1").expect("task key"),
+            TaskKey::parse("LOG-1").expect("task key"),
         ],
         vec![
-            "LOG-2".to_string(),
-            "LOG-2".to_string(),
-            "LOG-1".to_string(),
+            TaskKey::parse("LOG-2").expect("task key"),
+            TaskKey::parse("LOG-2").expect("task key"),
+            TaskKey::parse("LOG-1").expect("task key"),
         ],
     ] {
         let error = reorder_plan_items(&db, &plan.id, &bad)
@@ -144,9 +151,9 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
         &db,
         &plan.id,
         &[
-            "LOG-2".to_string(),
-            "SPA-1".to_string(),
-            "SPA-2".to_string(),
+            TaskKey::parse("LOG-2").expect("task key"),
+            TaskKey::parse("SPA-1").expect("task key"),
+            TaskKey::parse("SPA-2").expect("task key"),
         ],
     )
     .await
@@ -171,18 +178,30 @@ async fn moving_an_epic_and_soft_deleting_its_child_keep_plan_composition() {
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
         .expect("plan");
-    add_plan_item(&db, &plan.id, "LOG-2")
+    add_plan_item(&db, &plan.id, &TaskKey::parse("LOG-2").expect("task key"))
         .await
         .expect("epic item");
-    add_plan_item(&db, &plan.id, "LOG-1")
+    add_plan_item(&db, &plan.id, &TaskKey::parse("LOG-1").expect("task key"))
         .await
         .expect("child item");
-    reorder_plan_items(&db, &plan.id, &["LOG-1".to_string(), "LOG-2".to_string()])
-        .await
-        .expect("reorder");
-    let note = add_plan_note(&db, &plan.id, "LOG-1", "child note")
-        .await
-        .expect("note");
+    reorder_plan_items(
+        &db,
+        &plan.id,
+        &[
+            TaskKey::parse("LOG-1").expect("task key"),
+            TaskKey::parse("LOG-2").expect("task key"),
+        ],
+    )
+    .await
+    .expect("reorder");
+    let note = add_plan_note(
+        &db,
+        &plan.id,
+        &TaskKey::parse("LOG-1").expect("task key"),
+        "child note",
+    )
+    .await
+    .expect("note");
 
     let moved = crate::move_task(&db, "LOG-2", "spa")
         .await
@@ -272,9 +291,14 @@ async fn note_for_a_task_outside_the_plan_names_the_next_step() {
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
         .expect("plan");
-    let err = add_plan_note(&db, &plan.id, "LOG-1", "note")
-        .await
-        .expect_err("note must fail");
+    let err = add_plan_note(
+        &db,
+        &plan.id,
+        &TaskKey::parse("LOG-1").expect("task key"),
+        "note",
+    )
+    .await
+    .expect_err("note must fail");
     let message = err.to_string();
     assert!(message.contains("plans_items_add"), "{message}");
     assert!(message.contains("retry plans_notes_add"), "{message}");
@@ -286,10 +310,17 @@ async fn notes_follow_the_task_key_and_survive_edits() {
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
         .expect("plan");
-    add_plan_item(&db, &plan.id, "LOG-1").await.expect("add");
-    let note = add_plan_note(&db, &plan.id, "LOG-1", " first ")
+    add_plan_item(&db, &plan.id, &TaskKey::parse("LOG-1").expect("task key"))
         .await
-        .expect("note");
+        .expect("add");
+    let note = add_plan_note(
+        &db,
+        &plan.id,
+        &TaskKey::parse("LOG-1").expect("task key"),
+        " first ",
+    )
+    .await
+    .expect("note");
     assert_eq!(note.body, "first");
     assert_eq!(note.key, "LOG-1");
 
@@ -301,7 +332,7 @@ async fn notes_follow_the_task_key_and_survive_edits() {
     let revisions: Vec<(String,)> = sqlx::query_as(
         "SELECT body FROM text_revisions WHERE entity = 'plan_note' AND entity_id = ?",
     )
-    .bind(&note.id)
+    .bind(note.id.as_str())
     .fetch_all(db.pool())
     .await
     .expect("revisions");
@@ -322,10 +353,17 @@ async fn note_versions_revisions_and_restore_are_consistent() {
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
         .expect("plan");
-    add_plan_item(&db, &plan.id, "LOG-1").await.expect("add");
-    let note = add_plan_note(&db, &plan.id, "LOG-1", "first")
+    add_plan_item(&db, &plan.id, &TaskKey::parse("LOG-1").expect("task key"))
         .await
-        .expect("note");
+        .expect("add");
+    let note = add_plan_note(
+        &db,
+        &plan.id,
+        &TaskKey::parse("LOG-1").expect("task key"),
+        "first",
+    )
+    .await
+    .expect("note");
 
     let stale = edit_plan_note(&db, &note.id, "stale", Some("wrong"))
         .await
@@ -349,7 +387,7 @@ async fn note_versions_revisions_and_restore_are_consistent() {
         .await
         .expect("revisions");
     assert_eq!(revisions.len(), 1);
-    assert_eq!(revisions[0].entity_id, note.id);
+    assert_eq!(revisions[0].entity_id, note.id.as_str());
     assert_eq!(revisions[0].field, "body");
     assert_eq!(revisions[0].body, "first");
 

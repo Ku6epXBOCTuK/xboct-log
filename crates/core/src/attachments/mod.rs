@@ -69,7 +69,7 @@ pub struct AttachmentCheck {
     pub missing: Vec<Attachment>,
 }
 
-pub fn attachment_uri(id: &str) -> String {
+pub fn attachment_uri(id: &AttachmentId) -> String {
     format!("xboct-log://attachment/{id}")
 }
 
@@ -81,7 +81,7 @@ fn to_attachment(row: &Row, missing: bool) -> Result<Attachment> {
         mime_type: row.mime_type.clone(),
         size: row.size,
         created_at: row.created_at.clone(),
-        uri: attachment_uri(&row.id),
+        uri: attachment_uri(&AttachmentId::parse(&row.id)?),
         missing,
         deleted_at: row.deleted_at.clone(),
     })
@@ -93,18 +93,18 @@ async fn is_missing(media_dir: &Path, row: &Row) -> bool {
         .is_err()
 }
 
-async fn row_by_id(db: &Db, id: &str) -> Result<Option<Row>> {
+async fn row_by_id(db: &Db, id: &AttachmentId) -> Result<Option<Row>> {
     fetch_by_id(
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM task_attachments a JOIN tasks t ON t.id = a.task_id WHERE a.id = ?"
         )))
-        .bind(id),
+        .bind(id.as_str()),
         db.pool(),
     )
     .await
 }
 
-async fn rows_of(db: &Db, task_id: Option<&str>) -> Result<Vec<Row>> {
+async fn rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<Row>> {
     let rows = match task_id {
         None => {
             let sql = format!(
@@ -121,7 +121,7 @@ async fn rows_of(db: &Db, task_id: Option<&str>) -> Result<Vec<Row>> {
                  WHERE t.key = ? AND a.deleted_at IS NULL ORDER BY a.created_at ASC, a.id ASC"
             );
             sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql))
-                .bind(task_id)
+                .bind(task_id.as_str())
                 .fetch_all(db.pool())
                 .await?
         }
@@ -141,7 +141,7 @@ type DeletedRow = (
     Option<String>,
 );
 
-async fn deleted_rows_of(db: &Db, task_id: Option<&str>) -> Result<Vec<(Row, Option<String>)>> {
+async fn deleted_rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<(Row, Option<String>)>> {
     let rows: Vec<DeletedRow> = match task_id {
         None => {
             let sql = format!(
@@ -160,7 +160,7 @@ async fn deleted_rows_of(db: &Db, task_id: Option<&str>) -> Result<Vec<(Row, Opt
                  ORDER BY a.deleted_at DESC, a.id ASC"
             );
             sqlx::query_as(sqlx::AssertSqlSafe(sql))
-                .bind(task_id)
+                .bind(task_id.as_str())
                 .fetch_all(db.pool())
                 .await?
         }

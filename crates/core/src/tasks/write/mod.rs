@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 
-use crate::ids::{ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
+use crate::ids::{CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
 use crate::{AppError, Db, Result, Tx};
 
 use super::model::{
@@ -226,18 +226,18 @@ async fn project_prefix(db: &Db, project_id: &str) -> Result<Option<String>> {
 
 pub async fn record_revision(
     connection: &mut sqlx::SqliteConnection,
-    task_id: &str,
+    task_id: &TaskKey,
     field: &str,
-    ref_id: Option<&str>,
+    ref_id: Option<&CommentId>,
     body: &str,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<()> {
     let latest: Option<(String,)> = sqlx::query_as(
         "SELECT created_at FROM task_revisions WHERE task_id = (SELECT id FROM tasks WHERE key = ?) AND field = ? AND ref_id IS ? ORDER BY id DESC LIMIT 1",
     )
-    .bind(task_id)
+    .bind(task_id.as_str())
     .bind(field)
-    .bind(ref_id)
+    .bind(ref_id.map(CommentId::as_str))
     .fetch_optional(&mut *connection)
     .await?;
     if let Some((created_at,)) = latest
@@ -251,9 +251,9 @@ pub async fn record_revision(
     sqlx::query(
         "INSERT INTO task_revisions (task_id, field, ref_id, body, created_at) VALUES ((SELECT id FROM tasks WHERE key = ?), ?, ?, ?, ?)",
     )
-    .bind(task_id)
+    .bind(task_id.as_str())
     .bind(field)
-    .bind(ref_id)
+    .bind(ref_id.map(CommentId::as_str))
     .bind(body)
     .bind(now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
     .execute(&mut *connection)

@@ -197,15 +197,17 @@ pub async fn task_options(
     list_tasks_unchecked(db, &filters, limit, offset).await
 }
 
-pub fn revision_item(row: &(i64, String, String, Option<String>, String, String)) -> Revision {
-    Revision {
+pub fn revision_item(
+    row: &(i64, String, String, Option<String>, String, String),
+) -> Result<Revision> {
+    Ok(Revision {
         id: row.0,
         task_id: TaskKey::from(row.1.clone()),
         field: row.2.clone(),
-        ref_id: row.3.clone(),
+        ref_id: row.3.as_deref().map(crate::CommentId::parse).transpose()?,
         body: row.4.clone(),
         created_at: row.5.clone(),
-    }
+    })
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -213,7 +215,7 @@ pub struct Revision {
     pub id: i64,
     pub task_id: TaskKey,
     pub field: String,
-    pub ref_id: Option<String>,
+    pub ref_id: Option<crate::CommentId>,
     pub body: String,
     pub created_at: String,
 }
@@ -243,7 +245,7 @@ pub async fn list_revisions(
         .filter(|row| field.is_none_or(|wanted| row.2 == wanted))
         .take(limit)
         .map(revision_item)
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
     let total = items.len() as i64;
     Ok(RevisionsPage { items, total })
 }

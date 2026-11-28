@@ -3,10 +3,16 @@ use super::*;
 #[tokio::test]
 async fn serves_the_live_attachment_bytes() {
     let app = test_app().await;
-    app.add_attachment("ab12", "note.md", "ab12.md", false, Some(b"# hello"))
-        .await;
+    app.add_attachment(
+        "01900000-0000-7000-8000-0000000000a1",
+        "note.md",
+        "01900000-0000-7000-8000-0000000000a1.md",
+        false,
+        Some(b"# hello"),
+    )
+    .await;
 
-    let (status, headers, body) = app.get("/media/ab12").await;
+    let (status, headers, body) = app.get("/media/01900000-0000-7000-8000-0000000000a1").await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, b"# hello");
@@ -29,19 +35,30 @@ async fn serves_the_live_attachment_bytes() {
 #[tokio::test]
 async fn hides_a_deleted_attachment_on_the_live_route() {
     let app = test_app().await;
-    app.add_attachment("cd34", "old.txt", "cd34.txt", true, Some(b"old"))
-        .await;
+    app.add_attachment(
+        "01900000-0000-7000-8000-0000000000c3",
+        "old.txt",
+        "01900000-0000-7000-8000-0000000000c3.txt",
+        true,
+        Some(b"old"),
+    )
+    .await;
 
-    let (status, headers, body) = app.get("/media/cd34").await;
+    let (status, headers, body) = app.get("/media/01900000-0000-7000-8000-0000000000c3").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(
         header(&headers, "content-type"),
         "text/plain; charset=utf-8"
     );
     assert_eq!(header(&headers, "x-content-type-options"), "nosniff");
-    assert_eq!(body, b"no attachment with the id cd34");
+    assert_eq!(
+        body,
+        b"no attachment with the id 01900000-0000-7000-8000-0000000000c3"
+    );
 
-    let (status, _, body) = app.get("/deleted/media/cd34").await;
+    let (status, _, body) = app
+        .get("/deleted/media/01900000-0000-7000-8000-0000000000c3")
+        .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, b"old");
 
@@ -51,19 +68,28 @@ async fn hides_a_deleted_attachment_on_the_live_route() {
 #[tokio::test]
 async fn reports_a_file_missing_from_the_media_folder() {
     let app = test_app().await;
-    app.add_attachment("ef56", "gone.txt", "ef56.txt", false, None)
-        .await;
+    app.add_attachment(
+        "01900000-0000-7000-8000-0000000000e5",
+        "gone.txt",
+        "01900000-0000-7000-8000-0000000000e5.txt",
+        false,
+        None,
+    )
+    .await;
 
-    let (status, _, body) = app.get("/media/ef56").await;
+    let (status, _, body) = app.get("/media/01900000-0000-7000-8000-0000000000e5").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(
         body,
-        b"the file gone.txt of the attachment ef56 is gone from the media folder"
+        b"the file gone.txt of the attachment 01900000-0000-7000-8000-0000000000e5 is gone from the media folder"
     );
 
-    let (status, _, body) = app.get("/media/ffff").await;
+    let (status, _, body) = app.get("/media/01900000-0000-7000-8000-0000000000ff").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(body, b"no attachment with the id ffff");
+    assert_eq!(
+        body,
+        b"no attachment with the id 01900000-0000-7000-8000-0000000000ff"
+    );
 
     app.stop().await;
 }
@@ -71,10 +97,16 @@ async fn reports_a_file_missing_from_the_media_folder() {
 #[tokio::test]
 async fn marks_an_archive_as_an_attachment() {
     let app = test_app().await;
-    app.add_attachment("aa11", "dump.zip", "aa11.zip", false, Some(b"PK"))
-        .await;
+    app.add_attachment(
+        "01900000-0000-7000-8000-0000000000aa",
+        "dump.zip",
+        "01900000-0000-7000-8000-0000000000aa.zip",
+        false,
+        Some(b"PK"),
+    )
+    .await;
 
-    let (status, headers, _) = app.get("/media/aa11").await;
+    let (status, headers, _) = app.get("/media/01900000-0000-7000-8000-0000000000aa").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, "content-type"), "application/zip");
     assert_eq!(

@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, QueryBuilder, Row, sqlite::SqliteRow};
 
 use crate::{
-    AppError, Db, DocumentId, DocumentKey, Limit, Offset, ProjectId, Result, Tx,
-    common::resolve_plan_id,
+    AppError, Db, DocumentId, DocumentIdRef, DocumentKey, Limit, Offset, PlanId, ProjectId, Result,
+    Tx,
     fetch::{fetch_by_id, unexpected},
     query::{FieldSelection, OneOrList, Order, push_in_text, push_like},
     validate_limit, validate_offset,
@@ -85,7 +85,7 @@ impl DocumentStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Document {
-    pub id: String,
+    pub id: DocumentId,
     pub project_id: String,
     pub number: i64,
     pub key: String,
@@ -219,7 +219,7 @@ impl DocumentQuery {
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct DocumentView {
-    pub id: String,
+    pub id: DocumentId,
     pub project_id: String,
     pub number: i64,
     pub key: String,
@@ -293,8 +293,9 @@ impl<'r> FromRow<'r, SqliteRow> for Document {
     fn from_row(row: &'r SqliteRow) -> sqlx::Result<Self> {
         let kind: String = row.get("kind");
         let status: String = row.get("status");
+        let id: String = row.get("id");
         Ok(Document {
-            id: row.get("id"),
+            id: DocumentId::parse(&id).map_err(|error| unexpected(error.message()))?,
             project_id: row.get("project_id"),
             number: row.get("number"),
             key: row.get("key"),
@@ -321,37 +322,36 @@ impl<'r> FromRow<'r, SqliteRow> for Document {
     }
 }
 
-pub async fn get_document(db: &Db, id: &str) -> Result<Option<Document>> {
+pub async fn get_document(db: &Db, id: &DocumentId) -> Result<Option<Document>> {
     fetch_by_id(
-        sqlx::query("SELECT * FROM documents WHERE id = ?").bind(id),
+        sqlx::query("SELECT * FROM documents WHERE id = ?").bind(id.as_str()),
         db.pool(),
     )
     .await
 }
 
-pub async fn get_document_by_key(db: &Db, key: &str) -> Result<Option<Document>> {
+pub async fn get_document_by_key(db: &Db, key: &DocumentKey) -> Result<Option<Document>> {
     fetch_by_id(
-        sqlx::query("SELECT * FROM documents WHERE key = ?").bind(key),
+        sqlx::query("SELECT * FROM documents WHERE key = ?").bind(key.as_str()),
         db.pool(),
     )
     .await
 }
 
-pub async fn resolve_document_id(db: &Db, id: &str) -> Result<String> {
-    let raw = id.trim();
-    if let Ok(id) = DocumentId::parse(raw) {
-        return Ok(id.into_string());
+pub async fn resolve_document_id(db: &Db, id: &DocumentIdRef) -> Result<DocumentId> {
+    match id {
+        DocumentIdRef::Uuid(id) => Ok(id.clone()),
+        DocumentIdRef::Key(key) => {
+            let document = get_document_by_key(db, key)
+                .await?
+                .ok_or_else(|| AppError::not_found(format!("document {key} not found")))?;
+            Ok(document.id)
+        }
     }
-    let key = DocumentKey::parse(raw)?;
-    let document = get_document_by_key(db, key.as_str())
-        .await?
-        .ok_or_else(|| AppError::not_found(format!("document {key} not found")))?;
-    Ok(document.id)
 }
 
-pub async fn require_document(db: &Db, id: &str) -> Result<Document> {
-    let id = resolve_document_id(db, id).await?;
-    get_document(db, &id)
+pub async fn require_document(db: &Db, id: &DocumentId) -> Result<Document> {
+    get_document(db, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("document {id} not found")))
 }

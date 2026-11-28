@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::{
-    AppError, Limit, Offset, Result,
+    AppError, Limit, Offset, PlanIdRef, Result,
     ids::{ProjectId, ScopeId, Seq, TagName, TaskKey},
     validate_limit, validate_offset,
 };
@@ -110,7 +110,7 @@ pub struct TaskFilters {
     #[schemars(
         description = "Filter by plan id: short key 'PL-1' (case-insensitive) or the full UUID. Matches tasks that are items of this plan; plans are global, so items may belong to any project."
     )]
-    pub plan_id: Option<String>,
+    pub plan_id: Option<PlanIdRef>,
     #[schemars(
         description = "Filter by the presence of a plan: true matches tasks that are items of at least one plan, false matches tasks in no plan."
     )]

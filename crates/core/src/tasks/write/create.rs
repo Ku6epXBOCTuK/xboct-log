@@ -92,7 +92,7 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
     let closed_at = matches!(status, Status::Done | Status::Cancelled).then(|| now.clone());
     let mut tx = db.begin().await?;
     let number = allocate_number_tx(&mut tx, input.project_id.as_str()).await?;
-    let id = TaskUuid::new();
+    let id = TaskUuid::generate();
     let key = format!("{prefix}-{number}");
     sqlx::query(
         "INSERT INTO tasks (id, key, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, source_file, estimate, assignee, due_at, blocked_reason, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM tasks WHERE key = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)",

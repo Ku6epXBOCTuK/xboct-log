@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
-use xboct_log_core::{Comment, Entity, OpName, Result, TaskKey};
+use xboct_log_core::{Comment, CommentId, Entity, OpName, Result, TaskKey};
 
 use crate::{Ctx, Kind, Op};
 
@@ -34,7 +34,7 @@ impl Op for CommentsList {
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
         let task_id = xboct_log_core::resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
-        let items = xboct_log_core::list_comments(&ctx.db, task_id.as_str()).await?;
+        let items = xboct_log_core::list_comments(&ctx.db, &task_id).await?;
         Ok(CommentList {
             total: items.len(),
             items,
@@ -72,7 +72,7 @@ impl Op for CommentsAdd {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        xboct_log_core::add_comment(&ctx.db, input.task_id.as_str(), &input.body).await
+        xboct_log_core::add_comment(&ctx.db, &input.task_id, &input.body).await
     }
 }
 
@@ -80,7 +80,7 @@ impl Op for CommentsAdd {
 #[serde(deny_unknown_fields)]
 pub struct EditInput {
     #[schemars(description = "The `id` of a comment from tasks_comments_list.")]
-    pub comment_id: String,
+    pub comment_id: CommentId,
     #[schemars(
         description = "Comment text as Markdown for the human reader of the task: what changed and why, in a few sentences. Markdown is rendered, so format it; a short log, config or command output is welcome in a fenced code block when it carries the point. Keep source code in the repository - name the file and describe the algorithm. A raw dump goes to an attachment, and walls of text stay out."
     )]
@@ -115,7 +115,7 @@ impl Op for CommentsEdit {
 #[serde(deny_unknown_fields)]
 pub struct DeleteInput {
     #[schemars(description = "The `id` of a comment from tasks_comments_list.")]
-    pub comment_id: String,
+    pub comment_id: CommentId,
 }
 
 pub struct CommentsDelete;

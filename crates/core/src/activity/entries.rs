@@ -5,13 +5,61 @@ use serde::Serialize;
 use serde_json::Value;
 use sqlx::QueryBuilder;
 
-use crate::{ActivityEntity, ActivitySource, Db, Result};
+use crate::{
+    ActivityEntity, ActivitySource, AppError, Db, DocumentIdRef, PlanIdRef, ProjectId, Result,
+    ScopeId, TagName, TaskKey, TaskUuid,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntityId {
+    Task(TaskKey),
+    Plan(PlanIdRef),
+    Document(DocumentIdRef),
+    Project(ProjectId),
+    Scope(ScopeId),
+    Tag(TagName),
+}
+
+impl EntityId {
+    pub fn parse(entity: ActivityEntity, raw: &str) -> Result<Self> {
+        Ok(match entity {
+            ActivityEntity::Task => Self::Task(TaskKey::parse(raw)?),
+            ActivityEntity::Plan => Self::Plan(PlanIdRef::try_from(raw)?),
+            ActivityEntity::Document => Self::Document(DocumentIdRef::try_from(raw)?),
+            ActivityEntity::Project => Self::Project(ProjectId::new(raw)),
+            ActivityEntity::Scope => {
+                let number = raw.trim().parse::<i64>().map_err(|_| {
+                    AppError::validation(format!("the scope id {raw} is not a number"))
+                })?;
+                Self::Scope(ScopeId::new(number))
+            }
+            ActivityEntity::Tag => Self::Tag(TagName::normalized(raw)),
+        })
+    }
+
+    pub fn as_text(&self) -> String {
+        match self {
+            Self::Task(id) => id.as_str().to_owned(),
+            Self::Plan(id) => id.as_str().to_owned(),
+            Self::Document(id) => id.as_str().to_owned(),
+            Self::Project(id) => id.as_str().to_owned(),
+            Self::Scope(id) => id.to_string(),
+            Self::Tag(id) => id.as_str().to_owned(),
+        }
+    }
+}
+
+impl Serialize for EntityId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.as_text())
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ActivityEntry {
     pub entity: ActivityEntity,
-    pub entity_id: String,
-    pub entity_task_id: Option<String>,
+    pub entity_id: EntityId,
+    pub entity_task_id: Option<TaskUuid>,
     pub fields: Vec<String>,
     pub changes: Vec<Value>,
 }
@@ -19,29 +67,35 @@ pub struct ActivityEntry {
 impl ActivityEntry {
     pub fn new(
         entity: ActivityEntity,
-        entity_id: impl ToString,
+        entity_id: EntityId,
         fields: Vec<String>,
         changes: Vec<Value>,
     ) -> Self {
         Self {
             entity,
-            entity_id: entity_id.to_string(),
+            entity_id,
             entity_task_id: None,
             fields,
             changes,
         }
     }
 
-    pub fn task(task_id: impl ToString, fields: Vec<String>, changes: Vec<Value>) -> Self {
-        Self::new(ActivityEntity::Task, task_id, fields, changes)
+    pub fn task(task_id: TaskKey, fields: Vec<String>, changes: Vec<Value>) -> Self {
+        Self::new(
+            ActivityEntity::Task,
+            EntityId::Task(task_id),
+            fields,
+            changes,
+        )
     }
 }
 
 async fn task_ids_by_key(db: &Db, entries: &[ActivityEntry]) -> Result<HashMap<String, String>> {
     let mut keys: Vec<String> = Vec::new();
     for entry in entries {
-        if entry.entity == ActivityEntity::Task && !keys.contains(&entry.entity_id) {
-            keys.push(entry.entity_id.clone());
+        let key = entry.entity_id.as_text();
+        if entry.entity == ActivityEntity::Task && !keys.contains(&key) {
+            keys.push(key);
         }
     }
     if keys.is_empty() {
@@ -74,10 +128,13 @@ pub async fn record_activity(
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let task_ids = task_ids_by_key(db, entries).await?;
     for entry in entries {
-        let entity_task_id = entry
-            .entity_task_id
-            .clone()
-            .or_else(|| task_ids.get(&entry.entity_id).cloned());
+        let entity_task_id = match &entry.entity_task_id {
+            Some(id) => Some(id.clone()),
+            None => task_ids
+                .get(&entry.entity_id.as_text())
+                .map(|id| TaskUuid::parse(id))
+                .transpose()?,
+        };
         let fields = serde_json::to_string(&entry.fields)
             .map_err(|error| crate::AppError::unexpected(error.to_string()))?;
         let changes = serde_json::to_string(&entry.changes)
@@ -91,8 +148,8 @@ pub async fn record_activity(
         .bind(client)
         .bind(op)
         .bind(entry.entity.as_str())
-        .bind(&entry.entity_id)
-        .bind(entity_task_id)
+        .bind(entry.entity_id.as_text())
+        .bind(entity_task_id.as_ref().map(TaskUuid::as_str))
         .bind(fields)
         .bind(changes)
         .execute(db.pool())
@@ -168,5 +225,26 @@ mod tests {
         assert_eq!(prune_activity(&db, 365, at(12)).await.unwrap(), 0);
         db.close().await;
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn entity_ids_are_typed_by_the_entity() {
+        let task = EntityId::parse(ActivityEntity::Task, "log-82").unwrap();
+        assert_eq!(
+            serde_json::to_value(&task).unwrap(),
+            serde_json::json!("LOG-82")
+        );
+        let plan = EntityId::parse(ActivityEntity::Plan, "PL-1").unwrap();
+        assert_eq!(
+            serde_json::to_value(&plan).unwrap(),
+            serde_json::json!("PL-1")
+        );
+        let scope = EntityId::parse(ActivityEntity::Scope, "7").unwrap();
+        assert_eq!(
+            serde_json::to_value(&scope).unwrap(),
+            serde_json::json!("7")
+        );
+        assert!(EntityId::parse(ActivityEntity::Task, "82").is_err());
+        assert!(EntityId::parse(ActivityEntity::Scope, "seven").is_err());
     }
 }

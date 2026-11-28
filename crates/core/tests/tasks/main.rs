@@ -271,9 +271,13 @@ fn filters(value: Value) -> TaskFilters {
 }
 async fn seed_plans(db: &Db) {
     for (id, name, deleted) in [
-        ("p1", "Alpha", None),
-        ("p2", "Beta", None),
-        ("p3", "Gamma", Some("2026-01-02T00:00:00.000Z")),
+        ("01900000-0000-7000-8000-000000000001", "Alpha", None),
+        ("01900000-0000-7000-8000-000000000002", "Beta", None),
+        (
+            "01900000-0000-7000-8000-000000000003",
+            "Gamma",
+            Some("2026-01-02T00:00:00.000Z"),
+        ),
     ] {
         sqlx::query(
             "INSERT INTO plans (id, name, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?)",
@@ -288,11 +292,11 @@ async fn seed_plans(db: &Db) {
         .unwrap();
     }
     for (plan, task, position) in [
-        ("p1", "t1", 2048),
-        ("p1", "t6", 1024),
-        ("p1", "t3", 512),
-        ("p2", "t1", 1024),
-        ("p3", "t1", 512),
+        ("01900000-0000-7000-8000-000000000001", "t1", 2048),
+        ("01900000-0000-7000-8000-000000000001", "t6", 1024),
+        ("01900000-0000-7000-8000-000000000001", "t3", 512),
+        ("01900000-0000-7000-8000-000000000002", "t1", 1024),
+        ("01900000-0000-7000-8000-000000000003", "t1", 512),
     ] {
         sqlx::query("INSERT INTO plan_items (plan_id, task_id, position) VALUES (?, ?, ?)")
             .bind(plan)

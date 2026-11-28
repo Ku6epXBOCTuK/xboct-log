@@ -1,5 +1,9 @@
 use super::*;
 
+async fn resolve(db: &Db, raw: &str) -> Result<DocumentId> {
+    resolve_document_id(db, &DocumentIdRef::try_from(raw)?).await
+}
+
 #[tokio::test]
 async fn creates_updates_and_soft_deletes_a_document() {
     let db = open().await;
@@ -86,7 +90,7 @@ async fn a_failed_document_update_leaves_no_revision() {
 
     let failed = update_document(
         &db,
-        &doc.key,
+        &doc.id,
         &DocumentPatch {
             title: Some("reject".into()),
             body: Some("second".into()),
@@ -101,7 +105,7 @@ async fn a_failed_document_update_leaves_no_revision() {
         sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM text_revisions WHERE entity = 'document' AND entity_id = ?"
         )
-        .bind(&doc.id)
+        .bind(doc.id.as_str())
         .fetch_one(db.pool())
         .await
         .expect("revision count"),
@@ -122,7 +126,7 @@ async fn a_failed_document_update_leaves_no_revision() {
         .expect("drop trigger");
     let updated = update_document(
         &db,
-        &doc.key,
+        &doc.id,
         &DocumentPatch {
             body: Some("second".into()),
             ..DocumentPatch::default()
@@ -195,15 +199,11 @@ async fn document_keys_are_accepted_everywhere() {
         .await
         .expect("spa document");
 
+    let key = resolve(&db, "LOG-DOC-1").await.expect("key");
+    let trimmed = resolve(&db, " log-doc-1 ").await.expect("trimmed key");
+    assert_eq!(require_document(&db, &key).await.expect("key").id, log.id);
     assert_eq!(
-        require_document(&db, "LOG-DOC-1").await.expect("key").id,
-        log.id
-    );
-    assert_eq!(
-        require_document(&db, " log-doc-1 ")
-            .await
-            .expect("trimmed")
-            .id,
+        require_document(&db, &trimmed).await.expect("trimmed").id,
         log.id
     );
     assert_eq!(
@@ -211,14 +211,11 @@ async fn document_keys_are_accepted_everywhere() {
         log.id
     );
     assert_eq!(
-        require_document(&db, "1")
-            .await
-            .expect_err("bare number")
-            .kind(),
+        resolve(&db, "1").await.expect_err("bare number").kind(),
         crate::AppErrorKind::Validation
     );
     assert_eq!(
-        require_document(&db, "LOG-DOC-9")
+        resolve(&db, "LOG-DOC-9")
             .await
             .expect_err("unknown key")
             .kind(),
@@ -227,7 +224,7 @@ async fn document_keys_are_accepted_everywhere() {
 
     let updated = update_document(
         &db,
-        "LOG-DOC-1",
+        &key,
         &DocumentPatch {
             body: Some("second".into()),
             ..DocumentPatch::default()
@@ -237,17 +234,16 @@ async fn document_keys_are_accepted_everywhere() {
     .await
     .expect("update by key");
     assert_eq!(updated.body, "second");
-    let revisions = list_document_revisions(&db, "LOG-DOC-1")
-        .await
-        .expect("revisions");
+    let revisions = list_document_revisions(&db, &key).await.expect("revisions");
     assert_eq!(revisions.len(), 1);
-    assert_eq!(revisions[0].entity_id, log.id);
+    assert_eq!(revisions[0].entity_id, log.id.as_str());
     assert_eq!(revisions[0].body, "first");
 
     let plan = crate::create_plan(&db, "Docs", "", crate::PlanStatus::Active)
         .await
         .expect("plan");
-    link_document_to_plan(&db, &plan.id, "SPA-DOC-1")
+    let spa_key = resolve(&db, "SPA-DOC-1").await.expect("key");
+    link_document_to_plan(&db, &plan.id, &spa_key)
         .await
         .expect("link by key");
     assert_eq!(
@@ -257,7 +253,8 @@ async fn document_keys_are_accepted_everywhere() {
             .len(),
         1
     );
-    unlink_document_from_plan(&db, &plan.id, "spa-doc-1")
+    let spa_key = resolve(&db, "spa-doc-1").await.expect("lowercase key");
+    unlink_document_from_plan(&db, &plan.id, &spa_key)
         .await
         .expect("unlink by key");
     assert!(
@@ -267,18 +264,14 @@ async fn document_keys_are_accepted_everywhere() {
             .is_empty()
     );
 
-    delete_document(&db, "LOG-DOC-1")
-        .await
-        .expect("delete by key");
+    delete_document(&db, &key).await.expect("delete by key");
     assert!(
         list_documents(&db, Some("log"))
             .await
             .expect("list")
             .is_empty()
     );
-    restore_document(&db, "LOG-DOC-1")
-        .await
-        .expect("restore by key");
+    restore_document(&db, &key).await.expect("restore by key");
     assert_eq!(
         list_documents(&db, Some("log")).await.expect("list").len(),
         1

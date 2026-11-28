@@ -17,9 +17,10 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use serde_json::{Map, Value, json};
 use xboct_log_core::{
-    ActivitySource, AppError, Attachment, AttachmentContents, AutoBackup, Config, Db, Document,
-    Events, RequestLogEntry, RequestStatus, attachment_by_id, attachment_format,
-    list_all_attachments, list_documents, read_attachment_file, record_request, require_document,
+    ActivitySource, AppError, Attachment, AttachmentContents, AttachmentId, AutoBackup, Config, Db,
+    Document, DocumentIdRef, Events, RequestLogEntry, RequestStatus, attachment_by_id,
+    attachment_format, list_all_attachments, list_documents, read_attachment_file, record_request,
+    require_document, resolve_document_id,
 };
 use xboct_log_ops::{
     Ctx, Kind, OpInfo, dispatch, metadata, patch_fields, schema_of, tool_schema,
@@ -38,7 +39,7 @@ const MAX_DESCRIPTION_RESULTS: usize = 8;
 #[derive(serde::Serialize, schemars::JsonSchema)]
 struct ReadAttachmentInput {
     #[schemars(description = "The `id` field of an item from attachments_list.")]
-    attachment_id: String,
+    attachment_id: AttachmentId,
 }
 
 #[derive(serde::Deserialize, schemars::JsonSchema)]
@@ -115,7 +116,7 @@ impl Backlog {
 
     async fn read_attachment(
         &self,
-        id: &str,
+        id: &AttachmentId,
     ) -> Result<(Attachment, AttachmentContents), AppError> {
         let media_dir = self.media_dir();
         let attachment = attachment_by_id(&self.db, &media_dir, id)
@@ -279,8 +280,20 @@ impl ServerHandler for Backlog {
                 .into(),
             );
         }
-        if let Some(id) = uri.strip_prefix(DOCUMENT_URI_PREFIX) {
-            let document = require_document(&self.db, id).await.map_err(|error| {
+        if let Some(raw) = uri.strip_prefix(DOCUMENT_URI_PREFIX) {
+            let id = DocumentIdRef::try_from(raw).map_err(|error| {
+                McpError::resource_not_found(
+                    uri.clone(),
+                    Some(json!({ "uri": uri, "error": error.message() })),
+                )
+            })?;
+            let id = resolve_document_id(&self.db, &id).await.map_err(|error| {
+                McpError::resource_not_found(
+                    uri.clone(),
+                    Some(json!({ "uri": uri, "error": error.message() })),
+                )
+            })?;
+            let document = require_document(&self.db, &id).await.map_err(|error| {
                 McpError::resource_not_found(
                     uri.clone(),
                     Some(json!({ "uri": uri, "error": error.message() })),
@@ -316,10 +329,21 @@ impl ServerHandler for Backlog {
                 .into(),
             );
         }
-        let id = uri.strip_prefix(ATTACHMENT_URI_PREFIX).ok_or_else(|| {
+        let raw = uri.strip_prefix(ATTACHMENT_URI_PREFIX).ok_or_else(|| {
             McpError::resource_not_found(uri.clone(), Some(json!({ "uri": uri })))
         })?;
-        let (attachment, contents) = self.read_attachment(id).await.map_err(internal)?;
+        let id = AttachmentId::parse(raw).map_err(|error| {
+            McpError::resource_not_found(
+                uri.clone(),
+                Some(json!({ "uri": uri, "error": error.message() })),
+            )
+        })?;
+        let (attachment, contents) = self.read_attachment(&id).await.map_err(|error| {
+            McpError::resource_not_found(
+                uri.clone(),
+                Some(json!({ "uri": uri, "error": error.message() })),
+            )
+        })?;
         let blob = STANDARD.encode(&contents.data);
         Ok(
             ReadResourceResult::new(vec![ResourceContents::BlobResourceContents {

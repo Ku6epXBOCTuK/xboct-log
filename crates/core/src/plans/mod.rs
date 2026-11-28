@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
 use crate::{
-    AppError, Db, PlanId, PlanKey, Result, Tx,
+    AppError, Db, PlanId, PlanIdRef, PlanKey, Result, Tx,
     fetch::{fetch_by_id, unexpected},
 };
 
@@ -39,7 +39,7 @@ impl PlanStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Plan {
-    pub id: String,
+    pub id: PlanId,
     pub key: String,
     pub number: i64,
     pub name: String,
@@ -97,8 +97,9 @@ pub struct PlanPatch {
 impl<'r> FromRow<'r, SqliteRow> for Plan {
     fn from_row(row: &'r SqliteRow) -> sqlx::Result<Self> {
         let status: String = row.get("status");
+        let id: String = row.get("id");
         Ok(Plan {
-            id: row.get("id"),
+            id: PlanId::parse(&id).map_err(|error| unexpected(error.message()))?,
             key: row.get("key"),
             number: row.get("number"),
             name: row.get("name"),
@@ -136,21 +137,28 @@ pub async fn get_plan_by_key(db: &Db, key: &str) -> Result<Option<Plan>> {
     .await
 }
 
-pub async fn resolve_plan_id(db: &Db, id: &str) -> Result<String> {
+pub async fn resolve_plan_id(db: &Db, id: &PlanIdRef) -> Result<PlanId> {
     crate::common::resolve_plan_id(db.pool(), id).await
 }
 
-pub async fn get_plan(db: &Db, id: &str) -> Result<Option<Plan>> {
-    let id = resolve_plan_id(db, id).await?;
+async fn plan_by_id(db: &Db, id: &PlanId) -> Result<Option<Plan>> {
     fetch_by_id(
-        sqlx::query(plan_row!(" WHERE p.id = ?")).bind(id),
+        sqlx::query(plan_row!(" WHERE p.id = ?")).bind(id.as_str()),
         db.pool(),
     )
     .await
 }
 
-pub async fn require_plan(db: &Db, id: &str) -> Result<Plan> {
-    get_plan(db, id)
+pub async fn get_plan(db: &Db, id: &PlanId) -> Result<Option<Plan>> {
+    plan_by_id(db, id).await
+}
+
+pub async fn require_plan(db: &Db, id: &PlanId) -> Result<Plan> {
+    require_plan_id(db, id).await
+}
+
+async fn require_plan_id(db: &Db, id: &PlanId) -> Result<Plan> {
+    plan_by_id(db, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("plan {id} not found")))
 }
@@ -173,7 +181,7 @@ pub async fn list_deleted_plans(db: &Db) -> Result<Vec<Plan>> {
     Ok(rows)
 }
 
-pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<String, PlanCounts>> {
+pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<PlanId, PlanCounts>> {
     let rows = sqlx::query(
         "SELECT pi.plan_id,
             SUM(CASE WHEN t.is_epic = 0 THEN 1 ELSE 0 END) AS tasks,
@@ -189,7 +197,7 @@ pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<String, PlanCounts>> {
     let mut counts = BTreeMap::new();
     for row in rows {
         counts.insert(
-            row.get::<String, _>("plan_id"),
+            PlanId::parse(&row.get::<String, _>("plan_id"))?,
             PlanCounts {
                 tasks: row.get("tasks"),
                 epics: row.get("epics"),
@@ -200,8 +208,7 @@ pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<String, PlanCounts>> {
     Ok(counts)
 }
 
-pub async fn plan_counts(db: &Db, id: &str) -> Result<PlanCounts> {
-    let id = resolve_plan_id(db, id).await?;
+pub async fn plan_counts(db: &Db, id: &PlanId) -> Result<PlanCounts> {
     let row = sqlx::query(
         "SELECT
             COALESCE(SUM(CASE WHEN t.is_epic = 0 THEN 1 ELSE 0 END), 0) AS tasks,
@@ -211,7 +218,7 @@ pub async fn plan_counts(db: &Db, id: &str) -> Result<PlanCounts> {
          JOIN tasks t ON t.id = pi.task_id
          WHERE pi.plan_id = ? AND t.deleted_at IS NULL",
     )
-    .bind(id)
+    .bind(id.as_str())
     .fetch_one(db.pool())
     .await?;
     Ok(PlanCounts {
@@ -254,7 +261,7 @@ pub async fn create_plan(
     if name.is_empty() {
         return Err(AppError::validation("plan name is required"));
     }
-    let id = PlanId::new();
+    let id = PlanId::generate();
     let now = crate::common::now_iso();
     let closed_at = if status == PlanStatus::Done {
         Some(now.clone())
@@ -284,17 +291,16 @@ pub async fn create_plan(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    require_plan(db, id.as_str()).await
+    require_plan_id(db, &id).await
 }
 
 pub async fn update_plan(
     db: &Db,
-    id: &str,
+    id: &PlanId,
     patch: &PlanPatch,
     expected_updated_at: Option<&str>,
 ) -> Result<Plan> {
-    let id = resolve_plan_id(db, id).await?;
-    let current = require_plan(db, &id).await?;
+    let current = require_plan_id(db, id).await?;
     if current.deleted_at.is_some() {
         return Err(AppError::not_found(format!("plan {id} not found")));
     }
@@ -336,7 +342,7 @@ pub async fn update_plan(
                     "SELECT plan_id FROM plan_keys WHERE key = ? AND plan_id <> ?",
                 )
                 .bind(parsed.as_str())
-                .bind(&current.id)
+                .bind(current.id.as_str())
                 .fetch_optional(&mut *tx)
                 .await?;
                 if taken.is_some() {
@@ -361,22 +367,21 @@ pub async fn update_plan(
     .bind(status.as_str())
     .bind(closed_at)
     .bind(&now)
-    .bind(&current.id)
+    .bind(current.id.as_str())
     .execute(&mut *tx)
     .await?;
     sqlx::query("UPDATE plan_keys SET key = ?, number = ? WHERE plan_id = ?")
         .bind(&key)
         .bind(number)
-        .bind(&current.id)
+        .bind(current.id.as_str())
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    require_plan(db, &current.id).await
+    require_plan_id(db, &current.id).await
 }
 
-pub async fn delete_plan(db: &Db, id: &str) -> Result<Plan> {
-    let id = resolve_plan_id(db, id).await?;
-    let current = require_plan(db, &id).await?;
+pub async fn delete_plan(db: &Db, id: &PlanId) -> Result<Plan> {
+    let current = require_plan_id(db, id).await?;
     if current.deleted_at.is_some() {
         return Ok(current);
     }
@@ -384,25 +389,24 @@ pub async fn delete_plan(db: &Db, id: &str) -> Result<Plan> {
     sqlx::query("UPDATE plans SET deleted_at = ?, updated_at = ? WHERE id = ?")
         .bind(&now)
         .bind(&now)
-        .bind(&id)
+        .bind(id.as_str())
         .execute(db.pool())
         .await?;
-    require_plan(db, &id).await
+    require_plan_id(db, id).await
 }
 
-pub async fn restore_plan(db: &Db, id: &str) -> Result<Plan> {
-    let id = resolve_plan_id(db, id).await?;
-    let current = require_plan(db, &id).await?;
+pub async fn restore_plan(db: &Db, id: &PlanId) -> Result<Plan> {
+    let current = require_plan_id(db, id).await?;
     if current.deleted_at.is_none() {
         return Ok(current);
     }
     let now = crate::common::now_iso();
     sqlx::query("UPDATE plans SET deleted_at = NULL, updated_at = ? WHERE id = ?")
         .bind(&now)
-        .bind(&id)
+        .bind(id.as_str())
         .execute(db.pool())
         .await?;
-    require_plan(db, &id).await
+    require_plan_id(db, id).await
 }
 #[cfg(test)]
 mod tests;

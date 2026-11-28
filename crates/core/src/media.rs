@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::fetch::fetch_by_id;
-use crate::{AppError, Db, Result};
+use crate::{AppError, AttachmentId, Db, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttachmentKind {
@@ -90,7 +90,7 @@ pub struct AttachmentContents {
 pub async fn read_attachment_file(
     db: &Db,
     media_dir: &Path,
-    id: &str,
+    id: &AttachmentId,
 ) -> Result<AttachmentContents> {
     read_stored(db, media_dir, id, false).await
 }
@@ -98,7 +98,7 @@ pub async fn read_attachment_file(
 pub async fn read_deleted_attachment_file(
     db: &Db,
     media_dir: &Path,
-    id: &str,
+    id: &AttachmentId,
 ) -> Result<AttachmentContents> {
     read_stored(db, media_dir, id, true).await
 }
@@ -106,7 +106,7 @@ pub async fn read_deleted_attachment_file(
 async fn read_stored(
     db: &Db,
     media_dir: &Path,
-    id: &str,
+    id: &AttachmentId,
     deleted: bool,
 ) -> Result<AttachmentContents> {
     let row: Option<(String, String, Option<String>)> = fetch_by_id(
@@ -115,7 +115,7 @@ async fn read_stored(
              FROM task_attachments a JOIN tasks t ON t.id = a.task_id
              WHERE a.id = ?",
         )
-        .bind(id),
+        .bind(id.as_str()),
         db.pool(),
     )
     .await?;
@@ -133,7 +133,7 @@ async fn read_stored(
         return Err(not_found());
     }
 
-    let path = stored_path(media_dir, id, &stored_name);
+    let path = stored_path(media_dir, id.as_str(), &stored_name);
     let data = match tokio::fs::read(&path).await {
         Ok(data) => data,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

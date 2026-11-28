@@ -394,6 +394,8 @@ pub async fn restore_backup(
 mod tests {
     use super::*;
 
+    static RESTORE_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     fn at(hour: u32) -> DateTime<Local> {
         chrono::TimeZone::with_ymd_and_hms(&Local, 2026, 1, 4, hour, 0, 0)
             .single()
@@ -418,6 +420,7 @@ mod tests {
 
     #[tokio::test]
     async fn replaces_the_database_with_the_snapshot() {
+        let _guard = RESTORE_TEST_LOCK.lock().await;
         let dir = xboct_log_test_support::scratch_dir("restore-offline");
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("snapshot.db");
@@ -447,6 +450,7 @@ mod tests {
 
     #[tokio::test]
     async fn restores_without_a_previous_database() {
+        let _guard = RESTORE_TEST_LOCK.lock().await;
         let dir = xboct_log_test_support::scratch_dir("restore-offline-fresh");
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("snapshot.db");
@@ -465,6 +469,7 @@ mod tests {
 
     #[tokio::test]
     async fn refuses_a_file_that_is_not_a_snapshot() {
+        let _guard = RESTORE_TEST_LOCK.lock().await;
         let dir = xboct_log_test_support::scratch_dir("restore-offline-bad");
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("notes.db");

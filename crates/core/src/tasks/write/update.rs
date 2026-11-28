@@ -301,7 +301,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         let mut connection = db.pool().acquire().await?;
         record_revision(
             &mut connection,
-            target.as_str(),
+            &target,
             "description",
             None,
             current.description.as_deref().unwrap_or_default(),

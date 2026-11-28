@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crate::common::{PlanRef, Status};
-use crate::ids::{ProjectId, ScopeId, Seq, TagName, TaskKey};
+use crate::ids::{PlanId, ProjectId, ScopeId, Seq, TagName, TaskKey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -144,7 +144,7 @@ pub struct Task {
     pub duplicated_by: Vec<TaskKey>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub children_counts: Option<BTreeMap<String, i64>>,
-    pub plan_ids: Vec<String>,
+    pub plan_ids: Vec<PlanId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_names: Option<Vec<PlanRef>>,
 }
@@ -211,7 +211,7 @@ pub struct TaskView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub children_counts: Option<BTreeMap<String, i64>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub plan_ids: Option<Vec<String>>,
+    pub plan_ids: Option<Vec<PlanId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_names: Option<Vec<PlanRef>>,
 }

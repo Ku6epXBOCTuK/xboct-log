@@ -61,7 +61,7 @@ async fn document_search_treats_like_metacharacters_literally() {
     assert_eq!(titled.total, 1);
     assert_eq!(
         serde_json::to_value(&titled.items[0]).unwrap()["id"],
-        percent.id
+        percent.id.as_str()
     );
 
     let sources = query_documents(
@@ -77,7 +77,7 @@ async fn document_search_treats_like_metacharacters_literally() {
     assert_eq!(sources.total, 1);
     assert_eq!(
         serde_json::to_value(&sources.items[0]).unwrap()["id"],
-        underscore.id
+        underscore.id.as_str()
     );
 
     let plain = query_documents(

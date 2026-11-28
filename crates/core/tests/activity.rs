@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use xboct_log_core::{
-    ActivityEntry, ActivitySearch, ActivitySource, Db, create_task, list_activity, move_task,
-    record_activity, search_activity, task_stats,
+    ActivityEntry, ActivitySearch, ActivitySource, Db, TaskKey, create_task, list_activity,
+    move_task, record_activity, search_activity, task_stats,
 };
 
 mod common;
@@ -334,7 +334,7 @@ async fn records_activity_and_reports_its_total() {
         ActivitySource::Ui,
         "tasks_create",
         &[ActivityEntry::task(
-            id.clone(),
+            TaskKey::parse(&id).unwrap(),
             vec!["status".to_string()],
             Vec::new(),
         )],

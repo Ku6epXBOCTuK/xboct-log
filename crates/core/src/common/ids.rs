@@ -100,7 +100,7 @@ macro_rules! uuid_newtype {
         pub struct $name(String);
 
         impl $name {
-            pub fn new() -> Self {
+            pub fn generate() -> Self {
                 Self(new_uuid_v7())
             }
 
@@ -119,9 +119,19 @@ macro_rules! uuid_newtype {
             }
         }
 
-        impl Default for $name {
-            fn default() -> Self {
-                Self::new()
+        impl std::str::FromStr for $name {
+            type Err = AppError;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
+                Self::parse(value)
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = AppError;
+
+            fn try_from(value: String) -> Result<Self, Self::Error> {
+                Self::parse(&value)
             }
         }
 
@@ -153,10 +163,92 @@ macro_rules! uuid_newtype {
                 String::json_schema(generator)
             }
         }
+    };
+}
 
-        impl From<$name> for String {
-            fn from(value: $name) -> Self {
-                value.0
+macro_rules! key_or_uuid {
+    ($name:ident, $uuid:ident, $key:ident) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        pub enum $name {
+            Uuid($uuid),
+            Key($key),
+        }
+
+        impl $name {
+            pub fn as_str(&self) -> &str {
+                match self {
+                    Self::Uuid(id) => id.as_str(),
+                    Self::Key(key) => key.as_str(),
+                }
+            }
+        }
+
+        impl TryFrom<&str> for $name {
+            type Error = AppError;
+
+            fn try_from(value: &str) -> Result<Self, Self::Error> {
+                let raw = value.trim();
+                if let Ok(id) = $uuid::parse(raw) {
+                    return Ok(Self::Uuid(id));
+                }
+                Ok(Self::Key($key::parse(raw)?))
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = AppError;
+
+            fn try_from(value: String) -> Result<Self, Self::Error> {
+                Self::try_from(value.as_str())
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = AppError;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
+                Self::try_from(value)
+            }
+        }
+
+        impl Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(self.as_str())
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let raw = String::deserialize(deserializer)?;
+                Self::try_from(raw).map_err(serde::de::Error::custom)
+            }
+        }
+
+        impl JsonSchema for $name {
+            fn schema_name() -> std::borrow::Cow<'static, str> {
+                stringify!($name).into()
+            }
+
+            fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+                String::json_schema(generator)
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str(self.as_str())
+            }
+        }
+
+        impl From<$uuid> for $name {
+            fn from(id: $uuid) -> Self {
+                Self::Uuid(id)
+            }
+        }
+
+        impl From<$key> for $name {
+            fn from(key: $key) -> Self {
+                Self::Key(key)
             }
         }
     };
@@ -171,6 +263,9 @@ uuid_newtype!(AttachmentId, "attachment id");
 uuid_newtype!(DocumentId, "document id");
 uuid_newtype!(PlanId, "plan id");
 uuid_newtype!(PlanNoteId, "plan note id");
+
+key_or_uuid!(PlanIdRef, PlanId, PlanKey);
+key_or_uuid!(DocumentIdRef, DocumentId, DocumentKey);
 
 fn parse_prefixed_key(value: &str) -> Result<String, AppError> {
     let trimmed = value.trim();
@@ -400,5 +495,44 @@ mod tests {
             raw
         );
         assert!(CommentId::parse("not-a-uuid").is_err());
+    }
+
+    #[test]
+    fn uuid_ids_validate_at_the_boundary() {
+        let raw = "019a5f7c-9c4b-7a11-8f1e-3b0c1d2e4f50";
+        let parsed: CommentId = raw.parse().unwrap();
+        assert_eq!(parsed.as_str(), raw);
+        assert_eq!(CommentId::try_from(raw.to_owned()).unwrap(), parsed);
+        assert_eq!(
+            serde_json::to_value(&parsed).unwrap(),
+            serde_json::json!(raw)
+        );
+        let error = serde_json::from_value::<CommentId>(serde_json::json!("not-a-uuid"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("comment id"), "{error}");
+    }
+
+    #[test]
+    fn refs_accept_a_uuid_or_a_human_key() {
+        let raw = "019a5f7c-9c4b-7a11-8f1e-3b0c1d2e4f50";
+        assert_eq!(
+            PlanIdRef::try_from(raw).unwrap(),
+            PlanIdRef::Uuid(PlanId::parse(raw).unwrap())
+        );
+        assert_eq!(
+            PlanIdRef::try_from(" pl-1 ").unwrap(),
+            PlanIdRef::Key(PlanKey::parse("PL-1").unwrap())
+        );
+        assert_eq!(
+            DocumentIdRef::try_from(" brul-doc-1 ").unwrap(),
+            DocumentIdRef::Key(DocumentKey::parse("BRUL-DOC-1").unwrap())
+        );
+        assert!("nonsense".parse::<PlanIdRef>().is_err());
+        assert!("BRUL-1".parse::<DocumentIdRef>().is_err());
+        assert_eq!(
+            serde_json::to_value(PlanIdRef::try_from("PL-1").unwrap()).unwrap(),
+            serde_json::json!("PL-1")
+        );
     }
 }

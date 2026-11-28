@@ -1,10 +1,10 @@
 use serde_json::Value;
-use xboct_log_core::{ActivityEntity, ActivityEntry};
+use xboct_log_core::{ActivityEntity, ActivityEntry, EntityId, Result, TaskKey};
 
-pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
-    match op {
+pub fn entries(op: &str, input: &Value, output: &Value) -> Result<Vec<ActivityEntry>> {
+    Ok(match op {
         "tasks_create" => vec![ActivityEntry::task(
-            text(output, "id"),
+            task_key(text(output, "id"))?,
             creation_fields(input),
             Vec::new(),
         )],
@@ -18,27 +18,27 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
                     .and_then(|items| items.get(index))
                     .cloned()
                     .unwrap_or(Value::Null);
-                ActivityEntry::task(
-                    nested_text(item.get("task"), "id"),
+                Ok(ActivityEntry::task(
+                    task_key(nested_text(item.get("task"), "id"))?,
                     creation_fields(&source),
                     Vec::new(),
-                )
+                ))
             })
-            .collect(),
+            .collect::<Result<Vec<_>>>()?,
         "tasks_update" => {
             let mut entries = vec![ActivityEntry::task(
-                text(output, "id"),
+                task_key(text(output, "id"))?,
                 patch_fields(input),
                 array(output.get("changes")),
             )];
-            entries.extend(released_entries(output.get("released")));
-            entries.extend(epic_entries(output));
+            entries.extend(released_entries(output.get("released"))?);
+            entries.extend(epic_entries(output)?);
             entries
         }
         "tasks_update_many" => items(output)
             .iter()
             .filter(|item| item.get("ok") == Some(&Value::Bool(true)))
-            .flat_map(|item| {
+            .map(|item| {
                 let index = item.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
                 let source = input
                     .get("items")
@@ -46,55 +46,61 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
                     .cloned()
                     .unwrap_or(Value::Null);
                 let mut entries = vec![ActivityEntry::task(
-                    nested_text(item.get("task"), "id"),
+                    task_key(nested_text(item.get("task"), "id"))?,
                     patch_fields(&source),
                     array(item.get("changes")),
                 )];
-                entries.extend(released_entries(item.get("released")));
-                entries.extend(epic_entries(item));
-                entries
+                entries.extend(released_entries(item.get("released"))?);
+                entries.extend(epic_entries(item)?);
+                Ok(entries)
             })
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
             .collect(),
         "tasks_close" => {
             let mut entries = vec![ActivityEntry::task(
-                text(output, "id"),
+                task_key(text(output, "id"))?,
                 strings(&["status", "closed_reason"]),
                 array(output.get("changes")),
             )];
-            entries.extend(released_entries(output.get("released")));
-            entries.extend(epic_entries(output));
+            entries.extend(released_entries(output.get("released"))?);
+            entries.extend(epic_entries(output)?);
             entries
         }
         "tasks_close_many" => items(output)
             .iter()
             .filter(|item| item.get("ok") == Some(&Value::Bool(true)))
-            .flat_map(|item| {
+            .map(|item| {
                 let mut entries = vec![ActivityEntry::task(
-                    nested_text(item.get("task"), "id"),
+                    task_key(nested_text(item.get("task"), "id"))?,
                     strings(&["status", "closed_reason"]),
                     array(item.get("changes")),
                 )];
-                entries.extend(released_entries(item.get("released")));
-                entries.extend(epic_entries(item));
-                entries
+                entries.extend(released_entries(item.get("released"))?);
+                entries.extend(epic_entries(item)?);
+                Ok(entries)
             })
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
             .collect(),
         "tasks_delete" => {
             let mut entries = vec![ActivityEntry::task(
-                text(output, "id"),
+                task_key(text(output, "id"))?,
                 strings(&["deleted_at"]),
                 array(output.get("changes")),
             )];
-            entries.extend(released_entries(output.get("released")));
+            entries.extend(released_entries(output.get("released"))?);
             entries
         }
         "tasks_restore" => vec![ActivityEntry::task(
-            text(output, "id"),
+            task_key(text(output, "id"))?,
             strings(&["deleted_at"]),
             Vec::new(),
         )],
         "tasks_move" => vec![ActivityEntry::task(
-            text(output, "id"),
+            task_key(text(output, "id"))?,
             strings(&["project_id"]),
             Vec::new(),
         )],
@@ -106,36 +112,36 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
                 vec![field]
             };
             vec![ActivityEntry::task(
-                text(output, "id"),
+                task_key(text(output, "id"))?,
                 fields,
                 array(output.get("changes")),
             )]
         }
         "tasks_add_blocker" | "tasks_remove_blocker" => {
             let mut entries = vec![ActivityEntry::task(
-                text(output, "id"),
+                task_key(text(output, "id"))?,
                 strings(&["blocked_by"]),
                 array(output.get("changes")),
             )];
-            entries.extend(released_entries(output.get("released")));
+            entries.extend(released_entries(output.get("released"))?);
             entries
         }
         "tasks_comments_add" | "tasks_comments_edit" | "tasks_comments_delete" => {
             vec![ActivityEntry::task(
-                text(output, "task_id"),
+                task_key(text(output, "task_id"))?,
                 strings(&["comments"]),
                 Vec::new(),
             )]
         }
         "projects_create" => vec![ActivityEntry::new(
             ActivityEntity::Project,
-            text(output, "id"),
+            entity_id(ActivityEntity::Project, text(output, "id"))?,
             present_fields(input, &["project_id", "name", "prefix", "repo"]),
             Vec::new(),
         )],
         "projects_update" => vec![ActivityEntry::new(
             ActivityEntity::Project,
-            text(output, "id"),
+            entity_id(ActivityEntity::Project, text(output, "id"))?,
             present_fields(
                 input.get("patch").unwrap_or(&Value::Null),
                 &["name", "archived", "repo"],
@@ -144,13 +150,13 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
         )],
         "scopes_create" => vec![ActivityEntry::new(
             ActivityEntity::Scope,
-            number_text(output, "id"),
+            entity_id(ActivityEntity::Scope, number_text(output, "id"))?,
             present_fields(input, &["project_id", "name"]),
             Vec::new(),
         )],
         "scopes_update" => vec![ActivityEntry::new(
             ActivityEntity::Scope,
-            number_text(output, "id"),
+            entity_id(ActivityEntity::Scope, number_text(output, "id"))?,
             present_fields(input.get("patch").unwrap_or(&Value::Null), &["name"]),
             Vec::new(),
         )],
@@ -160,12 +166,12 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
             {
-                return Vec::new();
+                return Ok(Vec::new());
             }
             let scope_id = number_text(input, "scope_id");
             let mut entries = vec![ActivityEntry::new(
                 ActivityEntity::Scope,
-                scope_id.clone(),
+                entity_id(ActivityEntity::Scope, scope_id.clone())?,
                 Vec::new(),
                 Vec::new(),
             )];
@@ -176,7 +182,7 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
                         continue;
                     }
                     entries.push(ActivityEntry::task(
-                        task_id,
+                        task_key(task_id)?,
                         strings(&["scope_id"]),
                         vec![serde_json::json!({
                             "field": "scope_id",
@@ -190,19 +196,19 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
         }
         "tags_create" => vec![ActivityEntry::new(
             ActivityEntity::Tag,
-            text(output, "name"),
+            entity_id(ActivityEntity::Tag, text(output, "name"))?,
             present_fields(input, &["name"]),
             Vec::new(),
         )],
         "tags_update" => vec![ActivityEntry::new(
             ActivityEntity::Tag,
-            text(output, "name"),
+            entity_id(ActivityEntity::Tag, text(output, "name"))?,
             present_fields(input.get("patch").unwrap_or(&Value::Null), &["archived"]),
             Vec::new(),
         )],
         "tags_rename" => vec![ActivityEntry::new(
             ActivityEntity::Tag,
-            text(output, "name"),
+            entity_id(ActivityEntity::Tag, text(output, "name"))?,
             strings(&["name"]),
             vec![serde_json::json!({
                 "field": "name",
@@ -212,13 +218,13 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
         )],
         "plans_create" => vec![ActivityEntry::new(
             ActivityEntity::Plan,
-            text(output, "id"),
+            entity_id(ActivityEntity::Plan, text(output, "id"))?,
             present_fields(input, &["name", "description", "status"]),
             Vec::new(),
         )],
         "plans_update" => vec![ActivityEntry::new(
             ActivityEntity::Plan,
-            text(output, "id"),
+            entity_id(ActivityEntity::Plan, text(output, "id"))?,
             present_fields(
                 input.get("patch").unwrap_or(&Value::Null),
                 &["name", "description", "status"],
@@ -227,13 +233,13 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
         )],
         "plans_delete" | "plans_restore" => vec![ActivityEntry::new(
             ActivityEntity::Plan,
-            text(output, "id"),
+            entity_id(ActivityEntity::Plan, text(output, "id"))?,
             strings(&["deleted_at"]),
             Vec::new(),
         )],
         "plans_items_add" | "plans_items_remove" | "plans_reorder" => vec![ActivityEntry::new(
             ActivityEntity::Plan,
-            text(input, "plan_id"),
+            entity_id(ActivityEntity::Plan, text(input, "plan_id"))?,
             strings(&["items"]),
             Vec::new(),
         )],
@@ -246,20 +252,20 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
             };
             vec![ActivityEntry::new(
                 ActivityEntity::Plan,
-                plan_id,
+                entity_id(ActivityEntity::Plan, plan_id)?,
                 strings(&["notes"]),
                 Vec::new(),
             )]
         }
         "documents_create" => vec![ActivityEntry::new(
             ActivityEntity::Document,
-            text(output, "id"),
+            entity_id(ActivityEntity::Document, text(output, "id"))?,
             present_fields(input, &["project_id", "kind", "title", "source_file"]),
             Vec::new(),
         )],
         "documents_update" => vec![ActivityEntry::new(
             ActivityEntity::Document,
-            text(output, "id"),
+            entity_id(ActivityEntity::Document, text(output, "id"))?,
             present_fields(
                 input.get("patch").unwrap_or(&Value::Null),
                 &["kind", "title", "body", "status", "source_file"],
@@ -268,50 +274,50 @@ pub fn entries(op: &str, input: &Value, output: &Value) -> Vec<ActivityEntry> {
         )],
         "documents_delete" | "documents_restore" => vec![ActivityEntry::new(
             ActivityEntity::Document,
-            text(output, "id"),
+            entity_id(ActivityEntity::Document, text(output, "id"))?,
             strings(&["deleted_at"]),
             Vec::new(),
         )],
         "plans_documents_link" | "plans_documents_unlink" => vec![ActivityEntry::new(
             ActivityEntity::Plan,
-            text(input, "plan_id"),
+            entity_id(ActivityEntity::Plan, text(input, "plan_id"))?,
             strings(&["documents", "document_id"]),
             Vec::new(),
         )],
-        "attachments_add" | "attachments_copy" => attachment_entry(output.get("item"), true),
-        "attachments_restore" => attachment_entry(Some(output), true),
-        "attachments_delete" | "attachments_purge" => attachment_entry(Some(output), false),
+        "attachments_add" | "attachments_copy" => attachment_entry(output.get("item"), true)?,
+        "attachments_restore" => attachment_entry(Some(output), true)?,
+        "attachments_delete" | "attachments_purge" => attachment_entry(Some(output), false)?,
         "attachments_move" => {
             let item = output.get("item").cloned().unwrap_or(Value::Null);
             if output.get("was_deleted").and_then(Value::as_bool) == Some(true) {
                 return attachment_entry(Some(&item), true);
             }
             let previous = text(output, "previous_task_id");
-            let mut entries = attachment_entry_for(&item, &previous, false);
-            entries.extend(attachment_entry(Some(&item), true));
+            let mut entries = attachment_entry_for(&item, &previous, false)?;
+            entries.extend(attachment_entry(Some(&item), true)?);
             entries
         }
         _ => Vec::new(),
-    }
+    })
 }
 
-fn attachment_entry(item: Option<&Value>, present: bool) -> Vec<ActivityEntry> {
+fn attachment_entry(item: Option<&Value>, present: bool) -> Result<Vec<ActivityEntry>> {
     let Some(item) = item else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let task_id = text(item, "task_id");
     attachment_entry_for(item, &task_id, present)
 }
 
-fn attachment_entry_for(item: &Value, task_id: &str, present: bool) -> Vec<ActivityEntry> {
+fn attachment_entry_for(item: &Value, task_id: &str, present: bool) -> Result<Vec<ActivityEntry>> {
     let file_name = text(item, "file_name");
     let (from, to) = if present {
         (Value::Null, Value::from(file_name))
     } else {
         (Value::from(file_name), Value::Null)
     };
-    vec![ActivityEntry::task(
-        task_id,
+    Ok(vec![ActivityEntry::task(
+        task_key(task_id.to_owned())?,
         strings(&["attachments"]),
         vec![serde_json::json!({
             "field": "attachments",
@@ -319,7 +325,7 @@ fn attachment_entry_for(item: &Value, task_id: &str, present: bool) -> Vec<Activ
             "to": to,
             "ref_id": text(item, "id"),
         })],
-    )]
+    )])
 }
 
 fn strings(fields: &[&str]) -> Vec<String> {
@@ -350,6 +356,14 @@ fn number_text(value: &Value, key: &str) -> String {
     }
 }
 
+fn task_key(raw: String) -> Result<TaskKey> {
+    TaskKey::parse(&raw)
+}
+
+fn entity_id(entity: ActivityEntity, raw: String) -> Result<EntityId> {
+    EntityId::parse(entity, &raw)
+}
+
 fn present_fields(value: &Value, names: &[&str]) -> Vec<String> {
     let Some(object) = value.as_object() else {
         return Vec::new();
@@ -375,21 +389,21 @@ fn items(value: &Value) -> Vec<Value> {
     }
 }
 
-fn epic_entries(value: &Value) -> Vec<ActivityEntry> {
+fn epic_entries(value: &Value) -> Result<Vec<ActivityEntry>> {
     ["closed_epic", "reopened_epic"]
         .iter()
         .filter_map(|key| value.get(*key))
         .map(|epic| {
-            ActivityEntry::task(
-                text(epic, "id"),
+            Ok(ActivityEntry::task(
+                task_key(text(epic, "id"))?,
                 strings(&["status", "closed_reason"]),
                 Vec::new(),
-            )
+            ))
         })
         .collect()
 }
 
-fn released_entries(released: Option<&Value>) -> Vec<ActivityEntry> {
+fn released_entries(released: Option<&Value>) -> Result<Vec<ActivityEntry>> {
     match released {
         Some(Value::Array(items)) => items
             .iter()
@@ -400,10 +414,14 @@ fn released_entries(released: Option<&Value>) -> Vec<ActivityEntry> {
                     .filter_map(|change| change.get("field").and_then(Value::as_str))
                     .map(str::to_string)
                     .collect();
-                ActivityEntry::task(text(link, "task_id"), fields, changes)
+                Ok(ActivityEntry::task(
+                    task_key(text(link, "task_id"))?,
+                    fields,
+                    changes,
+                ))
             })
             .collect(),
-        _ => Vec::new(),
+        _ => Ok(Vec::new()),
     }
 }
 

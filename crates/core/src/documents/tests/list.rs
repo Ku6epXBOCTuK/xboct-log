@@ -29,7 +29,7 @@ async fn document_query_paginates_previews_and_filters_deleted() {
     assert_eq!(default.total, 2);
     assert_eq!(default.items.len(), 2);
     let json = serde_json::to_value(&default.items[0]).unwrap();
-    assert_eq!(json["id"], first.id);
+    assert_eq!(json["id"], first.id.as_str());
     assert_eq!(json["key"], "LOG-DOC-1");
     assert_eq!(json["kind"], "adr");
     assert_eq!(json["short_body"], "intro");
@@ -50,7 +50,7 @@ async fn document_query_paginates_previews_and_filters_deleted() {
     assert_eq!(json["body"], "intro\nsecond line");
     assert!(json.get("short_body").is_none());
     assert!(json.get("title").is_none());
-    assert_eq!(json["id"], first.id);
+    assert_eq!(json["id"], first.id.as_str());
 
     let paged = query_documents(
         &db,
@@ -76,7 +76,7 @@ async fn document_query_paginates_previews_and_filters_deleted() {
     assert_eq!(linked.total, 1);
     assert_eq!(
         serde_json::to_value(&linked.items[0]).unwrap()["id"],
-        second.id
+        second.id.as_str()
     );
 
     delete_document(&db, &second.id).await.expect("delete");
@@ -104,7 +104,7 @@ async fn document_query_paginates_previews_and_filters_deleted() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|item| item["id"] == second.id && item["deleted_at"].is_string())
+            .any(|item| item["id"] == second.id.as_str() && item["deleted_at"].is_string())
     );
 
     let invalid = query_documents(
@@ -178,14 +178,14 @@ async fn document_query_filters_sorts_and_scopes_projects() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|item| item["id"] == alpha.id)
+            .any(|item| item["id"] == alpha.id.as_str())
     );
     assert!(
         values
             .as_array()
             .unwrap()
             .iter()
-            .any(|item| item["id"] == gamma.id)
+            .any(|item| item["id"] == gamma.id.as_str())
     );
 
     let statuses = query_documents(
@@ -201,7 +201,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     assert_eq!(statuses.total, 1);
     assert_eq!(
         serde_json::to_value(&statuses.items[0]).unwrap()["id"],
-        gamma.id
+        gamma.id.as_str()
     );
 
     let searched = query_documents(
@@ -216,7 +216,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     .expect("search");
     assert_eq!(
         serde_json::to_value(&searched.items[0]).unwrap()["id"],
-        beta.id
+        beta.id.as_str()
     );
     let body_not_searched = query_documents(
         &db,
@@ -242,7 +242,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     .expect("title");
     assert_eq!(
         serde_json::to_value(&titled.items[0]).unwrap()["id"],
-        alpha.id
+        alpha.id.as_str()
     );
     let exact = query_documents(
         &db,
@@ -256,7 +256,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     .expect("exact title");
     assert_eq!(
         serde_json::to_value(&exact.items[0]).unwrap()["id"],
-        beta.id
+        beta.id.as_str()
     );
     let sources = query_documents(
         &db,
@@ -270,7 +270,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     .expect("source");
     assert_eq!(
         serde_json::to_value(&sources.items[0]).unwrap()["id"],
-        alpha.id
+        alpha.id.as_str()
     );
 
     let projects = query_documents(
@@ -334,6 +334,6 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     assert_eq!(only_deleted.total, 1);
     assert_eq!(
         serde_json::to_value(&only_deleted.items[0]).unwrap()["id"],
-        beta.id
+        beta.id.as_str()
     );
 }

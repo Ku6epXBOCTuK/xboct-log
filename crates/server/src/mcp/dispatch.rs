@@ -120,7 +120,11 @@ impl Backlog {
                 ));
             }
         };
-        let (attachment, contents) = match self.read_attachment(id).await {
+        let id = match AttachmentId::parse(id) {
+            Ok(id) => id,
+            Err(error) => return failure(&error),
+        };
+        let (attachment, contents) = match self.read_attachment(&id).await {
             Ok(found) => found,
             Err(error) => return failure(&error),
         };

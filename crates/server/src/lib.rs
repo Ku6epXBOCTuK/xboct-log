@@ -22,7 +22,7 @@ use rmcp::transport::streamable_http_server::{
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    AppError, BackupKind, Config, Db, Events, attachment_format, data_fingerprint,
+    AppError, AttachmentId, BackupKind, Config, Db, Events, attachment_format, data_fingerprint,
     media::AttachmentKind as Kind, read_attachment_file, read_deleted_attachment_file, run_backup,
 };
 use xboct_log_ops::{Ctx, dispatch, metadata};
@@ -319,12 +319,12 @@ async fn backup(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn media(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+async fn media(State(state): State<AppState>, Path(id): Path<AttachmentId>) -> Response {
     let contents = read_attachment_file(&state.db, &state.config.resolved_media_dir(), &id).await;
     media_response(contents)
 }
 
-async fn deleted_media(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+async fn deleted_media(State(state): State<AppState>, Path(id): Path<AttachmentId>) -> Response {
     let contents =
         read_deleted_attachment_file(&state.db, &state.config.resolved_media_dir(), &id).await;
     media_response(contents)

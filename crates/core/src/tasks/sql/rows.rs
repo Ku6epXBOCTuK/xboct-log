@@ -1,4 +1,5 @@
 use super::*;
+use crate::PlanId;
 
 pub(crate) fn row_to_task(row: TaskRow, tags: Vec<TagName>, blocking: BlockingInfo) -> Task {
     Task {
@@ -61,8 +62,8 @@ pub(crate) async fn tags_for_tasks(
     Ok(tags)
 }
 
-pub(crate) async fn plan_ids_for(db: &Db, keys: &[String]) -> Result<HashMap<String, Vec<String>>> {
-    let mut plans: HashMap<String, Vec<String>> = HashMap::new();
+pub(crate) async fn plan_ids_for(db: &Db, keys: &[String]) -> Result<HashMap<String, Vec<PlanId>>> {
+    let mut plans: HashMap<String, Vec<PlanId>> = HashMap::new();
     if keys.is_empty() {
         return Ok(plans);
     }
@@ -76,7 +77,7 @@ pub(crate) async fn plan_ids_for(db: &Db, keys: &[String]) -> Result<HashMap<Str
     separated.push_unseparated(") ORDER BY pi.plan_id");
     let rows: Vec<(String, String)> = qb.build_query_as().fetch_all(db.pool()).await?;
     for (key, plan_id) in rows {
-        plans.entry(key).or_default().push(plan_id);
+        plans.entry(key).or_default().push(PlanId::parse(&plan_id)?);
     }
     Ok(plans)
 }
@@ -99,7 +100,10 @@ pub(crate) async fn plan_names_for(
     separated.push_unseparated(") ORDER BY plans.name, plans.id");
     let rows: Vec<(String, String, String)> = qb.build_query_as().fetch_all(db.pool()).await?;
     for (key, id, name) in rows {
-        plans.entry(key).or_default().push(PlanRef { id, name });
+        plans.entry(key).or_default().push(PlanRef {
+            id: PlanId::parse(&id)?,
+            name,
+        });
     }
     Ok(plans)
 }

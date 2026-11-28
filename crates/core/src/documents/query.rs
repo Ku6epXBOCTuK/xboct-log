@@ -86,12 +86,12 @@ fn pick_document_fields(view: DocumentView, fields: Option<&[String]>) -> Docume
 
 fn push_document_where(
     qb: &mut QueryBuilder<sqlx::Sqlite>,
-    plan_id: Option<&str>,
+    plan_id: Option<&PlanId>,
     query: &DocumentQuery,
 ) {
     qb.push(" WHERE 1 = 1");
     if let Some(plan_id) = plan_id {
-        qb.push(" AND pd.plan_id = ").push_bind(plan_id);
+        qb.push(" AND pd.plan_id = ").push_bind(plan_id.as_str());
     }
     if let Some(projects) = &query.project_id {
         let values = projects.clone().into_vec();
@@ -174,14 +174,9 @@ fn push_document_order(qb: &mut QueryBuilder<sqlx::Sqlite>, query: &DocumentQuer
 
 pub async fn query_documents(
     db: &Db,
-    plan_id: Option<&str>,
+    plan_id: Option<&PlanId>,
     query: &DocumentQuery,
 ) -> Result<DocumentList> {
-    let resolved_plan = match plan_id {
-        Some(raw) => Some(resolve_plan_id(db.pool(), raw).await?),
-        None => None,
-    };
-    let plan_id = resolved_plan.as_deref();
     let (limit, offset) = query.pagination()?;
     let fields = parse_document_fields(query.fields.as_ref());
     let include_body = query.include_body == Some(true)
@@ -263,7 +258,7 @@ pub async fn create_document(
     if title.is_empty() {
         return Err(AppError::validation("document title is required"));
     }
-    let id = DocumentId::new();
+    let id = DocumentId::generate();
     let now = crate::common::now_iso();
     let mut tx = db.begin().await?;
     let number = allocate_number_tx(&mut tx, project.id.as_str()).await?;
@@ -291,19 +286,18 @@ pub async fn create_document(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    require_document(db, id.as_str()).await
+    require_document(db, &id).await
 }
 
 pub async fn update_document(
     db: &Db,
-    id: &str,
+    id: &DocumentId,
     patch: &DocumentPatch,
     expected_updated_at: Option<&str>,
 ) -> Result<Document> {
-    let id = resolve_document_id(db, id).await?;
     let mut tx = db.begin().await?;
     let current = fetch_by_id::<Document, _>(
-        sqlx::query("SELECT * FROM documents WHERE id = ?").bind(&id),
+        sqlx::query("SELECT * FROM documents WHERE id = ?").bind(id.as_str()),
         &mut *tx,
     )
     .await?
@@ -352,7 +346,7 @@ pub async fn update_document(
             "INSERT INTO text_revisions (entity, entity_id, field, body, created_at)
              VALUES ('document', ?, 'body', ?, ?)",
         )
-        .bind(&id)
+        .bind(id.as_str())
         .bind(&current.body)
         .bind(&now)
         .execute(&mut *tx)
@@ -370,14 +364,14 @@ pub async fn update_document(
     .bind(source_file)
     .bind(closed_at)
     .bind(&now)
-    .bind(&id)
+    .bind(id.as_str())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    require_document(db, &id).await
+    require_document(db, id).await
 }
 
-pub async fn delete_document(db: &Db, id: &str) -> Result<Document> {
+pub async fn delete_document(db: &Db, id: &DocumentId) -> Result<Document> {
     let current = require_document(db, id).await?;
     if current.deleted_at.is_some() {
         return Ok(current);
@@ -387,32 +381,32 @@ pub async fn delete_document(db: &Db, id: &str) -> Result<Document> {
     sqlx::query("UPDATE documents SET deleted_at = ?, updated_at = ? WHERE id = ?")
         .bind(&now)
         .bind(&now)
-        .bind(&id)
+        .bind(id.as_str())
         .execute(db.pool())
         .await?;
     require_document(db, &id).await
 }
 
-pub async fn restore_document(db: &Db, id: &str) -> Result<Document> {
+pub async fn restore_document(db: &Db, id: &DocumentId) -> Result<Document> {
     let current = require_document(db, id).await?;
     if current.deleted_at.is_none() {
         return Ok(current);
     }
     let id = current.id;
     sqlx::query("UPDATE documents SET deleted_at = NULL WHERE id = ?")
-        .bind(&id)
+        .bind(id.as_str())
         .execute(db.pool())
         .await?;
     require_document(db, &id).await
 }
 
-pub async fn list_document_revisions(db: &Db, id: &str) -> Result<Vec<TextRevision>> {
+pub async fn list_document_revisions(db: &Db, id: &DocumentId) -> Result<Vec<TextRevision>> {
     let document = require_document(db, id).await?;
     let rows = sqlx::query(
         "SELECT id, entity, entity_id, field, body, created_at FROM text_revisions
          WHERE entity = 'document' AND entity_id = ? ORDER BY id DESC",
     )
-    .bind(&document.id)
+    .bind(document.id.as_str())
     .fetch_all(db.pool())
     .await?;
     rows.iter()
@@ -429,38 +423,43 @@ pub async fn list_document_revisions(db: &Db, id: &str) -> Result<Vec<TextRevisi
         .collect()
 }
 
-pub async fn link_document_to_plan(db: &Db, plan_id: &str, document_id: &str) -> Result<()> {
-    let plan_id = resolve_plan_id(db.pool(), plan_id).await?;
-    crate::require_plan(db, &plan_id).await?;
-    let document = require_document(db, document_id).await?;
+pub async fn link_document_to_plan(
+    db: &Db,
+    plan_id: &PlanId,
+    document_id: &DocumentId,
+) -> Result<()> {
+    crate::require_plan(db, plan_id).await?;
+    require_document(db, document_id).await?;
     sqlx::query("INSERT OR IGNORE INTO plan_documents (plan_id, document_id) VALUES (?, ?)")
-        .bind(&plan_id)
-        .bind(&document.id)
+        .bind(plan_id.as_str())
+        .bind(document_id.as_str())
         .execute(db.pool())
         .await?;
     Ok(())
 }
 
-pub async fn unlink_document_from_plan(db: &Db, plan_id: &str, document_id: &str) -> Result<()> {
-    let plan_id = resolve_plan_id(db.pool(), plan_id).await?;
-    let document = require_document(db, document_id).await?;
+pub async fn unlink_document_from_plan(
+    db: &Db,
+    plan_id: &PlanId,
+    document_id: &DocumentId,
+) -> Result<()> {
+    require_document(db, document_id).await?;
     sqlx::query("DELETE FROM plan_documents WHERE plan_id = ? AND document_id = ?")
-        .bind(&plan_id)
-        .bind(&document.id)
+        .bind(plan_id.as_str())
+        .bind(document_id.as_str())
         .execute(db.pool())
         .await?;
     Ok(())
 }
 
-pub async fn documents_for_plan(db: &Db, plan_id: &str) -> Result<Vec<Document>> {
-    let plan_id = resolve_plan_id(db.pool(), plan_id).await?;
+pub async fn documents_for_plan(db: &Db, plan_id: &PlanId) -> Result<Vec<Document>> {
     let rows = sqlx::query_as::<_, Document>(
         "SELECT d.* FROM plan_documents pd
          JOIN documents d ON d.id = pd.document_id
          WHERE pd.plan_id = ? AND d.deleted_at IS NULL
          ORDER BY d.project_id, d.number",
     )
-    .bind(&plan_id)
+    .bind(plan_id.as_str())
     .fetch_all(db.pool())
     .await?;
     Ok(rows)

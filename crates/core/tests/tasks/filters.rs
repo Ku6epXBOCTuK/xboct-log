@@ -83,24 +83,33 @@ async fn hides_closed_plan_items_by_default_only_for_plans() {
         .unwrap();
     assert_eq!(explicit.total, 5);
 
-    let plan = list_tasks(&db, &filters(json!({"plan_id": "p1"})))
-        .await
-        .unwrap();
+    let plan = list_tasks(
+        &db,
+        &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000001"})),
+    )
+    .await
+    .unwrap();
     assert_eq!(plan.total, 2);
 
-    let plan_all = list_tasks(&db, &filters(json!({"plan_id": "p1", "unfinished": false})))
-        .await
-        .unwrap();
+    let plan_all = list_tasks(
+        &db,
+        &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000001", "unfinished": false})),
+    )
+    .await
+    .unwrap();
     assert_eq!(plan_all.total, 3);
 
-    let plan_status = list_tasks(&db, &filters(json!({"plan_id": "p1", "status": "done"})))
-        .await
-        .unwrap();
+    let plan_status = list_tasks(
+        &db,
+        &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000001", "status": "done"})),
+    )
+    .await
+    .unwrap();
     assert_eq!(plan_status.total, 1);
 
     let plan_both = list_tasks(
         &db,
-        &filters(json!({"plan_id": "p1", "status": "done", "unfinished": true})),
+        &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000001", "status": "done", "unfinished": true})),
     )
     .await
     .unwrap();

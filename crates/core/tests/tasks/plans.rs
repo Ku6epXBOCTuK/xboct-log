@@ -1,38 +1,69 @@
 use super::*;
+use xboct_log_core::PlanId;
+
+async fn plan_ids(db: &Db, key: &str) -> Vec<String> {
+    get_task(db, key)
+        .await
+        .unwrap()
+        .plan_ids
+        .iter()
+        .map(|id| id.as_str().to_owned())
+        .collect()
+}
 
 #[tokio::test]
 async fn task_reads_expose_plan_membership_only() {
     let db = database().await;
     seed_plans(&db).await;
 
-    assert_eq!(get_task(&db, "LOG-1").await.unwrap().plan_ids, ["p1", "p2"]);
-    assert_eq!(get_task(&db, "SPA-2").await.unwrap().plan_ids, ["p1"]);
+    assert_eq!(
+        plan_ids(&db, "LOG-1").await,
+        [
+            "01900000-0000-7000-8000-000000000001",
+            "01900000-0000-7000-8000-000000000002"
+        ]
+    );
+    assert_eq!(
+        plan_ids(&db, "SPA-2").await,
+        ["01900000-0000-7000-8000-000000000001"]
+    );
     assert!(get_task(&db, "LOG-4").await.unwrap().plan_ids.is_empty());
     let value = serde_json::to_value(get_task(&db, "LOG-1").await.unwrap()).unwrap();
     assert_eq!(
         value["plan_names"],
-        json!([{"id": "p1", "name": "Alpha"}, {"id": "p2", "name": "Beta"}])
+        json!([{"id": "01900000-0000-7000-8000-000000000001", "name": "Alpha"}, {"id": "01900000-0000-7000-8000-000000000002", "name": "Beta"}])
     );
 
     assert_eq!(
-        list_tasks(&db, &filters(json!({"plan_id": "p1"})))
-            .await
-            .unwrap()
-            .total,
+        list_tasks(
+            &db,
+            &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000001"}))
+        )
+        .await
+        .unwrap()
+        .total,
         2
     );
     assert_eq!(
-        list_tasks(&db, &filters(json!({"plan_id": "p1", "unfinished": false})))
-            .await
-            .unwrap()
-            .total,
+        list_tasks(
+            &db,
+            &filters(
+                json!({"plan_id": "01900000-0000-7000-8000-000000000001", "unfinished": false})
+            )
+        )
+        .await
+        .unwrap()
+        .total,
         3
     );
     assert_eq!(
-        list_tasks(&db, &filters(json!({"plan_id": "p3"})))
-            .await
-            .unwrap()
-            .total,
+        list_tasks(
+            &db,
+            &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000003"}))
+        )
+        .await
+        .unwrap()
+        .total,
         0
     );
     assert_eq!(
@@ -52,7 +83,9 @@ async fn task_reads_expose_plan_membership_only() {
 
     let ordered = list_tasks(
         &db,
-        &filters(json!({"plan_id": "p1", "sort": "plan_position"})),
+        &filters(
+            json!({"plan_id": "01900000-0000-7000-8000-000000000001", "sort": "plan_position"}),
+        ),
     )
     .await
     .unwrap();
@@ -73,17 +106,22 @@ async fn task_reads_expose_plan_membership_only() {
 
     let projected = list_tasks(
         &db,
-        &filters(json!({"fields": "plan_ids", "plan_id": "p1"})),
+        &filters(json!({"fields": "plan_ids", "plan_id": "01900000-0000-7000-8000-000000000001"})),
     )
     .await
     .unwrap();
     let value = serde_json::to_value(&projected.items[0]).unwrap();
-    assert_eq!(value["plan_ids"], json!(["p1"]));
+    assert_eq!(
+        value["plan_ids"],
+        json!(["01900000-0000-7000-8000-000000000001"])
+    );
     assert!(value.get("status").is_none());
 
     let named = list_tasks(
         &db,
-        &filters(json!({"include_plan_names": true, "plan_id": "p1"})),
+        &filters(
+            json!({"include_plan_names": true, "plan_id": "01900000-0000-7000-8000-000000000001"}),
+        ),
     )
     .await
     .unwrap();
@@ -94,14 +132,14 @@ async fn task_reads_expose_plan_membership_only() {
             .unwrap()
             .iter()
             .any(|item| item["plan_names"]
-                == json!([{"id": "p1", "name": "Alpha"}, {"id": "p2", "name": "Beta"}]))
+                == json!([{"id": "01900000-0000-7000-8000-000000000001", "name": "Alpha"}, {"id": "01900000-0000-7000-8000-000000000002", "name": "Beta"}]))
     );
     assert!(values.as_array().unwrap().iter().all(|item| {
         item["plan_names"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|plan| plan["id"] != "p3")
+            .all(|plan| plan["id"] != "01900000-0000-7000-8000-000000000003")
     }));
 }
 
@@ -116,19 +154,34 @@ async fn task_write_results_carry_readable_plan_references() {
     }))
     .unwrap();
     let created = create_task(&db, input).await.unwrap();
-    let key = created.task.id.as_str().to_string();
-    add_plan_item(&db, "p1", &key).await.unwrap();
+    let key = created.task.id.clone();
+    let plan_id = PlanId::parse("01900000-0000-7000-8000-000000000001").unwrap();
+    add_plan_item(&db, &plan_id, &key).await.unwrap();
 
     let patch: TaskPatch = serde_json::from_value(json!({"status": "open"})).unwrap();
-    let updated = update_task_detailed(&db, &key, patch).await.unwrap();
+    let updated = update_task_detailed(&db, key.as_str(), patch)
+        .await
+        .unwrap();
     let value = serde_json::to_value(&updated.task).unwrap();
-    assert_eq!(value["plan_ids"], json!(["p1"]));
-    assert_eq!(value["plan_names"], json!([{"id": "p1", "name": "Alpha"}]));
+    assert_eq!(
+        value["plan_ids"],
+        json!(["01900000-0000-7000-8000-000000000001"])
+    );
+    assert_eq!(
+        value["plan_names"],
+        json!([{"id": "01900000-0000-7000-8000-000000000001", "name": "Alpha"}])
+    );
 
-    let moved = move_task(&db, &key, "spa").await.unwrap();
+    let moved = move_task(&db, key.as_str(), "spa").await.unwrap();
     let value = serde_json::to_value(&moved).unwrap();
-    assert_eq!(value["plan_ids"], json!(["p1"]));
-    assert_eq!(value["plan_names"], json!([{"id": "p1", "name": "Alpha"}]));
+    assert_eq!(
+        value["plan_ids"],
+        json!(["01900000-0000-7000-8000-000000000001"])
+    );
+    assert_eq!(
+        value["plan_names"],
+        json!([{"id": "01900000-0000-7000-8000-000000000001", "name": "Alpha"}])
+    );
 }
 
 #[test]
@@ -137,11 +190,16 @@ fn task_writes_reject_plan_fields() {
         serde_json::from_value::<NewTask>(json!({
             "project_id": "log",
             "title": "Title",
-            "plan_id": "p1",
+            "plan_id": "01900000-0000-7000-8000-000000000001",
         }))
         .is_err()
     );
-    assert!(serde_json::from_value::<TaskPatch>(json!({"plan_id": "p1"})).is_err());
+    assert!(
+        serde_json::from_value::<TaskPatch>(
+            json!({"plan_id": "01900000-0000-7000-8000-000000000001"})
+        )
+        .is_err()
+    );
 }
 
 #[tokio::test]

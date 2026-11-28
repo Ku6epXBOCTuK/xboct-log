@@ -2,10 +2,11 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use xboct_log_core::{
-    AppError, Document, DocumentKind, DocumentList, DocumentPatch, DocumentQuery, Entity, OpName,
-    Result, TextRevision, create_document, delete_document, link_document_to_plan,
-    list_deleted_documents, list_document_revisions, query_documents, require_document,
-    restore_document, unlink_document_from_plan, update_document,
+    AppError, Document, DocumentIdRef, DocumentKind, DocumentList, DocumentPatch, DocumentQuery,
+    Entity, OpName, PlanIdRef, Result, TextRevision, create_document, delete_document,
+    link_document_to_plan, list_deleted_documents, list_document_revisions, query_documents,
+    require_document, resolve_document_id, resolve_plan_id, restore_document,
+    unlink_document_from_plan, update_document,
 };
 
 use crate::{Ctx, EmptyInput, Items, Kind, Op};
@@ -32,7 +33,7 @@ impl Op for DocumentsList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DocumentIdInput {
-    pub document_id: String,
+    pub document_id: DocumentIdRef,
 }
 
 pub struct DocumentsGet;
@@ -50,7 +51,8 @@ impl Op for DocumentsGet {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        require_document(&ctx.db, &input.document_id).await
+        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+        require_document(&ctx.db, &document_id).await
     }
 }
 
@@ -102,7 +104,7 @@ impl Op for DocumentsCreate {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateInput {
-    pub document_id: String,
+    pub document_id: DocumentIdRef,
     #[serde(default)]
     pub patch: Option<Value>,
     #[serde(flatten)]
@@ -135,9 +137,10 @@ impl Op for DocumentsUpdate {
                 .map_err(|error| AppError::validation(error.to_string()))?,
             None => input.flat,
         };
+        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
         update_document(
             &ctx.db,
-            &input.document_id,
+            &document_id,
             &patch,
             input.expected_updated_at.as_deref(),
         )
@@ -165,7 +168,8 @@ impl Op for DocumentsDelete {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        delete_document(&ctx.db, &input.document_id).await
+        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+        delete_document(&ctx.db, &document_id).await
     }
 }
 
@@ -189,7 +193,8 @@ impl Op for DocumentsRestore {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        restore_document(&ctx.db, &input.document_id).await
+        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+        restore_document(&ctx.db, &document_id).await
     }
 }
 
@@ -231,8 +236,9 @@ impl Op for DocumentsRevisionsList {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
+        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
         Ok(Items {
-            items: list_document_revisions(&ctx.db, &input.document_id).await?,
+            items: list_document_revisions(&ctx.db, &document_id).await?,
         })
     }
 }
@@ -240,7 +246,7 @@ impl Op for DocumentsRevisionsList {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct PlanDocumentsListInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
-    pub plan_id: String,
+    pub plan_id: PlanIdRef,
     #[serde(flatten)]
     pub query: DocumentQuery,
 }
@@ -260,7 +266,8 @@ impl Op for PlansDocumentsList {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        query_documents(&ctx.db, Some(&input.plan_id), &input.query).await
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+        query_documents(&ctx.db, Some(&plan_id), &input.query).await
     }
 }
 
@@ -268,8 +275,8 @@ impl Op for PlansDocumentsList {
 #[serde(deny_unknown_fields)]
 pub struct PlanDocumentInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
-    pub plan_id: String,
-    pub document_id: String,
+    pub plan_id: PlanIdRef,
+    pub document_id: DocumentIdRef,
 }
 
 pub struct PlansDocumentsLink;
@@ -292,8 +299,10 @@ impl Op for PlansDocumentsLink {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        link_document_to_plan(&ctx.db, &input.plan_id, &input.document_id).await?;
-        require_document(&ctx.db, &input.document_id).await
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+        link_document_to_plan(&ctx.db, &plan_id, &document_id).await?;
+        require_document(&ctx.db, &document_id).await
     }
 }
 
@@ -317,7 +326,9 @@ impl Op for PlansDocumentsUnlink {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        unlink_document_from_plan(&ctx.db, &input.plan_id, &input.document_id).await?;
-        require_document(&ctx.db, &input.document_id).await
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+        unlink_document_from_plan(&ctx.db, &plan_id, &document_id).await?;
+        require_document(&ctx.db, &document_id).await
     }
 }

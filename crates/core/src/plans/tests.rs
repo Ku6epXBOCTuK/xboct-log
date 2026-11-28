@@ -1,5 +1,9 @@
 use super::*;
-use crate::TaskUuid;
+use crate::{DocumentIdRef, TaskKey, TaskUuid, resolve_document_id};
+
+async fn resolve(db: &Db, raw: &str) -> Result<PlanId> {
+    resolve_plan_id(db, &PlanIdRef::try_from(raw)?).await
+}
 
 async fn open() -> Db {
     let db = Db::open(":memory:").await.expect("open");
@@ -73,7 +77,7 @@ async fn counts_tasks_and_epics_separately() {
     .into_iter()
     .enumerate()
     {
-        let uuid = TaskUuid::new();
+        let uuid = TaskUuid::generate();
         sqlx::query(
             "INSERT INTO tasks (id, project_id, number, is_epic, key, title, status, priority, created_at, updated_at)
              VALUES (?, 'log', ?, ?, ?, 't', ?, 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
@@ -87,7 +91,7 @@ async fn counts_tasks_and_epics_separately() {
         .await
         .expect("task");
         sqlx::query("INSERT INTO plan_items (plan_id, task_id, position) VALUES (?, ?, ?)")
-            .bind(&plan.id)
+            .bind(plan.id.as_str())
             .bind(uuid.as_str())
             .bind(1024)
             .execute(db.pool())
@@ -127,35 +131,31 @@ async fn plan_keys_are_accepted_everywhere() {
         .await
         .expect("create");
     assert_eq!((plan.key.as_str(), plan.number), ("PL-1", 1));
-    assert_eq!(require_plan(&db, "PL-1").await.expect("key").id, plan.id);
+    let key = resolve(&db, "PL-1").await.expect("key");
+    let trimmed = resolve(&db, " pl-1 ").await.expect("trimmed key");
+    assert_eq!(require_plan(&db, &key).await.expect("key").id, plan.id);
     assert_eq!(
-        require_plan(&db, " pl-1 ").await.expect("trimmed").id,
+        require_plan(&db, &trimmed).await.expect("trimmed").id,
         plan.id
     );
     assert_eq!(require_plan(&db, &plan.id).await.expect("uuid").id, plan.id);
     assert_eq!(
-        require_plan(&db, "1")
-            .await
-            .expect_err("bare number")
-            .kind(),
+        resolve(&db, "1").await.expect_err("bare number").kind(),
         crate::AppErrorKind::Validation
     );
     assert_eq!(
-        require_plan(&db, "LOG-1")
+        resolve(&db, "LOG-1")
             .await
             .expect_err("other prefix")
             .kind(),
         crate::AppErrorKind::Validation
     );
     assert_eq!(
-        require_plan(&db, "PL-99")
-            .await
-            .expect_err("unknown key")
-            .kind(),
+        resolve(&db, "PL-99").await.expect_err("unknown key").kind(),
         crate::AppErrorKind::NotFound
     );
 
-    let uuid = TaskUuid::new();
+    let uuid = TaskUuid::generate();
     sqlx::query(
         "INSERT INTO tasks (id, project_id, number, key, title, status, priority, created_at, updated_at)
          VALUES (?, 'log', 1, 'LOG-1', 'Task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
@@ -164,12 +164,13 @@ async fn plan_keys_are_accepted_everywhere() {
     .execute(db.pool())
     .await
     .expect("task");
-    add_plan_item(&db, "PL-1", "LOG-1")
+    let task_key = TaskKey::parse("LOG-1").expect("task key");
+    add_plan_item(&db, &key, &task_key)
         .await
         .expect("add item by key");
-    assert_eq!(list_plan_items(&db, "pl-1").await.expect("items").len(), 1);
-    assert_eq!(plan_counts(&db, "PL-1").await.expect("counts").tasks, 1);
-    remove_plan_item(&db, "PL-1", "LOG-1")
+    assert_eq!(list_plan_items(&db, &key).await.expect("items").len(), 1);
+    assert_eq!(plan_counts(&db, &key).await.expect("counts").tasks, 1);
+    remove_plan_item(&db, &key, &task_key)
         .await
         .expect("remove item by key");
     assert!(
@@ -182,14 +183,20 @@ async fn plan_keys_are_accepted_everywhere() {
     let document = create_document(&db, "log", DocumentKind::Adr, "ADR", "", None)
         .await
         .expect("document");
-    link_document_to_plan(&db, "PL-1", "LOG-DOC-1")
+    let document_id = resolve_document_id(
+        &db,
+        &DocumentIdRef::try_from(document.key.as_str()).expect("document key"),
+    )
+    .await
+    .expect("document id");
+    link_document_to_plan(&db, &key, &document_id)
         .await
         .expect("link by plan key");
     assert_eq!(
-        documents_for_plan(&db, "pl-1").await.expect("linked").len(),
+        documents_for_plan(&db, &key).await.expect("linked").len(),
         1
     );
-    unlink_document_from_plan(&db, "PL-1", "LOG-DOC-1")
+    unlink_document_from_plan(&db, &key, &document_id)
         .await
         .expect("unlink by plan key");
     assert!(
@@ -202,7 +209,7 @@ async fn plan_keys_are_accepted_everywhere() {
 
     let renamed = update_plan(
         &db,
-        "PL-1",
+        &key,
         &PlanPatch {
             key: Some("pl-7".into()),
             ..PlanPatch::default()
@@ -212,12 +219,13 @@ async fn plan_keys_are_accepted_everywhere() {
     .await
     .expect("rename key");
     assert_eq!(renamed.key, "PL-7");
+    let renamed_key = resolve(&db, "PL-7").await.expect("new key");
     assert_eq!(
-        require_plan(&db, "PL-7").await.expect("new key").id,
+        require_plan(&db, &renamed_key).await.expect("new key").id,
         plan.id
     );
     assert_eq!(
-        require_plan(&db, "PL-1").await.expect_err("old key").kind(),
+        resolve(&db, "PL-1").await.expect_err("old key").kind(),
         crate::AppErrorKind::NotFound
     );
 
@@ -241,9 +249,11 @@ async fn plan_keys_are_accepted_everywhere() {
         crate::AppErrorKind::Conflict
     );
 
-    delete_plan(&db, "PL-7").await.expect("delete by key");
-    restore_plan(&db, "pl-7").await.expect("restore by key");
-    delete_plan(&db, "PL-7").await.expect("delete again");
+    delete_plan(&db, &renamed_key).await.expect("delete by key");
+    restore_plan(&db, &renamed_key)
+        .await
+        .expect("restore by key");
+    delete_plan(&db, &renamed_key).await.expect("delete again");
     let next = create_plan(&db, "Next", "", PlanStatus::Backlog)
         .await
         .expect("next");

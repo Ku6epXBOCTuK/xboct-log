@@ -54,7 +54,7 @@ pub async fn add_attachment(
             "the file is too large: {megabytes} MB, the limit is 20 MB"
         )));
     }
-    let id = AttachmentId::new();
+    let id = AttachmentId::generate();
     let extension = extension_of(file_name).unwrap_or_default();
     let stored_name = format!("{id}.{extension}");
     write_stored_file(media_dir, id.as_str(), &stored_name, data).await?;
@@ -81,7 +81,7 @@ pub async fn add_attachment(
         mime_type: Some(format.mime.to_owned()),
         size: data.len() as i64,
         created_at,
-        uri: attachment_uri(id.as_str()),
+        uri: attachment_uri(&id),
         missing: false,
         deleted_at: None,
     })

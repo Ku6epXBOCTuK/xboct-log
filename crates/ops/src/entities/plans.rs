@@ -2,11 +2,12 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use xboct_log_core::{
-    AppError, Entity, OneOrList, OpName, Plan, PlanItem, PlanNote, PlanPatch, PlanStatus,
-    PlanWithCounts, Result, TextRevision, add_plan_item, add_plan_note, create_plan, delete_plan,
-    delete_plan_note, edit_plan_note, list_deleted_plan_notes, list_deleted_plans,
-    list_plan_note_revisions, list_plan_notes, list_plans, plan_counts, remove_plan_item,
-    reorder_plan_items, require_plan, restore_plan, restore_plan_note, update_plan,
+    AppError, Entity, OneOrList, OpName, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId,
+    PlanPatch, PlanStatus, PlanWithCounts, Result, TaskKey, TextRevision, add_plan_item,
+    add_plan_note, create_plan, delete_plan, delete_plan_note, edit_plan_note,
+    list_deleted_plan_notes, list_deleted_plans, list_plan_note_revisions, list_plan_notes,
+    list_plans, plan_counts, remove_plan_item, reorder_plan_items, require_plan, resolve_plan_id,
+    restore_plan, restore_plan_note, update_plan,
 };
 
 use crate::{Ctx, EmptyInput, Items, Kind, Op};
@@ -85,7 +86,7 @@ impl Op for PlansList {
 #[serde(deny_unknown_fields)]
 pub struct PlanIdInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
-    pub plan_id: String,
+    pub plan_id: PlanIdRef,
 }
 
 pub struct PlansGet;
@@ -103,7 +104,8 @@ impl Op for PlansGet {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let plan = require_plan(&ctx.db, &input.plan_id).await?;
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+        let plan = require_plan(&ctx.db, &plan_id).await?;
         let counts = plan_counts(&ctx.db, &plan.id).await?;
         Ok(PlanWithCounts::new(plan, counts))
     }
@@ -152,7 +154,7 @@ impl Op for PlansCreate {
 #[serde(deny_unknown_fields)]
 pub struct UpdateInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
-    pub plan_id: String,
+    pub plan_id: PlanIdRef,
     #[serde(default)]
     pub patch: Option<Value>,
     #[serde(flatten)]
@@ -184,9 +186,10 @@ impl Op for PlansUpdate {
                 .map_err(|error| AppError::validation(error.to_string()))?,
             None => input.flat,
         };
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
         update_plan(
             &ctx.db,
-            &input.plan_id,
+            &plan_id,
             &patch,
             input.expected_updated_at.as_deref(),
         )
@@ -214,7 +217,8 @@ impl Op for PlansDelete {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        delete_plan(&ctx.db, &input.plan_id).await
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+        delete_plan(&ctx.db, &plan_id).await
     }
 }
 
@@ -238,7 +242,8 @@ impl Op for PlansRestore {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        restore_plan(&ctx.db, &input.plan_id).await
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+        restore_plan(&ctx.db, &plan_id).await
     }
 }
 
@@ -268,9 +273,9 @@ impl Op for PlansDeletedList {
 #[serde(deny_unknown_fields)]
 pub struct ItemInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
-    pub plan_id: String,
+    pub plan_id: PlanIdRef,
     #[schemars(description = "Full task id, e.g. 'LOG-42'.")]
-    pub task_id: String,
+    pub task_id: TaskKey,
 }
 
 pub struct PlansItemsAdd;
@@ -292,7 +297,8 @@ impl Op for PlansItemsAdd {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        add_plan_item(&ctx.db, &input.plan_id, &input.task_id).await
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+        add_plan_item(&ctx.db, &plan_id, &input.task_id).await
     }
 }
 
@@ -315,7 +321,8 @@ impl Op for PlansItemsRemove {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        remove_plan_item(&ctx.db, &input.plan_id, &input.task_id).await
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+        remove_plan_item(&ctx.db, &plan_id, &input.task_id).await
     }
 }
 
@@ -323,11 +330,11 @@ impl Op for PlansItemsRemove {
 #[serde(deny_unknown_fields)]
 pub struct ReorderInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
-    pub plan_id: String,
+    pub plan_id: PlanIdRef,
     #[schemars(
         description = "Every task id of the plan in the new order, full 'PREFIX-NUMBER' ids."
     )]
-    pub task_ids: Vec<String>,
+    pub task_ids: Vec<TaskKey>,
 }
 
 pub struct PlansReorder;
@@ -349,8 +356,9 @@ impl Op for PlansReorder {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
         Ok(Items {
-            items: reorder_plan_items(&ctx.db, &input.plan_id, &input.task_ids).await?,
+            items: reorder_plan_items(&ctx.db, &plan_id, &input.task_ids).await?,
         })
     }
 }
@@ -370,8 +378,9 @@ impl Op for PlansNotesList {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
         Ok(Items {
-            items: list_plan_notes(&ctx.db, &input.plan_id).await?,
+            items: list_plan_notes(&ctx.db, &plan_id).await?,
         })
     }
 }

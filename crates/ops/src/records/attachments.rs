@@ -98,7 +98,7 @@ impl Op for AttachmentsList {
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
         let task_id = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
         let media = ctx.config.resolved_media_dir();
-        let items = list_attachments(&ctx.db, &media, task_id.as_str()).await?;
+        let items = list_attachments(&ctx.db, &media, &task_id).await?;
         Ok(Items { items })
     }
 }
@@ -123,9 +123,7 @@ impl Op for AttachmentsDeletedList {
             None => None,
         };
         let media = ctx.config.resolved_media_dir();
-        let items =
-            list_deleted_attachments(&ctx.db, &media, task_id.as_ref().map(TaskKey::as_str))
-                .await?;
+        let items = list_deleted_attachments(&ctx.db, &media, task_id.as_ref()).await?;
         Ok(Items { items })
     }
 }
@@ -194,7 +192,7 @@ impl Op for AttachmentsDelete {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        delete_attachment(&ctx.db, input.attachment_id.as_str()).await
+        delete_attachment(&ctx.db, &input.attachment_id).await
     }
 }
 
@@ -218,7 +216,7 @@ impl Op for AttachmentsRestore {
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
         let media = ctx.config.resolved_media_dir();
-        restore_attachment(&ctx.db, &media, input.attachment_id.as_str()).await
+        restore_attachment(&ctx.db, &media, &input.attachment_id).await
     }
 }
 
@@ -243,13 +241,7 @@ impl Op for AttachmentsMove {
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
         let target = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
         let media = ctx.config.resolved_media_dir();
-        move_attachment(
-            &ctx.db,
-            &media,
-            input.attachment_id.as_str(),
-            target.as_str(),
-        )
-        .await
+        move_attachment(&ctx.db, &media, &input.attachment_id, &target).await
     }
 }
 
@@ -274,13 +266,7 @@ impl Op for AttachmentsCopy {
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
         let target = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
         let media = ctx.config.resolved_media_dir();
-        let item = copy_attachment(
-            &ctx.db,
-            &media,
-            input.attachment_id.as_str(),
-            target.as_str(),
-        )
-        .await?;
+        let item = copy_attachment(&ctx.db, &media, &input.attachment_id, &target).await?;
         Ok(Created { item })
     }
 }
@@ -305,7 +291,7 @@ impl Op for AttachmentsPurge {
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
         let media = ctx.config.resolved_media_dir();
-        purge_attachment(&ctx.db, &media, input.attachment_id.as_str()).await
+        purge_attachment(&ctx.db, &media, &input.attachment_id).await
     }
 }
 
@@ -329,6 +315,6 @@ impl Op for AttachmentsVerify {
             None => None,
         };
         let media = ctx.config.resolved_media_dir();
-        verify_attachments(&ctx.db, &media, task_id.as_ref().map(TaskKey::as_str)).await
+        verify_attachments(&ctx.db, &media, task_id.as_ref()).await
     }
 }

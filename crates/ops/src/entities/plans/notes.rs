@@ -4,9 +4,9 @@ use super::*;
 #[serde(deny_unknown_fields)]
 pub struct NoteInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
-    pub plan_id: String,
+    pub plan_id: PlanIdRef,
     #[schemars(description = "Full task id, e.g. 'LOG-42'.")]
-    pub task_id: String,
+    pub task_id: TaskKey,
     pub body: String,
 }
 
@@ -29,14 +29,15 @@ impl Op for PlansNotesAdd {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        add_plan_note(&ctx.db, &input.plan_id, &input.task_id, &input.body).await
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+        add_plan_note(&ctx.db, &plan_id, &input.task_id, &input.body).await
     }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditNoteInput {
-    pub note_id: String,
+    pub note_id: PlanNoteId,
     pub body: String,
     #[schemars(
         description = "Expected current note version: edited_at, or created_at before the first edit. Pass it to reject a stale edit."
@@ -76,7 +77,7 @@ impl Op for PlansNotesEdit {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteNoteInput {
-    pub note_id: String,
+    pub note_id: PlanNoteId,
 }
 
 pub struct PlansNotesDelete;
@@ -143,8 +144,9 @@ impl Op for PlansNotesDeletedList {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
+        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
         Ok(Items {
-            items: list_deleted_plan_notes(&ctx.db, &input.plan_id).await?,
+            items: list_deleted_plan_notes(&ctx.db, &plan_id).await?,
         })
     }
 }

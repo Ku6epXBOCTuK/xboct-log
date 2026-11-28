@@ -1,6 +1,10 @@
 use super::*;
 
-pub async fn list_attachments(db: &Db, media_dir: &Path, task_id: &str) -> Result<Vec<Attachment>> {
+pub async fn list_attachments(
+    db: &Db,
+    media_dir: &Path,
+    task_id: &TaskKey,
+) -> Result<Vec<Attachment>> {
     with_missing(media_dir, rows_of(db, Some(task_id)).await?).await
 }
 
@@ -11,7 +15,7 @@ pub async fn list_all_attachments(db: &Db, media_dir: &Path) -> Result<Vec<Attac
 pub async fn list_deleted_attachments(
     db: &Db,
     media_dir: &Path,
-    task_id: Option<&str>,
+    task_id: Option<&TaskKey>,
 ) -> Result<Vec<DeletedAttachment>> {
     let mut items = Vec::new();
     for (row, task_title) in deleted_rows_of(db, task_id).await? {
@@ -24,7 +28,11 @@ pub async fn list_deleted_attachments(
     Ok(items)
 }
 
-pub async fn attachment_by_id(db: &Db, media_dir: &Path, id: &str) -> Result<Option<Attachment>> {
+pub async fn attachment_by_id(
+    db: &Db,
+    media_dir: &Path,
+    id: &AttachmentId,
+) -> Result<Option<Attachment>> {
     let Some(row) = row_by_id(db, id).await? else {
         return Ok(None);
     };
@@ -35,7 +43,7 @@ pub async fn attachment_by_id(db: &Db, media_dir: &Path, id: &str) -> Result<Opt
 pub async fn verify_attachments(
     db: &Db,
     media_dir: &Path,
-    task_id: Option<&str>,
+    task_id: Option<&TaskKey>,
 ) -> Result<AttachmentCheck> {
     let mut check = AttachmentCheck::default();
     for item in with_missing(media_dir, rows_of(db, task_id).await?).await? {
