@@ -110,6 +110,7 @@ impl DerefMut for Tx {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::{AppError, AppErrorKind};
 
     async fn memory_db() -> Db {
         let db = Db::open(":memory:").await.unwrap();
@@ -218,6 +219,41 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(body, "waits");
+
+        db.close().await;
+        remove_scratch_dir(dir).await;
+    }
+
+    #[tokio::test]
+    async fn reports_a_busy_write_as_a_conflict() {
+        let dir = scratch_dir();
+        let db = Db::open(dir.join("tasks.db")).await.unwrap();
+        sqlx::query("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        let mut holder = db.pool().acquire().await.unwrap();
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+
+        let mut writer = db.pool().acquire().await.unwrap();
+        sqlx::query("PRAGMA busy_timeout = 0")
+            .execute(&mut *writer)
+            .await
+            .unwrap();
+        let error = sqlx::query("INSERT INTO notes (body) VALUES ('blocked')")
+            .execute(&mut *writer)
+            .await
+            .unwrap_err();
+
+        assert_eq!(AppError::from(error).kind(), AppErrorKind::Conflict);
+
+        sqlx::query("ROLLBACK").execute(&mut *holder).await.unwrap();
+        drop(holder);
+        drop(writer);
 
         db.close().await;
         remove_scratch_dir(dir).await;

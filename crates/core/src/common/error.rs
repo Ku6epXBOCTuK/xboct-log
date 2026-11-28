@@ -1,3 +1,4 @@
+use libsqlite3_sys::{SQLITE_BUSY, SQLITE_LOCKED};
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
@@ -59,9 +60,26 @@ impl AppError {
     }
 }
 
+// NOTE: sqlx reports SQLite's extended result code, so mask it down to the
+// primary code before comparing (BUSY_SNAPSHOT is 0x205, not 5).
+fn is_sqlite_lock_code(code: i32) -> bool {
+    matches!(code & 0xff, SQLITE_BUSY | SQLITE_LOCKED)
+}
+
 impl From<sqlx::Error> for AppError {
     fn from(error: sqlx::Error) -> Self {
-        Self::Unexpected(error.to_string())
+        let message = error.to_string();
+        let conflict = error
+            .as_database_error()
+            .and_then(|database| database.code())
+            .and_then(|code| code.parse::<i32>().ok())
+            .is_some_and(is_sqlite_lock_code);
+
+        if conflict {
+            Self::Conflict(message)
+        } else {
+            Self::Unexpected(message)
+        }
     }
 }
 
@@ -134,5 +152,29 @@ mod tests {
     fn wraps_a_sqlx_error_as_unexpected() {
         let error = AppError::from(sqlx::Error::RowNotFound);
         assert_eq!(error.kind(), AppErrorKind::Unexpected);
+    }
+
+    #[test]
+    fn classifies_sqlite_lock_codes_by_their_primary_code() {
+        use libsqlite3_sys::{
+            SQLITE_BUSY_RECOVERY, SQLITE_BUSY_SNAPSHOT, SQLITE_BUSY_TIMEOUT, SQLITE_CONSTRAINT,
+            SQLITE_ERROR, SQLITE_LOCKED_SHAREDCACHE, SQLITE_LOCKED_VTAB, SQLITE_NOMEM,
+        };
+
+        for code in [
+            SQLITE_BUSY,
+            SQLITE_LOCKED,
+            SQLITE_BUSY_RECOVERY,
+            SQLITE_BUSY_SNAPSHOT,
+            SQLITE_BUSY_TIMEOUT,
+            SQLITE_LOCKED_SHAREDCACHE,
+            SQLITE_LOCKED_VTAB,
+        ] {
+            assert!(is_sqlite_lock_code(code), "code {code}");
+        }
+
+        for code in [SQLITE_ERROR, SQLITE_CONSTRAINT, SQLITE_NOMEM] {
+            assert!(!is_sqlite_lock_code(code), "code {code}");
+        }
     }
 }
