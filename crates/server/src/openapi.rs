@@ -1,4 +1,5 @@
 use serde_json::{Map, Value, json};
+use xboct_log_ops::schema::{self, Surface};
 use xboct_log_ops::{metadata, operation_schema};
 
 pub fn document() -> Value {
@@ -17,12 +18,12 @@ pub fn document() -> Value {
                     "description": info.description,
                     "requestBody": {
                         "required": true,
-                        "content": {"application/json": {"schema": prepare(input, &mut defs)}},
+                        "content": {"application/json": {"schema": schema::publish(input, Surface::OpenApi { defs: &mut defs })}},
                     },
                     "responses": {
                         "200": {
                             "description": "The result of the operation",
-                            "content": {"application/json": {"schema": prepare(output, &mut defs)}},
+                            "content": {"application/json": {"schema": schema::publish(output, Surface::OpenApi { defs: &mut defs })}},
                         },
                         "400": error_response("The input is not valid"),
                         "404": error_response("The thing does not exist"),
@@ -50,7 +51,7 @@ pub fn document() -> Value {
         schemas.entry(name).or_insert(schema);
     }
 
-    let mut document = json!({
+    let document = json!({
         "openapi": "3.1.0",
         "info": {
             "title": "xboct-log",
@@ -61,7 +62,6 @@ pub fn document() -> Value {
             "schemas": Value::Object(schemas),
         },
     });
-    move_defs(&mut document);
     document
 }
 
@@ -84,109 +84,10 @@ fn first_line(description: &str) -> &str {
         .trim_end_matches('.')
 }
 
-fn prepare(mut value: Value, defs: &mut Map<String, Value>) -> Value {
-    drop_null_defaults(&mut value);
-    let Value::Object(object) = &mut value else {
-        return value;
-    };
-    object.remove("$schema");
-    let Some(Value::Object(local)) = object.remove("$defs") else {
-        return value;
-    };
-    let mut names = std::collections::HashMap::new();
-    for (name, schema) in &local {
-        let target = match defs.get(name) {
-            None => name.clone(),
-            Some(existing) if existing == schema => name.clone(),
-            Some(_) => {
-                let mut index = 2;
-                loop {
-                    let candidate = format!("{name}{index}");
-                    match defs.get(&candidate) {
-                        None => break candidate,
-                        Some(existing) if existing == schema => break candidate,
-                        Some(_) => index += 1,
-                    }
-                }
-            }
-        };
-        names.insert(name.clone(), target);
-    }
-    for (name, mut schema) in local {
-        rename_refs(&mut schema, &names);
-        defs.insert(names[&name].clone(), schema);
-    }
-    for nested in object.values_mut() {
-        rename_refs(nested, &names);
-    }
-    value
-}
-
-fn drop_null_defaults(value: &mut Value) {
-    match value {
-        Value::Object(object) => {
-            if object.get("default").is_some_and(Value::is_null) {
-                object.remove("default");
-            }
-            for nested in object.values_mut() {
-                drop_null_defaults(nested);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                drop_null_defaults(item);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn rename_refs(value: &mut Value, names: &std::collections::HashMap<String, String>) {
-    match value {
-        Value::Object(object) => {
-            if let Some(Value::String(reference)) = object.get_mut("$ref")
-                && let Some(name) = reference.strip_prefix("#/$defs/")
-                && let Some(target) = names.get(name)
-            {
-                *reference = format!("#/$defs/{target}");
-            }
-            for nested in object.values_mut() {
-                rename_refs(nested, names);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                rename_refs(item, names);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn move_defs(value: &mut Value) {
-    match value {
-        Value::Object(object) => {
-            if let Some(Value::String(reference)) = object.get_mut("$ref")
-                && let Some(name) = reference.strip_prefix("#/$defs/")
-            {
-                *reference = format!("#/components/schemas/{name}");
-            }
-            for nested in object.values_mut() {
-                move_defs(nested);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                move_defs(item);
-            }
-        }
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     #[test]
     fn describes_every_operation_on_its_own_path() {
@@ -235,5 +136,104 @@ mod tests {
             document["components"]["schemas"]["OpName"]["enum"],
             json!(names)
         );
+    }
+
+    #[test]
+    fn published_rest_and_mcp_schemas_have_the_same_shape() {
+        let document = document();
+        let paths = document["paths"].as_object().expect("paths");
+        let components = json!({"$defs": document["components"]["schemas"]});
+        for info in metadata() {
+            if !info.mcp {
+                continue;
+            }
+            let (mcp_input, mcp_output) =
+                xboct_log_ops::tool_schema(info.name).expect("tool schema");
+            let mcp_input = schema::publish(mcp_input, Surface::Mcp);
+            let mcp_output = schema::publish(mcp_output, Surface::Mcp);
+            let path = &paths[&format!("/api/{}", info.name)];
+            let api_input = &path["post"]["requestBody"]["content"]["application/json"]["schema"];
+            let api_output =
+                &path["post"]["responses"]["200"]["content"]["application/json"]["schema"];
+            assert_same_shape(&mcp_input, &mcp_input, api_input, &components, info.name);
+            assert_same_shape(&mcp_output, &mcp_output, api_output, &components, info.name);
+        }
+    }
+
+    fn assert_same_shape(
+        left: &Value,
+        left_root: &Value,
+        right: &Value,
+        right_root: &Value,
+        name: &str,
+    ) {
+        let left = schema::deref(left, left_root);
+        let right = schema::deref(right, right_root);
+        for key in ["type", "enum", "default", "required"] {
+            assert_eq!(
+                left.get(key),
+                right.get(key),
+                "{name}: {key} differs between REST and MCP"
+            );
+        }
+        for key in ["anyOf", "oneOf"] {
+            match (
+                left.get(key).and_then(Value::as_array),
+                right.get(key).and_then(Value::as_array),
+            ) {
+                (Some(left_variants), Some(right_variants)) => {
+                    assert_eq!(
+                        left_variants.len(),
+                        right_variants.len(),
+                        "{name}: {key} length differs"
+                    );
+                    for (index, (left_variant, right_variant)) in
+                        left_variants.iter().zip(right_variants).enumerate()
+                    {
+                        assert_same_shape(
+                            left_variant,
+                            left_root,
+                            right_variant,
+                            right_root,
+                            &format!("{name}.{key}[{index}]"),
+                        );
+                    }
+                }
+                (None, None) => {}
+                _ => panic!("{name}: {key} differs between REST and MCP"),
+            }
+        }
+        match (
+            left.get("properties").and_then(Value::as_object),
+            right.get("properties").and_then(Value::as_object),
+        ) {
+            (Some(left_props), Some(right_props)) => {
+                let left_keys: BTreeSet<_> = left_props.keys().map(String::as_str).collect();
+                let right_keys: BTreeSet<_> = right_props.keys().map(String::as_str).collect();
+                assert_eq!(left_keys, right_keys, "{name}: property set differs");
+                for key in left_keys {
+                    assert_same_shape(
+                        &left_props[key],
+                        left_root,
+                        &right_props[key],
+                        right_root,
+                        &format!("{name}.{key}"),
+                    );
+                }
+            }
+            (None, None) => {}
+            _ => panic!("{name}: properties differ between REST and MCP"),
+        }
+        match (left.get("items"), right.get("items")) {
+            (Some(left_items), Some(right_items)) => assert_same_shape(
+                left_items,
+                left_root,
+                right_items,
+                right_root,
+                &format!("{name}.items"),
+            ),
+            (None, None) => {}
+            _ => panic!("{name}: items differ between REST and MCP"),
+        }
     }
 }

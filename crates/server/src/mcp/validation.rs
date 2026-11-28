@@ -60,7 +60,7 @@ pub(crate) fn validation_error(name: &str, arguments: &Value) -> Option<String> 
         if value.is_null() {
             continue;
         }
-        let Some(options) = deref(property, &schema)
+        let Some(options) = xboct_log_ops::schema::deref(property, &schema)
             .get("enum")
             .and_then(Value::as_array)
         else {
@@ -86,7 +86,9 @@ pub(crate) fn validation_error(name: &str, arguments: &Value) -> Option<String> 
             if object.contains_key(key) {
                 continue;
             }
-            let Some(property) = properties.get(key).map(|property| deref(property, &schema))
+            let Some(property) = properties
+                .get(key)
+                .map(|property| xboct_log_ops::schema::deref(property, &schema))
             else {
                 continue;
             };
@@ -95,7 +97,7 @@ pub(crate) fn validation_error(name: &str, arguments: &Value) -> Option<String> 
             }
             problems.push(format!(
                 "{key}: Invalid input: expected {}, received undefined",
-                expected_type(property)
+                xboct_log_ops::schema::type_name(property, &schema)
             ));
         }
     }
@@ -106,25 +108,6 @@ pub(crate) fn validation_error(name: &str, arguments: &Value) -> Option<String> 
         "Input validation error: Invalid arguments for tool {name}: {}",
         problems.join("; ")
     ))
-}
-
-pub(crate) fn expected_type(schema: &Value) -> &str {
-    match schema.get("type") {
-        Some(Value::String(name)) => name,
-        Some(Value::Array(names)) => names
-            .iter()
-            .filter_map(Value::as_str)
-            .find(|name| *name != "null")
-            .unwrap_or("value"),
-        _ => match schema.get("anyOf").and_then(Value::as_array) {
-            Some(variants) => variants
-                .iter()
-                .find(|variant| variant.get("type").and_then(Value::as_str) != Some("null"))
-                .map(expected_type)
-                .unwrap_or("value"),
-            None => "value",
-        },
-    }
 }
 
 pub(crate) fn normalize_arguments(name: &str, arguments: Value) -> Value {

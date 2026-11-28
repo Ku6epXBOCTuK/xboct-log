@@ -63,56 +63,15 @@ pub(crate) fn format_arguments(schema: &Value) -> String {
             } else {
                 "optional"
             };
-            format!("{}: {} [{}]", name, argument_type(property, schema), marker)
+            format!(
+                "{}: {} [{}]",
+                name,
+                xboct_log_ops::schema::type_name(property, schema),
+                marker
+            )
         })
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-pub(crate) fn argument_type<'a>(schema: &'a Value, root: &'a Value) -> &'static str {
-    let schema = deref(schema, root);
-    if let Some(name) = schema
-        .get("type")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .find(|name| *name != "null")
-    {
-        return primitive_type(name);
-    }
-    if let Some(name) = schema.get("type").and_then(Value::as_str) {
-        return primitive_type(name);
-    }
-    let variants = schema
-        .get("anyOf")
-        .and_then(Value::as_array)
-        .or_else(|| schema.get("oneOf").and_then(Value::as_array));
-    if let Some(variants) = variants {
-        for variant in variants {
-            let name = argument_type(variant, root);
-            if name != "value" {
-                return name;
-            }
-        }
-    }
-    if schema.get("enum").is_some() {
-        "enum"
-    } else {
-        "value"
-    }
-}
-
-pub(crate) fn primitive_type(name: &str) -> &'static str {
-    match name {
-        "string" => "string",
-        "integer" => "integer",
-        "number" => "number",
-        "boolean" => "boolean",
-        "array" => "array",
-        "object" => "object",
-        _ => "value",
-    }
 }
 
 pub(crate) fn summary(description: &str) -> String {
@@ -216,41 +175,10 @@ pub(crate) fn clip(text: &str, limit: usize) -> String {
     clipped
 }
 
-pub(crate) fn parse_schema(mut schema: Value) -> Arc<JsonObject> {
-    if let Value::Object(map) = &mut schema {
-        map.remove("$schema");
-    }
+pub(crate) fn parse_schema(schema: Value) -> Arc<JsonObject> {
+    let schema = xboct_log_ops::schema::publish(schema, xboct_log_ops::schema::Surface::Mcp);
     match schema {
         Value::Object(map) => Arc::new(map),
         _ => Arc::new(JsonObject::new()),
-    }
-}
-
-pub(crate) fn deref<'a>(mut schema: &'a Value, root: &'a Value) -> &'a Value {
-    loop {
-        if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-            let Some(name) = reference.rsplit('/').next() else {
-                return schema;
-            };
-            let Some(target) = root
-                .get("$defs")
-                .or_else(|| root.get("definitions"))
-                .and_then(|defs| defs.get(name))
-            else {
-                return schema;
-            };
-            schema = target;
-            continue;
-        }
-        let Some(variants) = schema.get("anyOf").and_then(Value::as_array) else {
-            return schema;
-        };
-        let mut concrete = variants
-            .iter()
-            .filter(|variant| variant.get("type").and_then(Value::as_str) != Some("null"));
-        let (Some(only), None) = (concrete.next(), concrete.next()) else {
-            return schema;
-        };
-        schema = only;
     }
 }

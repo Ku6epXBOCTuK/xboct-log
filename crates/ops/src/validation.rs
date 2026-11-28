@@ -1,6 +1,8 @@
 use serde_json::{Map, Value};
 use xboct_log_core::AppError;
 
+use crate::schema;
+
 const LINK_HINTS: &[(&str, &str)] = &[
     (
         "blocked_by",
@@ -71,7 +73,7 @@ fn check_value(
     path: &str,
     problems: &mut Vec<String>,
 ) {
-    let schema = deref(schema, root);
+    let schema = schema::deref(schema, root);
     match value {
         Value::Object(object) => {
             let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
@@ -147,35 +149,6 @@ fn patch_schema(op: &str) -> Value {
         ("type".to_string(), Value::String("object".to_string())),
         ("properties".to_string(), Value::Object(properties)),
     ]))
-}
-
-fn deref<'a>(mut schema: &'a Value, root: &'a Value) -> &'a Value {
-    loop {
-        if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-            let Some(name) = reference.rsplit('/').next() else {
-                return schema;
-            };
-            let Some(target) = root
-                .get("$defs")
-                .or_else(|| root.get("definitions"))
-                .and_then(|defs| defs.get(name))
-            else {
-                return schema;
-            };
-            schema = target;
-            continue;
-        }
-        let Some(variants) = schema.get("anyOf").and_then(Value::as_array) else {
-            return schema;
-        };
-        let mut concrete = variants
-            .iter()
-            .filter(|variant| variant.get("type").and_then(Value::as_str) != Some("null"));
-        let (Some(only), None) = (concrete.next(), concrete.next()) else {
-            return schema;
-        };
-        schema = only;
-    }
 }
 
 #[cfg(test)]

@@ -267,7 +267,7 @@ async fn tool_description_and_call_reach_rare_tools() {
 #[test]
 fn lists_the_operation_names_in_the_activity_filter() {
     let (input, _) = tool_schema("activity_list").expect("activity_list schema");
-    let op = deref(&input["properties"]["op"], &input);
+    let op = xboct_log_ops::schema::deref(&input["properties"]["op"], &input);
     let names: Vec<String> = OpName::ALL
         .iter()
         .map(|name| name.as_str().to_string())
@@ -310,7 +310,7 @@ fn create_many_item_schema_documents_required_fields_and_example() {
         description.contains("\"items\":[{\"project_id\":\"brul\""),
         "items description: {description}"
     );
-    let item = deref(&items["items"], &input);
+    let item = xboct_log_ops::schema::deref(&items["items"], &input);
     let required = item["required"].as_array().expect("item required fields");
     assert!(
         required

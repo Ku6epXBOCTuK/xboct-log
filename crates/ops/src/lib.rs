@@ -15,6 +15,7 @@ pub mod entities;
 mod entries;
 mod middleware;
 pub mod records;
+pub mod schema;
 pub mod validation;
 pub use entities::backups;
 pub use entities::plans;
