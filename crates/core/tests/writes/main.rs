@@ -35,4 +35,5 @@ mod common;
 use common::jsonv;
 
 mod create;
+mod lifecycle;
 mod links;

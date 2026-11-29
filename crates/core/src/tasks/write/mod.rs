@@ -137,6 +137,11 @@ pub struct TaskPatch {
     )]
     #[serde(default)]
     pub blocked_reason: Option<Option<String>>,
+    #[schemars(
+        description = "Reason for closing; maps to status 'done' ('fixed') or 'cancelled' (other reasons). It must match an explicit status; without a status it sets the closed status. null clears the reason."
+    )]
+    #[serde(default)]
+    pub closed_reason: Option<Option<ClosedReason>>,
 }
 
 impl TaskPatch {
@@ -155,6 +160,7 @@ impl TaskPatch {
             && self.assignee.is_none()
             && self.due_at.is_none()
             && self.blocked_reason.is_none()
+            && self.closed_reason.is_none()
     }
 }
 

@@ -8,6 +8,19 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     }
     let target = crate::tasks::resolve::resolve_task_id(db, id).await?;
     let current = read_task(db, &target).await?;
+    let next_status = patch
+        .status
+        .or_else(|| patch.closed_reason.flatten().map(ClosedReason::status))
+        .unwrap_or(current.status);
+    if let Some(reason) = patch.closed_reason.flatten()
+        && reason.status() != next_status
+    {
+        return Err(AppError::validation(format!(
+            "closed_reason '{}' requires status '{}'",
+            reason.as_str(),
+            reason.status().as_str()
+        )));
+    }
     if let Some(status) = patch.status
         && status != Status::Blocked
         && !status.is_closed()
@@ -49,7 +62,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         title: patch.title.as_deref().unwrap_or(current.title.as_str()),
         due_at: patch.due_at.as_ref().map(|value| value.as_deref()),
         blocked_reason: patch.blocked_reason.as_ref().map(|value| value.as_deref()),
-        status: patch.status.unwrap_or(current.status),
+        status: next_status,
         is_epic: patch.is_epic.unwrap_or(current.is_epic),
         epic_id: next_epic_id,
     })?;
@@ -82,18 +95,18 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         None => false,
     };
 
-    if let Some(status) = patch.status {
+    if patch.status.is_some() || patch.closed_reason.is_some_and(|reason| reason.is_some()) {
         push_text(
             &mut sets,
             &mut params,
             "status = ?",
-            Some(status.as_str().to_string()),
+            Some(next_status.as_str().to_string()),
         );
-        if status != current.status {
+        if next_status != current.status {
             sets.push("auto_closed = 0".to_string());
-            changes.push(change("status", json!(current.status), json!(status)));
+            changes.push(change("status", json!(current.status), json!(next_status)));
         }
-        if status == Status::Blocked {
+        if next_status == Status::Blocked {
             if current.status != Status::Blocked {
                 let previous = if is_restorable_status(current.status) {
                     Some(current.status.as_str().to_string())
@@ -111,14 +124,39 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
                 changes.push(change("blocked_reason", json!(reason), Value::Null));
             }
         }
-        let closed_now = status.is_closed();
-        let was_closed = current.closed_at.is_some();
-        if closed_now && !was_closed {
-            push_text(&mut sets, &mut params, "closed_at = ?", Some(now.clone()));
-        } else if !closed_now && was_closed {
-            push_text(&mut sets, &mut params, "closed_at = ?", None);
-            push_text(&mut sets, &mut params, "closed_reason = ?", None);
-        }
+    }
+
+    let closed_at = if next_status.is_closed() {
+        (current.closed_at.is_none()).then(|| Some(now.clone()))
+    } else {
+        current.closed_at.is_some().then_some(None)
+    };
+    if let Some(closed_at) = closed_at {
+        push_text(&mut sets, &mut params, "closed_at = ?", closed_at);
+    }
+    let next_closed_reason = if !next_status.is_closed() {
+        Some(None)
+    } else if patch.status.is_some_and(|status| status != current.status)
+        || patch.closed_reason.is_some()
+    {
+        Some(
+            patch
+                .closed_reason
+                .flatten()
+                .map(|reason| reason.as_str().to_string()),
+        )
+    } else {
+        None
+    };
+    if let Some(reason) = next_closed_reason
+        && reason != current.closed_reason
+    {
+        push_text(&mut sets, &mut params, "closed_reason = ?", reason.clone());
+        changes.push(change(
+            "closed_reason",
+            json!(current.closed_reason),
+            json!(reason),
+        ));
     }
 
     if let Some(blocked_reason) = fields.blocked_reason.clone()

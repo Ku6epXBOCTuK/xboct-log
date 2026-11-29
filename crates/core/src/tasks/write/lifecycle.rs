@@ -13,50 +13,20 @@ pub async fn update_task(db: &Db, id: &str, patch: TaskPatch) -> Result<Updated>
     })
 }
 
-pub async fn close_task_detailed(
-    db: &Db,
-    id: &str,
-    reason: crate::tasks::model::ClosedReason,
-) -> Result<UpdateOutcome> {
-    let target = crate::tasks::resolve::resolve_task_id(db, id).await?;
-    let current = read_task(db, &target).await?;
-    let status = reason.status();
-    let changes = vec![
-        change("status", json!(current.status), json!(status)),
-        change("closed_reason", json!(current.closed_reason), json!(reason)),
-    ];
-    let now = now_iso();
-    let mut tx = db.begin().await?;
-    sqlx::query(
-        "UPDATE tasks SET status = ?, closed_at = ?, closed_reason = ?, auto_closed = 0, updated_at = ? WHERE key = ?",
+pub async fn close_task_detailed(db: &Db, id: &str, reason: ClosedReason) -> Result<UpdateOutcome> {
+    update_task_detailed(
+        db,
+        id,
+        TaskPatch {
+            status: Some(reason.status()),
+            closed_reason: Some(Some(reason)),
+            ..TaskPatch::default()
+        },
     )
-    .bind(status.as_str())
-    .bind(&now)
-    .bind(reason.as_str())
-    .bind(&now)
-    .bind(target.as_str())
-    .execute(&mut *tx)
-    .await?;
-    let affected = blocking_downstream(&mut tx, std::slice::from_ref(&target)).await?;
-    let shifts = sync_blocking_status(&mut tx, &affected[1..]).await?;
-    tx.commit().await?;
-
-    let released = shifts_to_released(shifts);
-    let closed_epic = auto_close_epic(db, &target, &now).await?;
-    Ok(UpdateOutcome {
-        task: read_task(db, &target).await?,
-        changes,
-        released,
-        closed_epic,
-        reopened_epic: None,
-    })
+    .await
 }
 
-pub async fn close_task(
-    db: &Db,
-    id: &str,
-    reason: crate::tasks::model::ClosedReason,
-) -> Result<Closed> {
+pub async fn close_task(db: &Db, id: &str, reason: ClosedReason) -> Result<Closed> {
     let outcome = close_task_detailed(db, id, reason).await?;
     let warnings = warnings_for(db, &outcome.task).await?;
     Ok(Closed {
