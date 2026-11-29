@@ -260,3 +260,22 @@ async fn hints_at_unknown_task_ids() {
     let prefix = resolve_task_id(&db, "NOPE-1").await.unwrap_err();
     assert!(prefix.message().contains("unknown project prefix 'NOPE'"));
 }
+
+#[tokio::test]
+async fn rejects_malformed_ids_in_filters_and_resolver() {
+    for value in [
+        json!({"id_exact": ["log -1"]}),
+        json!({"blocked_by": "log -1"}),
+        json!({"epic_id": ["log -1"]}),
+    ] {
+        assert!(
+            serde_json::from_value::<TaskFilters>(value.clone()).is_err(),
+            "{value} was accepted"
+        );
+    }
+
+    let db = database().await;
+    let error = resolve_task_id(&db, "log -1").await.unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Validation);
+    assert!(error.message().contains("PREFIX-NUMBER"));
+}

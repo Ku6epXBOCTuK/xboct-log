@@ -10,7 +10,7 @@ use super::filters::{LinkFilter, Sort, TaskFilters};
 use super::model::{
     BlockingInfo, Estimate, Priority, Status, Task, TaskList, TaskListEntry, TaskRow, TaskView,
 };
-use super::resolve::{normalize_task_id_input, resolve_task_id};
+use super::resolve::resolve_task_id;
 use crate::query::{FieldSelection, push_in_text, push_like, push_not_in_text};
 
 const SEARCH_COLUMNS: [&str; 4] = [
@@ -88,7 +88,7 @@ fn exact_values(filters: &TaskFilters) -> (Vec<i64>, Vec<String>) {
         .as_deref()
         .unwrap_or_default()
         .iter()
-        .map(|value| normalize_task_id_input(value.as_str().trim()).to_lowercase())
+        .map(|value| value.as_str().to_lowercase())
         .filter(|value| !value.is_empty())
         .collect();
     (numbers, ids)
@@ -116,7 +116,7 @@ fn push_exact(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) -> bool {
 }
 
 fn push_task_ref(qb: &mut QueryBuilder<Sqlite>, value: &str) {
-    qb.push_bind(normalize_task_id_input(value.trim()));
+    qb.push_bind(value);
 }
 
 fn push_blocking_filter(qb: &mut QueryBuilder<Sqlite>, column: &str, value: &str) {
@@ -229,7 +229,7 @@ fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
         LinkFilter::Values(values) => {
             let refs: Vec<String> = values
                 .iter()
-                .map(|value| normalize_task_id_input(value.as_str().trim()))
+                .map(|value| value.as_str().to_owned())
                 .collect();
             if !refs.is_empty() {
                 push_and(qb, &mut first);

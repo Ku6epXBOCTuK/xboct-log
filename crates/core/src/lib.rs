@@ -117,9 +117,9 @@ pub use tasks::{
     TaskListEntry, TaskMany, TaskPatch, TaskStats, TaskView, UpdateOutcome, Updated, add_blocker,
     add_link, close_task, close_task_detailed, count_by_status, count_epic_children_by_status,
     create_task, delete_task, get_task, get_tasks_by_ids, link_changes, list_revisions, list_tasks,
-    move_task, normalize_task_id_input, now_iso, parse_search_query, remove_blocker, remove_link,
-    resolve_task_id, resolve_task_id_any, restore_task, task_options, task_stats, update_task,
-    update_task_detailed, warnings_for,
+    move_task, now_iso, parse_search_query, remove_blocker, remove_link, resolve_task_id,
+    resolve_task_id_any, restore_task, task_options, task_stats, update_task, update_task_detailed,
+    warnings_for,
 };
 pub use workspace::comments;
 pub use workspace::projects;

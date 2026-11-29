@@ -1,15 +1,5 @@
-use crate::ids::{ProjectId, TaskKey};
+use crate::ids::{ProjectId, TaskKey, fold_task_key_case};
 use crate::{AppError, Db, Result, find_scope_by_name};
-
-pub fn normalize_task_id_input(value: &str) -> String {
-    if let Some((prefix, number)) = value.rsplit_once('-')
-        && !number.is_empty()
-        && number.chars().all(|character| character.is_ascii_digit())
-    {
-        return format!("{}-{number}", prefix.to_uppercase());
-    }
-    value.to_string()
-}
 
 fn is_bare_number(value: &str) -> bool {
     !value.is_empty() && value.chars().all(|character| character.is_ascii_digit())
@@ -47,7 +37,7 @@ async fn moved_task_hint(db: &Db, id: &str) -> Result<Option<String>> {
          WHERE (history.old_key = ? OR history.old_key = ?) LIMIT 1",
     )
     .bind(id)
-    .bind(normalize_task_id_input(id))
+    .bind(fold_task_key_case(id))
     .fetch_optional(db.pool())
     .await?;
     let Some((key, project_id, deleted)) = row else {
@@ -110,7 +100,7 @@ async fn ids_by_number(db: &Db, number: i64, include_deleted: bool) -> Result<Ve
 }
 
 async fn lookup_task_with(db: &Db, id: &str, include_deleted: bool) -> Result<Option<TaskKey>> {
-    let normalized = normalize_task_id_input(id);
+    let normalized = fold_task_key_case(id);
     let sql = if include_deleted {
         "SELECT key FROM tasks WHERE (key = ? OR key = ?) LIMIT 1"
     } else {
@@ -145,7 +135,8 @@ pub async fn resolve_task_id_any(db: &Db, id: &str) -> Result<TaskKey> {
             candidates.join(", ")
         )));
     }
-    if let Some(key) = lookup_task_with(db, trimmed, true).await? {
+    let key = TaskKey::parse(trimmed)?;
+    if let Some(key) = lookup_task_with(db, key.as_str(), true).await? {
         return Ok(key);
     }
     let hint = hint_for_full_id(db, trimmed).await?;
@@ -173,7 +164,8 @@ pub async fn resolve_task_id(db: &Db, id: &str) -> Result<TaskKey> {
             candidates.join(", ")
         )));
     }
-    if let Some(key) = lookup_task(db, trimmed).await? {
+    let key = TaskKey::parse(trimmed)?;
+    if let Some(key) = lookup_task(db, key.as_str()).await? {
         return Ok(key);
     }
     let hint = hint_for_full_id(db, trimmed).await?;
@@ -222,7 +214,8 @@ pub async fn resolve_epic_id(
             }
         }
     } else {
-        lookup_task(db, trimmed)
+        let key = TaskKey::parse(trimmed)?;
+        lookup_task(db, key.as_str())
             .await?
             .ok_or_else(|| AppError::not_found(format!("epic {trimmed} not found")))?
     };

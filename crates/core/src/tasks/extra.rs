@@ -23,21 +23,6 @@ fn is_digits(value: &str) -> bool {
     !value.is_empty() && value.chars().all(|character| character.is_ascii_digit())
 }
 
-fn is_task_id(value: &str) -> bool {
-    let Some((prefix, number)) = value.rsplit_once('-') else {
-        return false;
-    };
-    !prefix.is_empty()
-        && prefix
-            .chars()
-            .next()
-            .is_some_and(|first| first.is_ascii_alphabetic())
-        && prefix
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric())
-        && is_digits(number)
-}
-
 fn tokenize(input: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
@@ -68,8 +53,8 @@ fn parse_term(token: &str) -> Option<SearchTerm> {
         if is_digits(value) {
             return value.parse::<i64>().ok().map(SearchTerm::Number);
         }
-        if is_task_id(value) {
-            return Some(SearchTerm::Id(value.to_uppercase()));
+        if let Ok(key) = TaskKey::parse(value) {
+            return Some(SearchTerm::Id(key.into_string()));
         }
         return Some(SearchTerm::Text(value.to_lowercase()));
     }
@@ -287,4 +272,25 @@ async fn read_task(db: &Db, key: &TaskKey) -> Result<super::model::Task> {
     task_by_key(db, key.as_str())
         .await?
         .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_task_ids_with_the_strict_parser() {
+        assert_eq!(
+            parse_search_query("=log-1"),
+            [SearchTerm::Id("LOG-1".to_owned())]
+        );
+        assert_eq!(
+            parse_search_query("=LOG-DOC-1"),
+            [SearchTerm::Text("log-doc-1".to_owned())]
+        );
+        assert_eq!(
+            parse_search_query("=log_1"),
+            [SearchTerm::Text("log_1".to_owned())]
+        );
+    }
 }

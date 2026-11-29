@@ -5,11 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppError;
 
-macro_rules! text_newtype {
+macro_rules! text_newtype_base {
     ($name:ident) => {
-        #[derive(
-            Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
-        )]
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema)]
         #[serde(transparent)]
         pub struct $name(String);
 
@@ -77,9 +75,32 @@ macro_rules! text_newtype {
     };
 }
 
+macro_rules! text_newtype {
+    ($name:ident) => {
+        text_newtype_base!($name);
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let raw = String::deserialize(deserializer)?;
+                Ok(Self(raw))
+            }
+        }
+    };
+    ($name:ident, parse) => {
+        text_newtype_base!($name);
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let raw = String::deserialize(deserializer)?;
+                Self::parse(&raw).map_err(serde::de::Error::custom)
+            }
+        }
+    };
+}
+
 text_newtype!(ProjectId);
 text_newtype!(TagName);
-text_newtype!(TaskKey);
+text_newtype!(TaskKey, parse);
 text_newtype!(DocumentKey);
 text_newtype!(PlanKey);
 text_newtype!(Prefix);
@@ -267,14 +288,26 @@ uuid_newtype!(PlanNoteId, "plan note id");
 key_or_uuid!(PlanIdRef, PlanId, PlanKey);
 key_or_uuid!(DocumentIdRef, DocumentId, DocumentKey);
 
-fn parse_prefixed_key(value: &str) -> Result<String, AppError> {
+fn split_key(value: &str) -> Option<(&str, &str)> {
     let trimmed = value.trim();
-    let Some((prefix, number)) = trimmed.rsplit_once('-') else {
+    let (prefix, number) = trimmed.rsplit_once('-')?;
+    if prefix.is_empty() || number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some((prefix, number))
+}
+
+pub(crate) fn fold_task_key_case(value: &str) -> String {
+    match split_key(value) {
+        Some((prefix, number)) => format!("{}-{number}", prefix.to_ascii_uppercase()),
+        None => value.trim().to_owned(),
+    }
+}
+
+fn parse_prefixed_key(value: &str) -> Result<String, AppError> {
+    let Some((prefix, number)) = split_key(value) else {
         return Err(bare_key());
     };
-    if prefix.is_empty() || number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(bare_key());
-    }
     if !prefix.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
         return Err(bare_key());
     }
@@ -438,6 +471,23 @@ mod tests {
         assert!(TaskKey::parse("82").is_err());
         assert!(TaskKey::parse("LOG-").is_err());
         assert!(TaskKey::parse("LOG-x").is_err());
+        assert!(TaskKey::parse("log -1").is_err());
+        assert!(TaskKey::parse("LOG-DOC-1").is_err());
+    }
+
+    #[test]
+    fn folds_task_key_case_without_validation() {
+        assert_eq!(fold_task_key_case(" log-82 "), "LOG-82");
+        assert_eq!(fold_task_key_case("log -1"), "LOG -1");
+        assert_eq!(fold_task_key_case("82"), "82");
+    }
+
+    #[test]
+    fn rejects_malformed_task_keys_on_deserialize() {
+        let parsed: TaskKey = serde_json::from_value(serde_json::json!("log-82")).unwrap();
+        assert_eq!(parsed.as_str(), "LOG-82");
+        assert!(serde_json::from_value::<TaskKey>(serde_json::json!("log -1")).is_err());
+        assert!(serde_json::from_value::<TaskKey>(serde_json::json!("LOG-DOC-1")).is_err());
     }
 
     #[test]
