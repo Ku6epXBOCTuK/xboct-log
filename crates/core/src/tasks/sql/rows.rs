@@ -1,15 +1,22 @@
 use super::*;
 use crate::PlanId;
 
-pub(crate) fn row_to_task(row: TaskRow, tags: Vec<TagName>, blocking: BlockingInfo) -> Task {
-    Task {
+pub(crate) fn row_to_task(
+    row: TaskRow,
+    tags: Vec<TagName>,
+    blocking: BlockingInfo,
+) -> Result<Task> {
+    let entity = format!("task {}", row.key);
+    let status = Status::parse_db(&row.status, &entity)?;
+    let priority = Priority::parse_db(&row.priority, &entity)?;
+    Ok(Task {
         id: TaskKey::from(row.key),
         project_id: ProjectId::from(row.project_id),
         number: Seq::from(row.number),
         title: row.title,
         description: Some(row.description),
-        status: Status::from_db(&row.status).unwrap_or(Status::Backlog),
-        priority: Priority::from_db(&row.priority).unwrap_or(Priority::Low),
+        status,
+        priority,
         is_epic: row.is_epic == 1,
         epic_id: row.epic_key.map(TaskKey::from),
         scope_id: row.scope_id.map(ScopeId::from),
@@ -36,7 +43,7 @@ pub(crate) fn row_to_task(row: TaskRow, tags: Vec<TagName>, blocking: BlockingIn
         children_counts: None,
         plan_ids: Vec::new(),
         plan_names: None,
-    }
+    })
 }
 
 pub(crate) async fn tags_for_tasks(
@@ -170,4 +177,76 @@ pub(crate) async fn blocking_info_for(
         entry.duplicated_by.sort();
     }
     Ok(info)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task_row(status: &str, priority: &str) -> TaskRow {
+        TaskRow {
+            key: "LOG-1".into(),
+            project_id: "log".into(),
+            number: 1,
+            title: "Task".into(),
+            description: String::new(),
+            status: status.into(),
+            priority: priority.into(),
+            is_epic: 0,
+            scope_id: None,
+            source_file: None,
+            estimate: None,
+            assignee: None,
+            due_at: None,
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+            updated_at: "2026-01-01T00:00:00.000Z".into(),
+            closed_at: None,
+            closed_reason: None,
+            blocked_reason: None,
+            deleted_at: None,
+            epic_key: None,
+            attachments_count: 0,
+            project_name: None,
+            scope_name: None,
+        }
+    }
+
+    #[test]
+    fn reads_valid_status_and_priority() {
+        let task = row_to_task(
+            task_row("in-progress", "critical"),
+            Vec::new(),
+            BlockingInfo::default(),
+        )
+        .unwrap();
+        assert_eq!(task.status, Status::InProgress);
+        assert_eq!(task.priority, Priority::Critical);
+    }
+
+    #[test]
+    fn rejects_unknown_status_and_priority() {
+        let status = row_to_task(
+            task_row("bogus", "low"),
+            Vec::new(),
+            BlockingInfo::default(),
+        )
+        .unwrap_err();
+        assert!(
+            status
+                .message()
+                .contains("task LOG-1 has unknown status bogus")
+        );
+
+        let priority = row_to_task(
+            task_row("open", "ultra"),
+            Vec::new(),
+            BlockingInfo::default(),
+        )
+        .unwrap_err();
+        assert!(
+            priority
+                .message()
+                .contains("task LOG-1 has unknown priority ultra")
+        );
+    }
 }

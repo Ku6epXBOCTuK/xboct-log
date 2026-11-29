@@ -112,16 +112,18 @@ async fn list_epics_for_stats(db: &Db) -> Result<Vec<EpicSummary>> {
     )
     .fetch_all(db.pool())
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(key, project_id, title, status)| EpicSummary {
-            id: TaskKey::from(key),
-            project_id: ProjectId::from(project_id),
-            title,
-            status: Status::from_db(&status).unwrap_or(Status::Backlog),
-            children_counts: None,
+    rows.into_iter()
+        .map(|(key, project_id, title, status)| {
+            let status = Status::parse_db(&status, &format!("task {key}"))?;
+            Ok(EpicSummary {
+                id: TaskKey::from(key),
+                project_id: ProjectId::from(project_id),
+                title,
+                status,
+                children_counts: None,
+            })
         })
-        .collect())
+        .collect()
 }
 
 pub async fn task_stats(db: &Db) -> Result<TaskStats> {

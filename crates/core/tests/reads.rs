@@ -1,8 +1,8 @@
 use serde_json::{Value, json};
 use xboct_log_core::{
-    Db, NewTask, SearchTerm, TaskFilters, TaskListEntry, TaskPatch, create_task, delete_task,
-    get_tasks_by_ids, list_revisions, list_tasks, parse_search_query, task_options, task_stats,
-    update_task,
+    AppErrorKind, Db, NewTask, SearchTerm, TaskFilters, TaskListEntry, TaskPatch, create_task,
+    delete_task, get_task, get_tasks_by_ids, list_revisions, list_tasks, parse_search_query,
+    task_options, task_stats, update_task,
 };
 
 trait AsJson {
@@ -191,4 +191,53 @@ async fn reads_revisions_many_and_deleted() {
         .expect("list");
     assert_eq!(deleted.total, 1);
     assert_eq!(deleted.items[0].as_json()["id"], "LOG-2");
+}
+
+#[tokio::test]
+async fn unknown_task_enums_are_read_errors() {
+    let db = database().await;
+    let mut conn = db.pool().acquire().await.unwrap();
+    sqlx::query("PRAGMA ignore_check_constraints = ON")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    for (id, key, number, status, priority) in [
+        ("t1", "LOG-1", 1, "bogus", "medium"),
+        ("t2", "LOG-2", 2, "open", "ultra"),
+    ] {
+        sqlx::query(
+            "INSERT INTO tasks (id, project_id, number, key, title, status, priority, created_at, updated_at)
+             VALUES (?, 'log', ?, ?, 'Broken', ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+        )
+        .bind(id)
+        .bind(number)
+        .bind(key)
+        .bind(status)
+        .bind(priority)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    drop(conn);
+
+    let error = get_task(&db, "LOG-1").await.unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Unexpected);
+    assert!(
+        error
+            .message()
+            .contains("task LOG-1 has unknown status bogus")
+    );
+
+    let error = get_task(&db, "LOG-2").await.unwrap_err();
+    assert!(
+        error
+            .message()
+            .contains("task LOG-2 has unknown priority ultra")
+    );
+
+    let error = list_tasks(&db, &filters(json!({}))).await.unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Unexpected);
+
+    let error = task_stats(&db).await.unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Unexpected);
 }

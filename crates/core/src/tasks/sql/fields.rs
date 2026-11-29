@@ -168,7 +168,7 @@ pub(crate) async fn list_tasks_unchecked(
     };
 
     let fields = fields_of(filters);
-    let items: Vec<_> = rows
+    let items = rows
         .into_iter()
         .map(|row| {
             let key = row.key.clone();
@@ -176,7 +176,7 @@ pub(crate) async fn list_tasks_unchecked(
                 row,
                 tags.remove(&key).unwrap_or_default(),
                 blocking.remove(&key).unwrap_or_default(),
-            );
+            )?;
             task.plan_ids = plan_ids.remove(&key).unwrap_or_default();
             task.plan_names = plan_names.remove(&key);
             if let Some(chars) = filters.description_chars {
@@ -197,9 +197,9 @@ pub(crate) async fn list_tasks_unchecked(
                 ));
                 task.description = None;
             }
-            pick_fields(task, fields.as_deref())
+            Ok(pick_fields(task, fields.as_deref()))
         })
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
 
     let size = items.len();
     let next = offset
@@ -231,8 +231,10 @@ pub async fn count_epic_children_by_status(
         .collect();
     let mut total = 0;
     for (status, count) in rows {
+        let status = Status::parse_db(&status, &format!("child of epic {epic_key}"))?;
+        let name = status.as_str().to_string();
         total += count;
-        counts.insert(status, count);
+        counts.insert(name, count);
     }
     counts.insert("total".to_string(), total);
     Ok(counts)
@@ -259,7 +261,7 @@ pub(crate) async fn task_by_key(db: &Db, key: &str) -> Result<Option<Task>> {
         row,
         tags.get(&task_key).cloned().unwrap_or_default(),
         blocking.get(&task_key).cloned().unwrap_or_default(),
-    );
+    )?;
     task.plan_ids = plan_ids.remove(&task_key).unwrap_or_default();
     task.plan_names = plan_names.remove(&task_key);
     Ok(Some(task))

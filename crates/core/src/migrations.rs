@@ -313,4 +313,144 @@ mod tests {
                 .unwrap();
         assert_eq!(checksum, vec![0]);
     }
+
+    #[tokio::test]
+    async fn backfills_bad_task_enums_before_adding_checks() {
+        let db = fresh_db().await;
+        let mut conn = db.pool().acquire().await.unwrap();
+
+        sqlx::query("PRAGMA foreign_keys = OFF")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        sqlx::query("DROP TABLE tasks")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE tasks (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects (id),
+                number INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL,
+                priority TEXT NOT NULL,
+                is_epic INTEGER NOT NULL DEFAULT 0,
+                epic_id TEXT REFERENCES tasks (id),
+                source_file TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                closed_at TEXT,
+                closed_reason TEXT,
+                scope_id INTEGER REFERENCES scopes (id) ON DELETE SET NULL,
+                deleted_at TEXT,
+                blocked_from_status TEXT,
+                estimate TEXT,
+                assignee TEXT,
+                due_at TEXT,
+                blocked_reason TEXT,
+                key TEXT,
+                auto_closed INTEGER NOT NULL DEFAULT 0,
+                UNIQUE (project_id, number)
+            )",
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        for statement in [
+            "CREATE INDEX idx_tasks_deleted ON tasks (deleted_at)",
+            "CREATE INDEX idx_tasks_epic ON tasks (epic_id)",
+            "CREATE UNIQUE INDEX idx_tasks_key ON tasks (key)",
+            "CREATE INDEX idx_tasks_project ON tasks (project_id)",
+            "CREATE INDEX idx_tasks_scope ON tasks (scope_id)",
+            "CREATE INDEX idx_tasks_status ON tasks (status)",
+            "CREATE INDEX idx_tasks_updated ON tasks (updated_at)",
+            "INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')",
+        ] {
+            sqlx::query(statement).execute(&mut *conn).await.unwrap();
+        }
+        for (id, key, number, status, priority, blocked_from, epic) in [
+            (
+                "t1",
+                "LOG-1",
+                1,
+                "bogus",
+                "ultra",
+                Some("weird"),
+                None::<&str>,
+            ),
+            ("t2", "LOG-2", 2, "open", "high", None::<&str>, None::<&str>),
+            ("t3", "LOG-3", 3, "backlog", "low", None::<&str>, Some("t1")),
+        ] {
+            sqlx::query(
+                "INSERT INTO tasks (id, project_id, number, key, title, status, priority, blocked_from_status, epic_id, created_at, updated_at)
+                 VALUES (?, 'log', ?, ?, 'Task', ?, ?, ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(id)
+            .bind(number)
+            .bind(key)
+            .bind(status)
+            .bind(priority)
+            .bind(blocked_from)
+            .bind(epic)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        }
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 9")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        drop(conn);
+
+        db.migrate().await.unwrap();
+
+        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT status, priority, blocked_from_status FROM tasks WHERE key IN ('LOG-1', 'LOG-2', 'LOG-3') ORDER BY key",
+        )
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("backlog".into(), "low".into(), Some("backlog".into())),
+                ("open".into(), "high".into(), None),
+                ("backlog".into(), "low".into(), None),
+            ]
+        );
+        let epic: Option<String> =
+            sqlx::query_scalar("SELECT epic_id FROM tasks WHERE key = 'LOG-3'")
+                .fetch_one(db.pool())
+                .await
+                .unwrap();
+        assert_eq!(epic.as_deref(), Some("t1"));
+        assert!(
+            sqlx::query("PRAGMA foreign_key_check")
+                .fetch_all(db.pool())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        let invalid = sqlx::query(
+            "INSERT INTO tasks (id, project_id, number, key, title, status, priority, created_at, updated_at)
+             VALUES ('t4', 'log', 4, 'LOG-4', 'Bad', 'bogus', 'low', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap_err();
+        assert!(
+            invalid.to_string().contains("CHECK constraint failed"),
+            "unexpected error: {invalid}"
+        );
+        sqlx::query(
+            "INSERT INTO tasks (id, project_id, number, key, title, status, priority, created_at, updated_at)
+             VALUES ('t5', 'log', 5, 'LOG-5', 'Good', 'in-progress', 'critical', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+    }
 }

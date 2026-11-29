@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use crate::Result;
+use crate::{AppError, Result};
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
@@ -64,6 +64,11 @@ impl Status {
             .into_iter()
             .find(|status| status.as_str() == value)
     }
+
+    pub fn parse_db(value: &str, entity: &str) -> Result<Self> {
+        Self::from_db(value)
+            .ok_or_else(|| AppError::unexpected(format!("{entity} has unknown status {value}")))
+    }
 }
 
 pub async fn count_by_status(
@@ -86,9 +91,8 @@ pub async fn count_by_status(
 
     let mut counts: BTreeMap<Status, i64> = Status::ALL.iter().map(|status| (*status, 0)).collect();
     for (status, count) in rows {
-        if let Some(status) = Status::from_db(&status) {
-            counts.insert(status, count);
-        }
+        let status = Status::parse_db(&status, "task status statistics")?;
+        counts.insert(status, count);
     }
     Ok(counts)
 }
@@ -121,5 +125,22 @@ mod tests {
         for (rank, status) in Status::ALL.into_iter().enumerate() {
             assert_eq!(status.rank(), i64::try_from(rank).expect("small rank"));
         }
+    }
+
+    #[test]
+    fn parse_db_rejects_unknown_status_with_context() {
+        for status in Status::ALL {
+            assert_eq!(
+                Status::parse_db(status.as_str(), "task LOG-1").unwrap(),
+                status
+            );
+        }
+        let error = Status::parse_db("bogus", "task LOG-1").unwrap_err();
+        assert_eq!(error.kind(), crate::AppErrorKind::Unexpected);
+        assert!(
+            error
+                .message()
+                .contains("task LOG-1 has unknown status bogus")
+        );
     }
 }

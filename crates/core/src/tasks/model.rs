@@ -6,6 +6,7 @@ use serde_json::Value;
 
 pub use crate::common::{PlanRef, Status};
 use crate::ids::{PlanId, ProjectId, ScopeId, Seq, TagName, TaskKey};
+use crate::{AppError, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -76,6 +77,11 @@ impl Priority {
         Self::ALL
             .into_iter()
             .find(|priority| priority.as_str() == value)
+    }
+
+    pub fn parse_db(value: &str, entity: &str) -> Result<Self> {
+        Self::from_db(value)
+            .ok_or_else(|| AppError::unexpected(format!("{entity} has unknown priority {value}")))
     }
 }
 
@@ -437,5 +443,22 @@ mod tests {
             .collect();
         required.sort_unstable();
         assert_eq!(required, ["id", "number", "project_id"]);
+    }
+
+    #[test]
+    fn parse_db_rejects_unknown_priority_with_context() {
+        for priority in Priority::ALL {
+            assert_eq!(
+                Priority::parse_db(priority.as_str(), "task LOG-1").unwrap(),
+                priority
+            );
+        }
+        let error = Priority::parse_db("ultra", "task LOG-1").unwrap_err();
+        assert_eq!(error.kind(), crate::AppErrorKind::Unexpected);
+        assert!(
+            error
+                .message()
+                .contains("task LOG-1 has unknown priority ultra")
+        );
     }
 }

@@ -146,10 +146,7 @@ pub(crate) async fn sync_blocking_status(
         let Some((status, blocked_from)) = row else {
             continue;
         };
-        let status = match Status::from_db(&status) {
-            Some(status) => status,
-            None => continue,
-        };
+        let status = Status::parse_db(&status, &format!("task {}", key.as_str()))?;
         if status.is_closed() {
             continue;
         }
@@ -176,7 +173,8 @@ pub(crate) async fn sync_blocking_status(
         } else if status == Status::Blocked && blocked_from.is_some() {
             let restored = blocked_from
                 .as_deref()
-                .and_then(Status::from_db)
+                .map(|value| Status::parse_db(value, &format!("task {}", key.as_str())))
+                .transpose()?
                 .filter(|status| is_restorable_status(*status))
                 .unwrap_or(Status::Open);
             sqlx::query(
