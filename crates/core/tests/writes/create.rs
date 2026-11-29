@@ -74,6 +74,37 @@ async fn rejects_the_same_inputs_as_node() {
 }
 
 #[tokio::test]
+async fn treats_a_blank_due_date_as_no_date_in_both_write_paths() {
+    let db = open().await;
+    let created = jsonv(
+        create_task(
+            &db,
+            new_task(json!({"project_id": "log", "title": "x", "due_at": "   "})),
+        )
+        .await
+        .expect("create"),
+    );
+    assert!(created["due_at"].is_null());
+
+    let dated = jsonv(
+        create_task(
+            &db,
+            new_task(json!({"project_id": "log", "title": "y", "due_at": "2026-12-01"})),
+        )
+        .await
+        .expect("create dated"),
+    );
+    assert_eq!(dated["due_at"], "2026-12-01");
+
+    let updated = jsonv(
+        update_task(&db, "LOG-2", patch(json!({"due_at": "  "})))
+            .await
+            .expect("update"),
+    );
+    assert!(updated["due_at"].is_null());
+}
+
+#[tokio::test]
 async fn suggests_an_existing_tag_for_a_near_miss() {
     let db = open().await;
     sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES ('tests', 0, '2026-01-01T00:00:00.000Z')")

@@ -9,10 +9,6 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
         )));
     };
 
-    let title = input.title.trim();
-    if title.is_empty() {
-        return Err(AppError::validation("task title is required"));
-    }
     let status = input.status.unwrap_or(Status::Backlog);
     let priority = input.priority.unwrap_or(Priority::Medium);
 
@@ -26,24 +22,6 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
     );
     let estimate = input.estimate.flatten();
     let assignee = empty_to_null(input.assignee.as_ref().and_then(|value| value.as_deref()));
-    let due_at = normalize_due_date(input.due_at.as_ref().and_then(|value| value.as_deref()));
-    if input
-        .due_at
-        .as_ref()
-        .and_then(|value| value.as_deref())
-        .is_some()
-        && due_at.is_none()
-    {
-        return Err(AppError::validation(format!(
-            "invalid due date: {}",
-            input
-                .due_at
-                .as_ref()
-                .and_then(|value| value.as_deref())
-                .unwrap_or_default()
-        )));
-    }
-
     let epic_id = input.epic_id.as_ref().and_then(|value| value.as_ref());
     let resolved_epic = match epic_id {
         Some(epic) => {
@@ -51,11 +29,19 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
         }
         None => None,
     };
-    if resolved_epic.is_some() && input.is_epic == Some(true) {
-        return Err(AppError::validation(
-            "epics are flat: an epic cannot belong to another epic, leave epic_id unset",
-        ));
-    }
+    let fields = NormalizedTaskFields::from_values(TaskFieldValues {
+        title: input.title.as_str(),
+        due_at: Some(input.due_at.as_ref().and_then(|value| value.as_deref())),
+        blocked_reason: Some(
+            input
+                .blocked_reason
+                .as_ref()
+                .and_then(|value| value.as_deref()),
+        ),
+        status,
+        is_epic: input.is_epic == Some(true),
+        epic_id: resolved_epic.as_ref(),
+    })?;
 
     let scope_id = resolve_scope_ref(
         db,
@@ -67,26 +53,6 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
         input.project_id.as_str(),
     )
     .await?;
-
-    let blocked_reason = empty_to_null(
-        input
-            .blocked_reason
-            .as_ref()
-            .and_then(|value| value.as_deref()),
-    );
-    if let Some(reason) = &blocked_reason
-        && reason.chars().count() > BLOCKED_REASON_MAX_LENGTH
-    {
-        return Err(AppError::validation(format!(
-            "blocked_reason is too long: {} characters, max {BLOCKED_REASON_MAX_LENGTH}",
-            reason.chars().count()
-        )));
-    }
-    if blocked_reason.is_some() && status != Status::Blocked {
-        return Err(AppError::validation(
-            "blocked_reason is only allowed on a blocked task",
-        ));
-    }
 
     let now = now_iso();
     let closed_at = status.is_closed().then(|| now.clone());
@@ -101,7 +67,7 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
     .bind(&key)
     .bind(input.project_id.as_str())
     .bind(number)
-    .bind(title)
+    .bind(fields.title.as_str())
     .bind(input.description.clone().unwrap_or_default())
     .bind(status.as_str())
     .bind(priority.as_str())
@@ -111,8 +77,8 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
     .bind(source_file.as_deref())
     .bind(estimate.as_ref().map(|value| value.as_str()))
     .bind(assignee.as_deref())
-    .bind(due_at.as_deref())
-    .bind(blocked_reason.as_deref())
+    .bind(fields.due_at.as_ref().and_then(Option::as_deref))
+    .bind(fields.blocked_reason.as_ref().and_then(Option::as_deref))
     .bind(&now)
     .bind(&now)
     .bind(closed_at.as_deref())

@@ -189,24 +189,6 @@ pub fn normalize_tags(tags: Option<&[TagName]>) -> Vec<TagName> {
     normalized
 }
 
-pub fn normalize_due_date(value: Option<&str>) -> Option<String> {
-    let trimmed = value.unwrap_or_default().trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if let Ok(date) = chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
-        return Some(date.format("%Y-%m-%d").to_string());
-    }
-    let parsed = chrono::DateTime::parse_from_rfc3339(trimmed).ok()?;
-    Some(
-        parsed
-            .with_timezone(&chrono::Utc)
-            .date_naive()
-            .format("%Y-%m-%d")
-            .to_string(),
-    )
-}
-
 pub use crate::common::now_iso;
 
 fn change(field: &str, from: Value, to: Value) -> Change {
@@ -294,11 +276,13 @@ async fn read_task(db: &Db, key: &TaskKey) -> Result<Task> {
 }
 
 mod create;
+mod fields;
 mod lifecycle;
 mod status;
 mod update;
 pub(crate) use create::allocate_number_tx;
 pub use create::create_task;
+pub(crate) use fields::{NormalizedTaskFields, TaskFieldValues};
 pub use lifecycle::{
     close_task, close_task_detailed, delete_task, move_task, restore_task, update_task,
 };

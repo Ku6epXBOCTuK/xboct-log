@@ -40,14 +40,33 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         params.push(value);
     };
 
-    if let Some(title) = &patch.title {
-        let title = title.trim();
-        if title.is_empty() {
-            return Err(AppError::validation("task title is required"));
-        }
-        push_text(&mut sets, &mut params, "title = ?", Some(title.to_string()));
-        if title != current.title {
-            changes.push(change("title", json!(current.title), json!(title)));
+    let next_epic_id = patch
+        .epic_id
+        .as_ref()
+        .map(|value| value.as_ref())
+        .unwrap_or(current.epic_id.as_ref());
+    let fields = NormalizedTaskFields::from_values(TaskFieldValues {
+        title: patch.title.as_deref().unwrap_or(current.title.as_str()),
+        due_at: patch.due_at.as_ref().map(|value| value.as_deref()),
+        blocked_reason: patch.blocked_reason.as_ref().map(|value| value.as_deref()),
+        status: patch.status.unwrap_or(current.status),
+        is_epic: patch.is_epic.unwrap_or(current.is_epic),
+        epic_id: next_epic_id,
+    })?;
+
+    if patch.title.is_some() {
+        push_text(
+            &mut sets,
+            &mut params,
+            "title = ?",
+            Some(fields.title.clone()),
+        );
+        if fields.title != current.title {
+            changes.push(change(
+                "title",
+                json!(current.title),
+                json!(fields.title.as_str()),
+            ));
         }
     }
     let description_changed = match &patch.description {
@@ -102,35 +121,20 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         }
     }
 
-    if let Some(reason) = &patch.blocked_reason {
-        let blocked_reason = empty_to_null(reason.as_deref());
-        if let Some(value) = &blocked_reason
-            && value.chars().count() > BLOCKED_REASON_MAX_LENGTH
-        {
-            return Err(AppError::validation(format!(
-                "blocked_reason is too long: {} characters, max {BLOCKED_REASON_MAX_LENGTH}",
-                value.chars().count()
-            )));
-        }
-        let next_status = patch.status.unwrap_or(current.status);
-        if blocked_reason.is_some() && next_status != Status::Blocked {
-            return Err(AppError::validation(
-                "blocked_reason is only allowed on a blocked task",
-            ));
-        }
-        if blocked_reason != current.blocked_reason {
-            push_text(
-                &mut sets,
-                &mut params,
-                "blocked_reason = ?",
-                blocked_reason.clone(),
-            );
-            changes.push(change(
-                "blocked_reason",
-                json!(current.blocked_reason),
-                json!(blocked_reason),
-            ));
-        }
+    if let Some(blocked_reason) = fields.blocked_reason.clone()
+        && blocked_reason != current.blocked_reason
+    {
+        push_text(
+            &mut sets,
+            &mut params,
+            "blocked_reason = ?",
+            blocked_reason.clone(),
+        );
+        changes.push(change(
+            "blocked_reason",
+            json!(current.blocked_reason),
+            json!(blocked_reason),
+        ));
     }
 
     if let Some(priority) = patch.priority {
@@ -164,12 +168,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
             changes.push(change("assignee", json!(current.assignee), json!(assignee)));
         }
     }
-    if let Some(due) = &patch.due_at {
-        let raw = due.as_deref().unwrap_or_default();
-        let due_at = normalize_due_date(Some(raw));
-        if due_at.is_none() && !raw.trim().is_empty() {
-            return Err(AppError::validation(format!("invalid due date: {raw}")));
-        }
+    if let Some(due_at) = fields.due_at.clone() {
         push_text(&mut sets, &mut params, "due_at = ?", due_at.clone());
         if due_at != current.due_at {
             changes.push(change("due_at", json!(current.due_at), json!(due_at)));
@@ -249,18 +248,6 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         if was != next {
             changes.push(change("epic_id", json!(was), json!(next)));
         }
-    }
-
-    let next_is_epic = patch.is_epic.unwrap_or(current.is_epic);
-    let next_epic_id = patch
-        .epic_id
-        .as_ref()
-        .map(|value| value.as_ref())
-        .unwrap_or(current.epic_id.as_ref());
-    if next_is_epic && next_epic_id.is_some() {
-        return Err(AppError::validation(
-            "epics are flat: an epic cannot belong to another epic, leave epic_id unset",
-        ));
     }
 
     if patch.scope_id.is_some() || patch.scope.is_some() {
