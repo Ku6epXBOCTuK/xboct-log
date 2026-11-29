@@ -84,6 +84,7 @@ async fn rejects_scope_names_that_differ_only_by_case() {
         .await
         .expect_err("conflict");
     assert_eq!(create_error.kind(), AppErrorKind::Conflict);
+    assert_eq!(create_error.message(), "scope \"деплой\" already exists");
 
     let update_error = update_scope(&db, other.id, Some("РЕЛИЗ"))
         .await
@@ -94,4 +95,40 @@ async fn rejects_scope_names_that_differ_only_by_case() {
         .await
         .expect("renaming in another case is allowed");
     assert_eq!(renamed.id, deploy.id);
+}
+
+#[tokio::test]
+async fn database_rejects_a_scope_name_that_differs_only_by_case() {
+    let db = database().await;
+    sqlx::query("INSERT INTO scopes (project_id, name, created_at) VALUES ('log', 'Деплой', '2026-01-01T00:00:00.000Z')")
+        .execute(db.pool())
+        .await
+        .expect("scope");
+
+    let error = sqlx::query("INSERT INTO scopes (project_id, name, created_at) VALUES ('log', 'деплой', '2026-01-01T00:00:00.000Z')")
+        .execute(db.pool())
+        .await
+        .expect_err("case-insensitive duplicate");
+    assert!(
+        error
+            .as_database_error()
+            .is_some_and(|database| database.is_unique_violation())
+    );
+}
+
+#[tokio::test]
+async fn database_allows_the_same_scope_name_in_another_project() {
+    let db = database().await;
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('other', 'OTH', 'Other', '2026-01-01T00:00:00.000Z')")
+        .execute(db.pool())
+        .await
+        .expect("project");
+
+    for project in ["log", "other"] {
+        sqlx::query("INSERT INTO scopes (project_id, name, created_at) VALUES (?, 'Деплой', '2026-01-01T00:00:00.000Z')")
+            .bind(project)
+            .execute(db.pool())
+            .await
+            .expect("scope");
+    }
 }

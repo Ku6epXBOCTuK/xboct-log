@@ -156,21 +156,15 @@ pub async fn count_tasks_by_scope(
     Ok(counts)
 }
 
-async fn name_conflict(
-    db: &Db,
-    project_id: &ProjectId,
-    name: &str,
-    except: Option<ScopeId>,
-) -> Result<bool> {
-    let row: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM scopes WHERE project_id = ? AND ULOWER(name) = ULOWER(?) AND id IS NOT ?",
-    )
-    .bind(project_id.as_str())
-    .bind(name)
-    .bind(except.map(ScopeId::get))
-    .fetch_optional(db.pool())
-    .await?;
-    Ok(row.is_some())
+fn scope_write_error(name: &str, error: sqlx::Error) -> AppError {
+    if error
+        .as_database_error()
+        .is_some_and(|database| database.is_unique_violation())
+    {
+        AppError::conflict(format!("scope \"{name}\" already exists"))
+    } else {
+        error.into()
+    }
 }
 
 async fn canonical_project_id(db: &Db, id: &ProjectId) -> Result<Option<ProjectId>> {
@@ -192,18 +186,13 @@ pub async fn create_scope(db: &Db, project_id: &ProjectId, name: &str) -> Result
             "project {project_id} not found"
         )));
     };
-    if name_conflict(db, &project_id, &name, None).await? {
-        return Err(AppError::conflict(format!(
-            "scope \"{name}\" already exists"
-        )));
-    }
-
     let result = sqlx::query("INSERT INTO scopes (project_id, name, created_at) VALUES (?, ?, ?)")
         .bind(project_id.as_str())
         .bind(&name)
         .bind(now_iso())
         .execute(db.pool())
-        .await?;
+        .await
+        .map_err(|error| scope_write_error(&name, error))?;
 
     get_scope(db, ScopeId::new(result.last_insert_rowid()))
         .await?
@@ -222,17 +211,12 @@ pub async fn update_scope(db: &Db, id: ScopeId, name: Option<&str>) -> Result<Sc
     if name.is_empty() {
         return Err(AppError::validation("scope name is required"));
     }
-    if name_conflict(db, &current.project_id, &name, Some(id)).await? {
-        return Err(AppError::conflict(format!(
-            "scope \"{name}\" already exists"
-        )));
-    }
-
     sqlx::query("UPDATE scopes SET name = ? WHERE id = ?")
         .bind(&name)
         .bind(id.get())
         .execute(db.pool())
-        .await?;
+        .await
+        .map_err(|error| scope_write_error(&name, error))?;
 
     get_scope(db, id)
         .await?

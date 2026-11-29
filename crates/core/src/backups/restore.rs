@@ -76,9 +76,13 @@ fn header_looks_like_database(path: &Path) -> bool {
 
 async fn open_read_only(path: &Path) -> Result<SqliteConnection> {
     let options = SqliteConnectOptions::new().filename(path).read_only(true);
-    SqliteConnection::connect_with(&options)
+    let mut connection = SqliteConnection::connect_with(&options)
         .await
-        .map_err(|error| AppError::unexpected(error.to_string()))
+        .map_err(|error| AppError::unexpected(error.to_string()))?;
+    crate::db::register_ulower(&mut connection)
+        .await
+        .map_err(|error| AppError::unexpected(error.to_string()))?;
+    Ok(connection)
 }
 
 fn drop_sidecars(path: &Path) {

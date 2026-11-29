@@ -1,6 +1,8 @@
 #[allow(unsafe_code)]
 mod ulower;
 
+pub(crate) use ulower::register as register_ulower;
+
 use std::{
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
