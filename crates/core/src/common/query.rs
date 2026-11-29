@@ -53,7 +53,24 @@ pub(crate) fn push_in_text<T: AsRef<str>>(
     column: &str,
     values: &[T],
 ) {
-    qb.push(column).push(" IN (");
+    push_text_clause(qb, column, values, " IN (");
+}
+
+pub(crate) fn push_not_in_text<T: AsRef<str>>(
+    qb: &mut QueryBuilder<Sqlite>,
+    column: &str,
+    values: &[T],
+) {
+    push_text_clause(qb, column, values, " NOT IN (");
+}
+
+fn push_text_clause<T: AsRef<str>>(
+    qb: &mut QueryBuilder<Sqlite>,
+    column: &str,
+    values: &[T],
+    clause: &'static str,
+) {
+    qb.push(column).push(clause);
     let mut separated = qb.separated(", ");
     for value in values {
         separated.push_bind(value.as_ref().to_string());
@@ -63,7 +80,7 @@ pub(crate) fn push_in_text<T: AsRef<str>>(
 
 #[cfg(test)]
 mod tests {
-    use super::{like_pattern, push_in_text, push_like};
+    use super::{like_pattern, push_in_text, push_like, push_not_in_text};
     use sqlx::{QueryBuilder, Sqlite};
 
     #[test]
@@ -98,5 +115,16 @@ mod tests {
         let mut qb = QueryBuilder::<Sqlite>::new("SELECT 1 WHERE ");
         push_in_text(&mut qb, "key", &[] as &[String]);
         assert_eq!(qb.sql(), "SELECT 1 WHERE key IN ()");
+    }
+
+    #[test]
+    fn builds_a_not_in_clause_from_text_values() {
+        let mut qb = QueryBuilder::<Sqlite>::new("SELECT 1 WHERE ");
+        push_not_in_text(
+            &mut qb,
+            "status",
+            &["done".to_string(), "cancelled".to_string()],
+        );
+        assert_eq!(qb.sql(), "SELECT 1 WHERE status NOT IN (?, ?)");
     }
 }

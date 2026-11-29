@@ -22,8 +22,9 @@ use rmcp::transport::streamable_http_server::{
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    AppError, AttachmentId, BackupKind, Config, Db, Events, attachment_format, data_fingerprint,
-    media::AttachmentKind as Kind, read_attachment_file, read_deleted_attachment_file, run_backup,
+    AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db, Events, attachment_format,
+    data_fingerprint, media::AttachmentKind as Kind, read_attachment_file,
+    read_deleted_attachment_file, run_backup,
 };
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
@@ -36,7 +37,6 @@ pub mod static_files;
 
 pub const APP_NAME: &str = "xboct-log";
 const HEARTBEAT: Duration = Duration::from_secs(15);
-const CLIENT_HEADER: &str = "x-xboct-client";
 
 #[derive(Clone)]
 pub struct AppState {

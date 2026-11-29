@@ -80,10 +80,13 @@ core/ops DTO  ──▶  openapi.json  ──openapi-typescript──▶  src/li
 `x-xboct-client` и `ApiError {status, kind, message}`. Обёртки в `src/lib/api/`
 повторяют имена прежних remote-функций, поэтому сторы и компоненты не были
 переписаны. `pnpm contract:generate` вызывается автоматически перед `check`,
-`build` и `dev`, поэтому `schema.d.ts` не хранится в репозитории и не может
-разойтись с реестром операций. CLI для генерации собирается в отдельном
-target-dir (`.tmp/contract/target`): dev-сервер держит debug-`.exe` из общего
-таргета, и Windows не даёт его перезаписать во время сборки.
+`build` и `dev`, поэтому `schema.d.ts` и `enums.ts` не хранятся в репозитории и
+не могут разойтись с реестром операций. Правила статусов, ранги и служебные
+константы живут в `core::constants` и попадают в JS через расширение
+`x-xboct-constants`: SPA не содержит их собственных копий. CLI для генерации
+собирается в отдельном target-dir (`.tmp/contract/target`): dev-сервер держит
+debug-`.exe` из общего таргета, и Windows не даёт его перезаписать во время
+сборки.
 
 ## База
 

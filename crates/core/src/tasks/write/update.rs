@@ -10,8 +10,8 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     let current = read_task(db, &target).await?;
     if let Some(status) = patch.status
         && status != Status::Blocked
-        && !matches!(status, Status::Done | Status::Cancelled)
-        && !matches!(current.status, Status::Done | Status::Cancelled)
+        && !status.is_closed()
+        && !current.status.is_closed()
     {
         let mut conn = db.pool().acquire().await?;
         let blockers = list_open_blocked_by(&mut conn, target.as_str()).await?;
@@ -92,7 +92,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
                 changes.push(change("blocked_reason", json!(reason), Value::Null));
             }
         }
-        let closed_now = matches!(status, Status::Done | Status::Cancelled);
+        let closed_now = status.is_closed();
         let was_closed = current.closed_at.is_some();
         if closed_now && !was_closed {
             push_text(&mut sets, &mut params, "closed_at = ?", Some(now.clone()));
@@ -288,14 +288,9 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
 
     push_text(&mut sets, &mut params, "updated_at = ?", Some(now.clone()));
 
-    let closed_now = patch
-        .status
-        .is_some_and(|status| matches!(status, Status::Done | Status::Cancelled))
-        && !matches!(current.status, Status::Done | Status::Cancelled);
-    let reopened_now = patch
-        .status
-        .is_some_and(|status| !matches!(status, Status::Done | Status::Cancelled))
-        && matches!(current.status, Status::Done | Status::Cancelled);
+    let closed_now = patch.status.is_some_and(Status::is_closed) && !current.status.is_closed();
+    let reopened_now =
+        patch.status.is_some_and(|status| !status.is_closed()) && current.status.is_closed();
 
     if description_changed {
         let mut connection = db.pool().acquire().await?;
@@ -336,7 +331,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     }
     let affected = blocking_downstream(&mut tx, std::slice::from_ref(&target)).await?;
     let reblocked = reopened_now
-        && matches!(current.status, Status::Done | Status::Cancelled)
+        && current.status.is_closed()
         && patch.status.is_some_and(is_restorable_status);
     let checked = if reblocked {
         affected.as_slice()

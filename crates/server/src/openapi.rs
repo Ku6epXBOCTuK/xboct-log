@@ -1,4 +1,5 @@
 use serde_json::{Map, Value, json};
+use xboct_log_core::contract_constants;
 use xboct_log_ops::schema::{self, Surface};
 use xboct_log_ops::{metadata, operation_schema};
 
@@ -57,6 +58,7 @@ pub fn document() -> Value {
             "title": "xboct-log",
             "version": env!("CARGO_PKG_VERSION"),
         },
+        "x-xboct-constants": json!(contract_constants()),
         "paths": Value::Object(paths),
         "components": {
             "schemas": Value::Object(schemas),
@@ -118,6 +120,31 @@ mod tests {
             );
         }
         assert_eq!(document["components"]["schemas"]["Error"]["type"], "object");
+    }
+
+    #[test]
+    fn publishes_service_constants_for_the_frontend_contract() {
+        let document = document();
+        let constants = &document["x-xboct-constants"];
+        assert_eq!(
+            constants["statuses"],
+            json!(xboct_log_core::Status::ALL.map(xboct_log_core::Status::as_str))
+        );
+        assert_eq!(constants["statusByReason"]["fixed"], "done");
+        assert_eq!(constants["statusByReason"]["wontfix"], "cancelled");
+        assert_eq!(constants["inboxProjectId"], "inbox");
+        assert_eq!(constants["inboxProjectPrefix"], "INB");
+        assert_eq!(constants["reservedProjectPrefixes"], json!(["PL"]));
+        assert_eq!(constants["blockedReasonMaxLength"], 200);
+        assert_eq!(constants["clientHeader"], "x-xboct-client");
+        assert_eq!(
+            constants["statusRanks"]["cancelled"],
+            xboct_log_core::Status::Cancelled.rank()
+        );
+        assert_eq!(
+            constants["priorityRanks"]["critical"],
+            xboct_log_core::Priority::Critical.rank()
+        );
     }
 
     #[test]

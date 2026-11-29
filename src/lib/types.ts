@@ -1,66 +1,39 @@
 import {
 	CLOSED_REASONS,
 	ESTIMATES,
+	ACTIVE_STATUSES as GENERATED_ACTIVE_STATUSES,
+	BLOCKED_REASON_MAX_LENGTH as GENERATED_BLOCKED_REASON_MAX_LENGTH,
+	CLIENT_HEADER as GENERATED_CLIENT_HEADER,
+	CLOSED_STATUSES as GENERATED_CLOSED_STATUSES,
+	DEFAULT_STATUSES as GENERATED_DEFAULT_STATUSES,
+	PRIORITY_RANK as GENERATED_PRIORITY_RANK,
+	RESERVED_PROJECT_PREFIXES as GENERATED_RESERVED_PROJECT_PREFIXES,
+	STATUS_BY_REASON as GENERATED_STATUS_BY_REASON,
+	STATUS_RANK as GENERATED_STATUS_RANK,
 	PRIORITIES,
 	STATUSES,
 } from "./api/enums.ts";
 
-export {
-	CLOSED_REASONS,
-	ESTIMATES,
-	PRIORITIES,
-	STATUSES,
-} from "./api/enums.ts";
+export { INBOX_PROJECT_ID, INBOX_PROJECT_PREFIX } from "./api/enums.ts";
+export { CLOSED_REASONS, ESTIMATES, PRIORITIES, STATUSES };
 
 export type Status = (typeof STATUSES)[number];
-
-export const STATUS_RANK: Record<Status, number> = {
-	backlog: 0,
-	open: 1,
-	"in-progress": 2,
-	blocked: 3,
-	done: 4,
-	cancelled: 5,
-};
-
-export const CLOSED_STATUSES: readonly Status[] = ["done", "cancelled"];
-
-export const ACTIVE_STATUSES: readonly Status[] = [
-	"open",
-	"in-progress",
-	"blocked",
-];
-
-export const DEFAULT_STATUSES: readonly Status[] = [
-	"backlog",
-	...ACTIVE_STATUSES,
-];
-
 export type ClosedReason = (typeof CLOSED_REASONS)[number];
-
-export const STATUS_BY_REASON: Record<ClosedReason, Status> = {
-	fixed: "done",
-	wontfix: "cancelled",
-	obsolete: "cancelled",
-	duplicate: "cancelled",
-	"not-reproduced": "cancelled",
-};
-
 export type Priority = (typeof PRIORITIES)[number];
-
-export const PRIORITY_RANK: Record<Priority, number> = {
-	critical: 0,
-	high: 1,
-	medium: 2,
-	low: 3,
-};
-
 export type Estimate = (typeof ESTIMATES)[number];
 
-export const BLOCKED_REASON_MAX_LENGTH = 200;
-
-export const INBOX_PROJECT_ID = "inbox";
-export const INBOX_PROJECT_PREFIX = "INB";
+export const ACTIVE_STATUSES: readonly Status[] = GENERATED_ACTIVE_STATUSES;
+export const CLOSED_STATUSES: readonly Status[] = GENERATED_CLOSED_STATUSES;
+export const DEFAULT_STATUSES: readonly Status[] = GENERATED_DEFAULT_STATUSES;
+export const STATUS_RANK: Record<Status, number> = GENERATED_STATUS_RANK;
+export const PRIORITY_RANK: Record<Priority, number> = GENERATED_PRIORITY_RANK;
+export const STATUS_BY_REASON: Record<ClosedReason, Status> =
+	GENERATED_STATUS_BY_REASON;
+export const RESERVED_PROJECT_PREFIXES: readonly string[] =
+	GENERATED_RESERVED_PROJECT_PREFIXES;
+export const BLOCKED_REASON_MAX_LENGTH: number =
+	GENERATED_BLOCKED_REASON_MAX_LENGTH;
+export const CLIENT_HEADER: string = GENERATED_CLIENT_HEADER;
 
 import type { Reply } from "./api/contract.ts";
 import type { components } from "./api/schema.d.ts";
@@ -103,8 +76,6 @@ export const ENTITIES = [
 ] as const;
 
 export type Entity = (typeof ENTITIES)[number];
-
-export const CLIENT_HEADER = "x-xboct-client";
 
 export type ActivitySource = "ui" | "mcp" | "cli";
 

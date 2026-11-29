@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
 use crate::{
-    AppError, Db, PlanId, PlanIdRef, PlanKey, Result, Tx,
+    AppError, Db, PlanId, PlanIdRef, PlanKey, Result, Status, Tx,
     fetch::{fetch_by_id, unexpected},
 };
 
@@ -16,6 +16,12 @@ pub enum PlanStatus {
     Active,
     Done,
     Cancelled,
+}
+
+fn closed_status_sql() -> (String, Vec<&'static str>) {
+    let statuses = Status::CLOSED.map(Status::as_str).to_vec();
+    let placeholders = statuses.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
+    (placeholders, statuses)
 }
 
 impl PlanStatus {
@@ -182,18 +188,22 @@ pub async fn list_deleted_plans(db: &Db) -> Result<Vec<Plan>> {
 }
 
 pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<PlanId, PlanCounts>> {
-    let rows = sqlx::query(
+    let (closed, statuses) = closed_status_sql();
+    let sql = format!(
         "SELECT pi.plan_id,
             SUM(CASE WHEN t.is_epic = 0 THEN 1 ELSE 0 END) AS tasks,
             SUM(CASE WHEN t.is_epic = 1 THEN 1 ELSE 0 END) AS epics,
-            SUM(CASE WHEN t.is_epic = 0 AND t.status IN ('done', 'cancelled') THEN 1 ELSE 0 END) AS closed_tasks
+            SUM(CASE WHEN t.is_epic = 0 AND t.status IN ({closed}) THEN 1 ELSE 0 END) AS closed_tasks
          FROM plan_items pi
          JOIN tasks t ON t.id = pi.task_id
          WHERE t.deleted_at IS NULL
-         GROUP BY pi.plan_id",
-    )
-    .fetch_all(db.pool())
-    .await?;
+         GROUP BY pi.plan_id"
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+    for status in statuses {
+        query = query.bind(status);
+    }
+    let rows = query.fetch_all(db.pool()).await?;
     let mut counts = BTreeMap::new();
     for row in rows {
         counts.insert(
@@ -209,18 +219,21 @@ pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<PlanId, PlanCounts>> {
 }
 
 pub async fn plan_counts(db: &Db, id: &PlanId) -> Result<PlanCounts> {
-    let row = sqlx::query(
+    let (closed, statuses) = closed_status_sql();
+    let sql = format!(
         "SELECT
             COALESCE(SUM(CASE WHEN t.is_epic = 0 THEN 1 ELSE 0 END), 0) AS tasks,
             COALESCE(SUM(CASE WHEN t.is_epic = 1 THEN 1 ELSE 0 END), 0) AS epics,
-            COALESCE(SUM(CASE WHEN t.is_epic = 0 AND t.status IN ('done', 'cancelled') THEN 1 ELSE 0 END), 0) AS closed_tasks
+            COALESCE(SUM(CASE WHEN t.is_epic = 0 AND t.status IN ({closed}) THEN 1 ELSE 0 END), 0) AS closed_tasks
          FROM plan_items pi
          JOIN tasks t ON t.id = pi.task_id
-         WHERE pi.plan_id = ? AND t.deleted_at IS NULL",
-    )
-    .bind(id.as_str())
-    .fetch_one(db.pool())
-    .await?;
+         WHERE pi.plan_id = ? AND t.deleted_at IS NULL"
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+    for status in statuses {
+        query = query.bind(status);
+    }
+    let row = query.bind(id.as_str()).fetch_one(db.pool()).await?;
     Ok(PlanCounts {
         tasks: row.get("tasks"),
         epics: row.get("epics"),

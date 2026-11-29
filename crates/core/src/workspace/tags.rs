@@ -156,7 +156,7 @@ pub async fn list_tag_inventory(db: &Db) -> Result<Vec<TagInventoryEntry>> {
                 (SELECT COUNT(*) FROM task_tags tt
                     JOIN tasks ON tasks.id = tt.task_id
                     WHERE tt.tag = tags.name AND tasks.deleted_at IS NULL
-                        AND tasks.status = 'backlog') AS backlog
+                        AND tasks.status = ?) AS backlog
             FROM tags
             ORDER BY tags.archived ASC, count DESC, tags.name ASC"
     );
@@ -165,6 +165,7 @@ pub async fn list_tag_inventory(db: &Db) -> Result<Vec<TagInventoryEntry>> {
     for status in active {
         statement = statement.bind(status.as_str());
     }
+    statement = statement.bind(Status::Backlog.as_str());
 
     let rows = statement.fetch_all(db.pool()).await?;
     let mut items = Vec::with_capacity(rows.len());

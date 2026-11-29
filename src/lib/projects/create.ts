@@ -1,6 +1,7 @@
+import { RESERVED_PROJECT_PREFIXES } from "#lib/types.ts";
+
 export const PROJECT_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 export const PROJECT_PREFIX_PATTERN = /^[A-Z0-9]{1,6}$/;
-export const RESERVED_PROJECT_PREFIXES = ["PL"];
 export const PROJECT_ID_MAX_LENGTH = 40;
 
 export function normalizeProjectPrefix(value: string): string {

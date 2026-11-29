@@ -89,7 +89,7 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
     }
 
     let now = now_iso();
-    let closed_at = matches!(status, Status::Done | Status::Cancelled).then(|| now.clone());
+    let closed_at = status.is_closed().then(|| now.clone());
     let mut tx = db.begin().await?;
     let number = allocate_number_tx(&mut tx, input.project_id.as_str()).await?;
     let id = TaskUuid::generate();

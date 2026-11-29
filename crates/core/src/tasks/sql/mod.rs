@@ -11,7 +11,7 @@ use super::model::{
     BlockingInfo, Estimate, Priority, Status, Task, TaskList, TaskListEntry, TaskRow, TaskView,
 };
 use super::resolve::{normalize_task_id_input, resolve_task_id};
-use crate::query::{FieldSelection, push_in_text, push_like};
+use crate::query::{FieldSelection, push_in_text, push_like, push_not_in_text};
 
 const SEARCH_COLUMNS: [&str; 4] = [
     "ULOWER(tasks.title)",
@@ -36,6 +36,30 @@ fn push_in_int(qb: &mut QueryBuilder<Sqlite>, column: &str, values: &[i64]) {
         separated.push_bind(*value);
     }
     separated.push_unseparated(")");
+}
+
+fn push_status_rank(qb: &mut QueryBuilder<Sqlite>) -> &mut QueryBuilder<Sqlite> {
+    qb.push("CASE tasks.status");
+    for status in Status::ALL {
+        qb.push(format!(
+            " WHEN '{}' THEN {}",
+            status.as_str(),
+            status.rank()
+        ));
+    }
+    qb.push(" ELSE 99 END ")
+}
+
+fn push_priority_rank(qb: &mut QueryBuilder<Sqlite>) -> &mut QueryBuilder<Sqlite> {
+    qb.push("CASE tasks.priority");
+    for priority in Priority::ALL {
+        qb.push(format!(
+            " WHEN '{}' THEN {}",
+            priority.as_str(),
+            priority.rank()
+        ));
+    }
+    qb.push(" ELSE 99 END ")
 }
 
 fn push_search(qb: &mut QueryBuilder<Sqlite>, term: &str) {
@@ -150,7 +174,7 @@ fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
     }
     if filters.hide_closed() {
         push_and(qb, &mut first);
-        qb.push("tasks.status NOT IN ('done', 'cancelled')");
+        push_not_in_text(qb, "tasks.status", &Status::CLOSED.map(Status::as_str));
     }
     if let Some(values) = &filters.priority {
         push_and(qb, &mut first);
@@ -375,18 +399,12 @@ fn push_order(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
     }
     match filters.sort() {
         Sort::Priority => {
-            qb.push(
-				"CASE tasks.priority WHEN 'low' THEN 3 WHEN 'medium' THEN 2 WHEN 'high' THEN 1 WHEN 'critical' THEN 0 ELSE 99 END ",
-			)
-			.push(order)
-			.push(", tasks.updated_at DESC, tasks.key ASC");
+            push_priority_rank(qb)
+                .push(order)
+                .push(", tasks.updated_at DESC, tasks.key ASC");
         }
         Sort::Status => {
-            qb.push(
-				"CASE tasks.status WHEN 'backlog' THEN 0 WHEN 'open' THEN 1 WHEN 'in-progress' THEN 2 WHEN 'blocked' THEN 3 WHEN 'done' THEN 4 WHEN 'cancelled' THEN 5 ELSE 99 END ",
-			)
-			.push(order)
-			.push(", tasks.key ASC");
+            push_status_rank(qb).push(order).push(", tasks.key ASC");
         }
         Sort::Project => {
             qb.push("(SELECT name FROM projects WHERE id = tasks.project_id) ")

@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sqlx::SqlitePool;
 
 use crate::Result;
@@ -32,6 +31,8 @@ impl Status {
 
     pub const ACTIVE: [Self; 3] = [Self::Open, Self::InProgress, Self::Blocked];
 
+    pub const CLOSED: [Self; 2] = [Self::Done, Self::Cancelled];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Backlog => "backlog",
@@ -52,6 +53,10 @@ impl Status {
             Self::Done => 4,
             Self::Cancelled => 5,
         }
+    }
+
+    pub fn is_closed(self) -> bool {
+        Self::CLOSED.contains(&self)
     }
 
     pub fn from_db(value: &str) -> Option<Self> {
@@ -81,7 +86,7 @@ pub async fn count_by_status(
 
     let mut counts: BTreeMap<Status, i64> = Status::ALL.iter().map(|status| (*status, 0)).collect();
     for (status, count) in rows {
-        if let Ok(status) = serde_json::from_value::<Status>(Value::String(status)) {
+        if let Some(status) = Status::from_db(&status) {
             counts.insert(status, count);
         }
     }
@@ -90,4 +95,31 @@ pub async fn count_by_status(
 
 pub async fn count_tasks_by_status(pool: &SqlitePool) -> Result<BTreeMap<Status, i64>> {
     count_by_status(pool, None, false).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Status;
+
+    #[test]
+    fn closed_statuses_are_done_and_cancelled() {
+        for status in Status::CLOSED {
+            assert!(status.is_closed(), "{status:?} must be closed");
+        }
+        for status in [
+            Status::Backlog,
+            Status::Open,
+            Status::InProgress,
+            Status::Blocked,
+        ] {
+            assert!(!status.is_closed(), "{status:?} must be open");
+        }
+    }
+
+    #[test]
+    fn rank_follows_the_declared_status_order() {
+        for (rank, status) in Status::ALL.into_iter().enumerate() {
+            assert_eq!(status.rank(), i64::try_from(rank).expect("small rank"));
+        }
+    }
 }

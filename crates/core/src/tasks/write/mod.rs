@@ -10,12 +10,13 @@ use crate::ids::{CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
 use crate::{AppError, Db, Result, Tx};
 
 use super::model::{
-    Change, Closed, Created, Deleted, Estimate, Priority, ReleasedLink, Status, Task, Updated,
+    Change, Closed, ClosedReason, Created, Deleted, Estimate, Priority, ReleasedLink, Status, Task,
+    Updated,
 };
 use super::resolve::{resolve_epic_id, resolve_scope_ref};
 use super::sql::{count_epic_children_by_status, task_by_key};
 
-pub const BLOCKED_REASON_MAX_LENGTH: usize = 200;
+pub use crate::BLOCKED_REASON_MAX_LENGTH;
 const REVISION_MERGE_MS: i64 = 30 * 60_000;
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -270,7 +271,7 @@ pub async fn warnings_for(db: &Db, task: &Task) -> Result<Vec<String>> {
                 .to_string(),
         );
     }
-    if task.is_epic && matches!(task.status, Status::Done | Status::Cancelled) {
+    if task.is_epic && task.status.is_closed() {
         let counts = count_epic_children_by_status(db, task.id.as_str()).await?;
         let total = counts.get("total").copied().unwrap_or(0);
         let done = counts.get("done").copied().unwrap_or(0);

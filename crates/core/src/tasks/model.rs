@@ -17,6 +17,8 @@ pub enum Priority {
 }
 
 impl Priority {
+    pub const ALL: [Self; 4] = [Self::Low, Self::Medium, Self::High, Self::Critical];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Low => "low",
@@ -71,7 +73,7 @@ impl Estimate {
 
 impl Priority {
     pub fn from_db(value: &str) -> Option<Self> {
-        [Self::Low, Self::Medium, Self::High, Self::Critical]
+        Self::ALL
             .into_iter()
             .find(|priority| priority.as_str() == value)
     }
@@ -88,6 +90,14 @@ pub enum ClosedReason {
 }
 
 impl ClosedReason {
+    pub const ALL: [Self; 5] = [
+        Self::Fixed,
+        Self::Wontfix,
+        Self::Obsolete,
+        Self::Duplicate,
+        Self::NotReproduced,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Fixed => "fixed",

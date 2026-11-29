@@ -36,7 +36,13 @@ execFileSync(process.execPath, [cli, openapi, "-o", types], {
 	stdio: ["ignore", "inherit", "inherit"],
 });
 
-const schemas = JSON.parse(readFileSync(openapi, "utf8")).components.schemas;
+const document = JSON.parse(readFileSync(openapi, "utf8"));
+const schemas = document.components.schemas;
+const constants = document["x-xboct-constants"];
+if (!constants || typeof constants !== "object") {
+	throw new Error("openapi.json: x-xboct-constants is missing");
+}
+
 const names = {
 	Status: "STATUSES",
 	Priority: "PRIORITIES",
@@ -52,6 +58,84 @@ const lines = Object.entries(names).map(([schema, constant]) => {
 	}
 	return `export const ${constant} = [${values.map((value) => JSON.stringify(value)).join(", ")}] as const;`;
 });
+
+function list(name) {
+	const values = constants[name];
+	if (!Array.isArray(values)) {
+		throw new Error(`openapi.json: x-xboct-constants.${name} is missing`);
+	}
+	return `[${values.map((value) => JSON.stringify(value)).join(", ")}] as const`;
+}
+
+function record(name) {
+	const entries = constants[name];
+	if (!entries || typeof entries !== "object" || Array.isArray(entries)) {
+		throw new Error(`openapi.json: x-xboct-constants.${name} is missing`);
+	}
+	const fields = Object.entries(entries).map(
+		([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`,
+	);
+	return `{${fields.join(", ")}} as const`;
+}
+
+function scalar(name) {
+	const value = constants[name];
+	if (typeof value !== "string" && typeof value !== "number") {
+		throw new Error(`openapi.json: x-xboct-constants.${name} is missing`);
+	}
+	return JSON.stringify(value);
+}
+
+const sameOrder = (left, right) =>
+	Array.isArray(right) &&
+	left.length === right.length &&
+	left.every((value, index) => value === right[index]);
+const statuses = schemas.Status.enum;
+const priorities = schemas.Priority.enum;
+if (!sameOrder(statuses, constants.statuses)) {
+	throw new Error("openapi.json: status constants disagree with Status.enum");
+}
+if (!sameOrder(priorities, constants.priorities)) {
+	throw new Error(
+		"openapi.json: priority constants disagree with Priority.enum",
+	);
+}
+const grouped = [
+	...constants.defaultStatuses,
+	...constants.closedStatuses,
+].sort();
+const all = [...statuses].sort();
+if (
+	grouped.length !== all.length ||
+	grouped.some((value, index) => value !== all[index])
+) {
+	throw new Error(
+		"openapi.json: default and closed statuses must cover all statuses once",
+	);
+}
+if (
+	Object.values(constants.statusByReason).some(
+		(value) => !constants.closedStatuses.includes(value),
+	)
+) {
+	throw new Error(
+		"openapi.json: a close reason maps to a status that is not closed",
+	);
+}
+
+lines.push(
+	`export const ACTIVE_STATUSES = ${list("activeStatuses")};`,
+	`export const CLOSED_STATUSES = ${list("closedStatuses")};`,
+	`export const DEFAULT_STATUSES = ${list("defaultStatuses")};`,
+	`export const STATUS_RANK = ${record("statusRanks")};`,
+	`export const PRIORITY_RANK = ${record("priorityRanks")};`,
+	`export const STATUS_BY_REASON = ${record("statusByReason")};`,
+	`export const INBOX_PROJECT_ID = ${scalar("inboxProjectId")};`,
+	`export const INBOX_PROJECT_PREFIX = ${scalar("inboxProjectPrefix")};`,
+	`export const RESERVED_PROJECT_PREFIXES = ${list("reservedProjectPrefixes")};`,
+	`export const BLOCKED_REASON_MAX_LENGTH = ${scalar("blockedReasonMaxLength")};`,
+	`export const CLIENT_HEADER = ${scalar("clientHeader")};`,
+);
 writeFileSync(enums, `${lines.join("\n")}\n`);
 
 console.log("wrote src/lib/api/schema.d.ts and src/lib/api/enums.ts");
