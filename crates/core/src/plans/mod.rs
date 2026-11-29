@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
 use crate::{
-    AppError, Db, PlanId, PlanIdRef, PlanKey, Result, Status, Tx,
+    AppError, Db, PlanId, PlanIdRef, PlanKey, Result, Status,
+    common::{NumberSequence, allocate_number_tx, bump_number_tx},
     fetch::{fetch_by_id, unexpected},
 };
 
@@ -241,29 +242,6 @@ pub async fn plan_counts(db: &Db, id: &PlanId) -> Result<PlanCounts> {
     })
 }
 
-async fn allocate_number_tx(tx: &mut Tx) -> Result<i64> {
-    let (high, used): (i64, i64) = sqlx::query_as(
-        "SELECT COALESCE((SELECT last_number FROM plan_number_high_water WHERE singleton = 1), 0),
-                COALESCE((SELECT MAX(number) FROM plan_keys), 0)",
-    )
-    .fetch_one(&mut **tx)
-    .await?;
-    let next = high.max(used) + 1;
-    bump_number_tx(tx, next).await?;
-    Ok(next)
-}
-
-async fn bump_number_tx(tx: &mut Tx, number: i64) -> Result<()> {
-    sqlx::query(
-        "INSERT INTO plan_number_high_water (singleton, last_number) VALUES (1, ?)
-         ON CONFLICT (singleton) DO UPDATE SET last_number = MAX(last_number, excluded.last_number)",
-    )
-    .bind(number)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
 pub async fn create_plan(
     db: &Db,
     name: &str,
@@ -282,7 +260,7 @@ pub async fn create_plan(
         None
     };
     let mut tx = db.begin().await?;
-    let number = allocate_number_tx(&mut tx).await?;
+    let number = allocate_number_tx(&mut tx, NumberSequence::Plan).await?;
     let key = format!("{}-{}", PlanKey::PREFIX, number);
     sqlx::query(
         "INSERT INTO plans (id, name, description, status, created_at, updated_at, closed_at)
@@ -370,7 +348,7 @@ pub async fn update_plan(
         }
         None => (current.key.clone(), current.number),
     };
-    bump_number_tx(&mut tx, number).await?;
+    bump_number_tx(&mut tx, NumberSequence::Plan, number).await?;
     sqlx::query(
         "UPDATE plans SET name = ?, description = ?, status = ?, closed_at = ?, updated_at = ?
          WHERE id = ?",

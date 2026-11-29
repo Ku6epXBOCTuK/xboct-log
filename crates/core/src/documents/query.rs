@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::{NumberSequence, allocate_number_tx};
 
 fn add_field(parsed: &mut Vec<String>, field: &str) {
     let field = field.trim();
@@ -222,27 +223,6 @@ pub async fn query_documents(
     Ok(DocumentList { items, total })
 }
 
-async fn allocate_number_tx(tx: &mut Tx, project_id: &str) -> Result<i64> {
-    let (high, used): (i64, i64) = sqlx::query_as(
-        "SELECT COALESCE((SELECT last_number FROM document_number_high_water WHERE project_id = ?), 0),
-                COALESCE((SELECT MAX(number) FROM documents WHERE project_id = ?), 0)",
-    )
-    .bind(project_id)
-    .bind(project_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    let next = high.max(used) + 1;
-    sqlx::query(
-        "INSERT INTO document_number_high_water (project_id, last_number) VALUES (?, ?)
-         ON CONFLICT (project_id) DO UPDATE SET last_number = excluded.last_number",
-    )
-    .bind(project_id)
-    .bind(next)
-    .execute(&mut **tx)
-    .await?;
-    Ok(next)
-}
-
 pub async fn create_document(
     db: &Db,
     project_id: &str,
@@ -261,7 +241,7 @@ pub async fn create_document(
     let id = DocumentId::generate();
     let now = crate::common::now_iso();
     let mut tx = db.begin().await?;
-    let number = allocate_number_tx(&mut tx, project.id.as_str()).await?;
+    let number = allocate_number_tx(&mut tx, NumberSequence::Document(project.id.as_str())).await?;
     let key = format!(
         "{}-{}-{}",
         project.prefix.as_str(),

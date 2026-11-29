@@ -4,7 +4,6 @@ use sqlx::{FromRow, QueryBuilder, Row, sqlite::SqliteRow};
 
 use crate::{
     AppError, Db, DocumentId, DocumentIdRef, DocumentKey, Limit, Offset, PlanId, ProjectId, Result,
-    Tx,
     fetch::{fetch_by_id, unexpected},
     query::{FieldSelection, OneOrList, Order, push_in_text, push_like},
     validate_limit, validate_offset,

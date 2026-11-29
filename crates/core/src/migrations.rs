@@ -4,109 +4,15 @@ use crate::error::{AppError, Result};
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
-const NODE_MIGRATIONS: &[&str] = &[
-    "001_init.js",
-    "002_scopes.js",
-    "003_soft_delete.js",
-    "004_task_blocked_by.js",
-    "005_activity_log.js",
-    "006_projects_prefix_case.js",
-    "007_task_comments.js",
-    "008_task_revisions.js",
-    "009_activity_changes.js",
-    "010_task_source_unique.js",
-    "011_drop_task_source_line.js",
-    "012_blocked_from_status.js",
-    "013_task_estimate.js",
-    "014_task_assignee_due_at.js",
-    "015_task_attachments.js",
-    "016_task_links.js",
-    "017_task_blocked_reason.js",
-    "018_project_repo.js",
-    "019_activity_client.js",
-    "020_tags.js",
-    "021_task_tags.js",
-    "022_attachment_soft_delete.js",
-    "023_task_identity.js",
-    "024_task_activity_identity.js",
-    "025_drop_activity_old_id.js",
-    "026_task_auto_closed.js",
-];
-
-pub fn known_migrations() -> &'static [&'static str] {
-    NODE_MIGRATIONS
+pub(crate) fn embedded_versions() -> impl Iterator<Item = i64> {
+    MIGRATOR.iter().map(|migration| migration.version)
 }
 
-const CREATE_SQLX_MIGRATIONS: &str = "CREATE TABLE IF NOT EXISTS _sqlx_migrations (
-    version BIGINT PRIMARY KEY,
-    description TEXT NOT NULL,
-    installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    success BOOLEAN NOT NULL,
-    checksum BLOB NOT NULL,
-    execution_time BIGINT NOT NULL
-)";
-
 pub(crate) async fn migrate(pool: &SqlitePool) -> Result<()> {
-    let node_history = crate::sql::table_exists(pool, "schema_migrations").await?;
-    if node_history {
-        align_rust_history(pool).await?;
-    }
-
     MIGRATOR
         .run(pool)
         .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
-
-    Ok(())
-}
-
-async fn align_rust_history(pool: &SqlitePool) -> Result<()> {
-    let applied: Vec<String> =
-        sqlx::query_scalar("select name from schema_migrations order by name")
-            .fetch_all(pool)
-            .await?;
-    if !applied
-        .iter()
-        .map(String::as_str)
-        .eq(NODE_MIGRATIONS.iter().copied())
-    {
-        return Err(AppError::unexpected(format!(
-            "schema_migrations does not match the node history: {} rows",
-            applied.len()
-        )));
-    }
-
-    let migration = MIGRATOR
-        .iter()
-        .next()
-        .ok_or_else(|| AppError::unexpected("the embedded migration set is empty"))?;
-
-    if crate::sql::table_exists(pool, "_sqlx_migrations").await? {
-        let checksum: Option<Vec<u8>> =
-            sqlx::query_scalar("select checksum from _sqlx_migrations where version = ?")
-                .bind(migration.version)
-                .fetch_optional(pool)
-                .await?;
-        if checksum.as_deref() == Some(migration.checksum.as_ref()) {
-            return Ok(());
-        }
-        sqlx::query("drop table _sqlx_migrations")
-            .execute(pool)
-            .await?;
-    }
-
-    sqlx::query(CREATE_SQLX_MIGRATIONS).execute(pool).await?;
-    sqlx::query(
-        "insert into _sqlx_migrations (version, description, installed_on, success, checksum, execution_time)
-         values (?, ?, CURRENT_TIMESTAMP, TRUE, ?, 0)",
-    )
-    .bind(migration.version)
-    .bind(migration.description.as_ref())
-    .bind(migration.checksum.as_ref())
-    .execute(pool)
-    .await?;
-
-    Ok(())
+        .map_err(|error| AppError::unexpected(format!("migration failed: {error}")))
 }
 
 #[cfg(test)]
@@ -141,12 +47,6 @@ mod tests {
     async fn applies_the_collapsed_migration() {
         let db = fresh_db().await;
 
-        let node_rows: i64 = sqlx::query_scalar("select count(*) from schema_migrations")
-            .fetch_one(db.pool())
-            .await
-            .unwrap();
-        assert_eq!(node_rows, NODE_MIGRATIONS.len() as i64);
-
         let rust_rows = applied_versions(&mut db.pool().acquire().await.unwrap())
             .await
             .unwrap();
@@ -161,6 +61,18 @@ mod tests {
             assert!(
                 columns.iter().any(|name| name == column),
                 "tasks is missing {column}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn drops_the_node_history_tables() {
+        let db = fresh_db().await;
+
+        for table in ["schema_migrations", "schema_migrations_lock"] {
+            assert!(
+                !crate::sql::table_exists(db.pool(), table).await.unwrap(),
+                "{table} survived the migration"
             );
         }
     }
@@ -265,38 +177,6 @@ mod tests {
     #[tokio::test]
     async fn runs_twice_without_changes() {
         let db = fresh_db().await;
-        db.migrate().await.unwrap();
-
-        let versions = applied_versions(&mut db.pool().acquire().await.unwrap())
-            .await
-            .unwrap();
-        assert_eq!(versions, embedded_versions());
-    }
-
-    #[tokio::test]
-    async fn marks_a_node_database_as_applied() {
-        let db = fresh_db().await;
-        sqlx::query("drop table _sqlx_migrations")
-            .execute(db.pool())
-            .await
-            .unwrap();
-
-        db.migrate().await.unwrap();
-
-        let versions = applied_versions(&mut db.pool().acquire().await.unwrap())
-            .await
-            .unwrap();
-        assert_eq!(versions, embedded_versions());
-    }
-
-    #[tokio::test]
-    async fn repairs_a_changed_rust_checksum() {
-        let db = fresh_db().await;
-        sqlx::query("update _sqlx_migrations set checksum = x'00'")
-            .execute(db.pool())
-            .await
-            .unwrap();
-
         db.migrate().await.unwrap();
 
         let versions = applied_versions(&mut db.pool().acquire().await.unwrap())
@@ -413,17 +293,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_an_incomplete_node_history() {
+    async fn refuses_a_changed_rust_checksum() {
         let db = fresh_db().await;
-        sqlx::query("delete from schema_migrations where name = '026_task_auto_closed.js'")
-            .execute(db.pool())
-            .await
-            .unwrap();
-        sqlx::query("drop table _sqlx_migrations")
+        sqlx::query("update _sqlx_migrations set checksum = x'00' where version = 1")
             .execute(db.pool())
             .await
             .unwrap();
 
-        assert!(db.migrate().await.is_err());
+        let error = db.migrate().await.unwrap_err();
+
+        assert!(
+            error.to_string().contains("migration failed"),
+            "unexpected error: {error}"
+        );
+        let checksum: Vec<u8> =
+            sqlx::query_scalar("select checksum from _sqlx_migrations where version = 1")
+                .fetch_one(db.pool())
+                .await
+                .unwrap();
+        assert_eq!(checksum, vec![0]);
     }
 }

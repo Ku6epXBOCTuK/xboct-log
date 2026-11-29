@@ -135,31 +135,34 @@ pub async fn inspect_snapshot(path: &Path) -> Result<SnapshotInfo> {
     }
 
     let table: Option<String> = sqlx::query_scalar(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
     )
     .fetch_optional(&mut connection)
     .await
     .map_err(|error| AppError::unexpected(error.to_string()))?;
     if table.is_none() {
         return Err(AppError::validation(
-            "no schema_migrations table, this is not a backup",
+            "no migration history table, this is not a backup",
         ));
     }
 
-    let applied: Vec<String> = sqlx::query_scalar("SELECT name FROM schema_migrations")
+    let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
         .fetch_all(&mut connection)
         .await
         .map_err(|error| AppError::unexpected(error.to_string()))?;
-    let known = crate::migrations::known_migrations();
-    let unknown: Vec<&str> = applied
-        .iter()
-        .map(String::as_str)
-        .filter(|name| !known.contains(name))
+    let known: Vec<i64> = crate::migrations::embedded_versions().collect();
+    let unknown: Vec<i64> = applied
+        .into_iter()
+        .filter(|version| !known.contains(version))
         .collect();
     if !unknown.is_empty() {
+        let versions = unknown
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
         return Err(AppError::validation(format!(
-            "the snapshot comes from a newer version, deploy it first: {}",
-            unknown.join(", ")
+            "the snapshot comes from a newer version, deploy it first: {versions}"
         )));
     }
 

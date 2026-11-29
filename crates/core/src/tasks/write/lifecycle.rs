@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::{NumberSequence, allocate_number_tx};
 
 pub async fn update_task(db: &Db, id: &str, patch: TaskPatch) -> Result<Updated> {
     let outcome = update_task_detailed(db, id, patch).await?;
@@ -201,7 +202,7 @@ pub async fn move_task(db: &Db, id: &str, project_id: &str) -> Result<Task> {
         .bind(&key)
         .execute(&mut *tx)
         .await?;
-        let number = allocate_number_tx(&mut tx, &target_id).await?;
+        let number = allocate_number_tx(&mut tx, NumberSequence::Task(&target_id)).await?;
         let new_key = format!("{target_prefix}-{number}");
         if key == source_key.as_str() {
             sqlx::query(

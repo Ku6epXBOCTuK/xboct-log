@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::{NumberSequence, allocate_number_tx};
 
 pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
     let project = project_prefix(db, input.project_id.as_str()).await?;
@@ -57,7 +58,8 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
     let now = now_iso();
     let closed_at = status.is_closed().then(|| now.clone());
     let mut tx = db.begin().await?;
-    let number = allocate_number_tx(&mut tx, input.project_id.as_str()).await?;
+    let number =
+        allocate_number_tx(&mut tx, NumberSequence::Task(input.project_id.as_str())).await?;
     let id = TaskUuid::generate();
     let key = format!("{prefix}-{number}");
     sqlx::query(
@@ -96,23 +98,4 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
     let task = read_task(db, &TaskKey::from(key)).await?;
     let warnings = warnings_for(db, &task).await?;
     Ok(Created { task, warnings })
-}
-
-pub(crate) async fn allocate_number_tx(tx: &mut Tx, project_id: &str) -> Result<i64> {
-    let (high, used): (i64, i64) = sqlx::query_as(
-        "SELECT COALESCE((SELECT last_number FROM task_number_high_water WHERE project_id = ?), 0), COALESCE((SELECT MAX(number) FROM tasks WHERE project_id = ?), 0)",
-    )
-    .bind(project_id)
-    .bind(project_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    let next = high.max(used) + 1;
-    sqlx::query(
-        "INSERT INTO task_number_high_water (project_id, last_number) VALUES (?, ?) ON CONFLICT (project_id) DO UPDATE SET last_number = excluded.last_number",
-    )
-    .bind(project_id)
-    .bind(next)
-    .execute(&mut **tx)
-    .await?;
-    Ok(next)
 }

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 
 use crate::ids::{CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
-use crate::{AppError, Db, Result, Tx};
+use crate::{AppError, Db, Result};
 
 use super::model::{
     Change, Closed, ClosedReason, Created, Deleted, Estimate, Priority, ReleasedLink, Status, Task,
@@ -286,7 +286,6 @@ mod fields;
 mod lifecycle;
 mod status;
 mod update;
-pub(crate) use create::allocate_number_tx;
 pub use create::create_task;
 pub(crate) use fields::{NormalizedTaskFields, TaskFieldValues};
 pub use lifecycle::{
