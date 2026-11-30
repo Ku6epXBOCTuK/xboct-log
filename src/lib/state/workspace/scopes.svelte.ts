@@ -5,7 +5,7 @@ import {
 	getScopes,
 	updateScope as updateScopeRemote,
 } from "#lib/api/workspace/projects.ts";
-import { data, dataKey } from "#lib/data/data.svelte.ts";
+import { type DataLayer, dataKey } from "#lib/data/data.svelte.ts";
 import type { ProjectFilter, Scope } from "#lib/types.ts";
 
 export interface NewScopeInput {
@@ -21,7 +21,7 @@ function sortScopes(scopes: Scope[]): Scope[] {
 	);
 }
 
-export function createScopeStore(initial: Scope[] = []) {
+export function createScopeStore(data: DataLayer, initial: Scope[] = []) {
 	const scopes = data.cell<Scope[]>("scopes:all", sortScopes(initial));
 	let loaded = $state(false);
 

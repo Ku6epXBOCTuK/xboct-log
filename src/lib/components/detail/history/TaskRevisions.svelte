@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getTaskRevisions } from "#lib/api/tasks/revisions.ts";
-	import { data } from "#lib/data/data.svelte.ts";
+	import { useBoard } from "#lib/state/board.svelte.ts";
 	import { formatDateTime } from "#lib/tasks/presentation/display.ts";
 	import type { Task, TaskRevision } from "#lib/types.ts";
 
@@ -10,6 +10,7 @@
 	}
 
 	let { task, limit = 50 }: Props = $props();
+	const { data } = useBoard();
 
 	let items = $state<TaskRevision[]>([]);
 	let total = $state(0);

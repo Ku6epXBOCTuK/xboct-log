@@ -5,7 +5,11 @@ import type {
 	PlanWithCounts,
 	TextRevision,
 } from "#lib/api/plans/plans.ts";
-import type { DataCell, EntityCollection } from "#lib/data/data.svelte.ts";
+import type {
+	DataCell,
+	DataLayer,
+	EntityCollection,
+} from "#lib/data/data.svelte.ts";
 import type { Task } from "#lib/types.ts";
 
 export type PlanStatusFilter = "all" | "active" | "closed";
@@ -13,6 +17,7 @@ export type PlanStatusFilter = "all" | "active" | "closed";
 export type PlanField = "key" | "name" | "description";
 
 export interface PlanData {
+	data: DataLayer;
 	plans: EntityCollection<PlanWithCounts>;
 	deleted: EntityCollection<Plan>;
 	listIds: DataCell<string[]>;

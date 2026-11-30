@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createDataLayer } from "#lib/data/data.svelte.ts";
 import type { TaskQueryArgs } from "#lib/tasks/query/query.ts";
 import type { Task } from "#lib/types.ts";
 
@@ -88,7 +89,7 @@ describe("task store", () => {
 	});
 
 	it("loads a page and reports the server total", async () => {
-		const store = createTaskStore();
+		const store = createTaskStore(createDataLayer());
 		getTasks.mockResolvedValue(pageResult(first, 120));
 
 		await store.load(page());
@@ -102,7 +103,7 @@ describe("task store", () => {
 	});
 
 	it("takes the offset, size and page size from the server response", async () => {
-		const store = createTaskStore();
+		const store = createTaskStore(createDataLayer());
 		getTasks.mockResolvedValue({
 			items: first,
 			total: 74,
@@ -120,7 +121,7 @@ describe("task store", () => {
 	});
 
 	it("ignores a response overtaken by a newer request", async () => {
-		const store = createTaskStore();
+		const store = createTaskStore(createDataLayer());
 		let resolveSlow: (value: unknown) => void = () => {};
 		getTasks.mockImplementationOnce(
 			() => new Promise((resolve) => (resolveSlow = resolve)),
@@ -137,7 +138,7 @@ describe("task store", () => {
 	});
 
 	it("keeps the page and reports the error when a load fails", async () => {
-		const store = createTaskStore(first, 1);
+		const store = createTaskStore(createDataLayer(), first, 1);
 		getTasks.mockRejectedValueOnce(new Error("offline"));
 
 		await store.load(page());
@@ -148,7 +149,7 @@ describe("task store", () => {
 	});
 
 	it("repeats the last query on refresh", async () => {
-		const store = createTaskStore();
+		const store = createTaskStore(createDataLayer());
 		getTasks.mockResolvedValue(pageResult(first, 1));
 
 		await store.load(page(2));
@@ -159,7 +160,7 @@ describe("task store", () => {
 	});
 
 	it("follows the server total through a live refresh", async () => {
-		const store = createTaskStore();
+		const store = createTaskStore(createDataLayer());
 		getTasks.mockResolvedValueOnce(pageResult(first, 1));
 		await store.load(page());
 
@@ -171,7 +172,7 @@ describe("task store", () => {
 	});
 
 	it("keeps total in step with create and delete", async () => {
-		const store = createTaskStore();
+		const store = createTaskStore(createDataLayer());
 		getTasks.mockResolvedValueOnce(pageResult(first, 1));
 		await store.load(page());
 
@@ -190,7 +191,7 @@ describe("task store", () => {
 	});
 
 	it("pins a task that is outside the page", async () => {
-		const store = createTaskStore(first, 1);
+		const store = createTaskStore(createDataLayer(), first, 1);
 		getTasksByIds.mockResolvedValue({
 			items: [task("SPA-9", { title: "outside" })],
 			missing: [],
@@ -204,7 +205,7 @@ describe("task store", () => {
 	});
 
 	it("does not request a pinned task twice", async () => {
-		const store = createTaskStore(first, 1);
+		const store = createTaskStore(createDataLayer(), first, 1);
 		getTasksByIds.mockResolvedValue({ items: [task("SPA-9")], missing: [] });
 
 		await store.pin(["SPA-9"]);
@@ -214,7 +215,7 @@ describe("task store", () => {
 	});
 
 	it("hydrates a task that came from the list without its description", async () => {
-		const store = createTaskStore(first, 1);
+		const store = createTaskStore(createDataLayer(), first, 1);
 		getTasksByIds.mockResolvedValue({
 			items: [task("SPA-1", { description: "full text" })],
 			missing: [],
@@ -230,7 +231,7 @@ describe("task store", () => {
 	});
 
 	it("remembers ids the server reports as missing", async () => {
-		const store = createTaskStore(first, 1);
+		const store = createTaskStore(createDataLayer(), first, 1);
 		getTasksByIds.mockResolvedValue({ items: [], missing: ["SPA-9"] });
 
 		await store.pin(["SPA-9"]);
@@ -243,7 +244,7 @@ describe("task store", () => {
 	});
 
 	it("marks a failed request as failed, not as missing", async () => {
-		const store = createTaskStore(first, 1);
+		const store = createTaskStore(createDataLayer(), first, 1);
 		getTasksByIds.mockRejectedValue(new Error("offline"));
 
 		await store.pin(["SPA-9"]);
@@ -267,7 +268,7 @@ describe("task store", () => {
 	});
 
 	it("keeps pinned tasks that are outside a freshly loaded page", async () => {
-		const store = createTaskStore(first, 1);
+		const store = createTaskStore(createDataLayer(), first, 1);
 		getTasksByIds.mockResolvedValue({ items: [task("SPA-9")], missing: [] });
 		await store.pin(["SPA-9"]);
 
@@ -281,7 +282,7 @@ describe("task store", () => {
 	});
 
 	it("saves a pinned task in place instead of dropping it", async () => {
-		const store = createTaskStore(first, 1);
+		const store = createTaskStore(createDataLayer(), first, 1);
 		getTasksByIds.mockResolvedValue({ items: [task("SPA-9")], missing: [] });
 		await store.pin(["SPA-9"]);
 		updateTask.mockResolvedValue(task("SPA-9", { title: "edited" }));
@@ -294,7 +295,7 @@ describe("task store", () => {
 
 	it("reports a successful mutation so counters can be reloaded", async () => {
 		const onMutate = vi.fn();
-		const store = createTaskStore(first, 1, onMutate);
+		const store = createTaskStore(createDataLayer(), first, 1, onMutate);
 		updateTask.mockResolvedValue(task("SPA-1", { status: "done" }));
 		deleteTask.mockResolvedValue(undefined);
 
@@ -306,7 +307,7 @@ describe("task store", () => {
 
 	it("stays quiet when the mutation fails", async () => {
 		const onMutate = vi.fn();
-		const store = createTaskStore(first, 1, onMutate);
+		const store = createTaskStore(createDataLayer(), first, 1, onMutate);
 		updateTask.mockRejectedValue(new Error("offline"));
 
 		await expect(store.save("SPA-1", { status: "done" })).rejects.toThrow(

@@ -55,6 +55,7 @@
 		scopes,
 		tags,
 		data,
+		projectData: projectDataStore,
 		comments,
 		stats,
 		epicProgress: epicProgressStore,
@@ -66,11 +67,12 @@
 	let historyOpen = $state(false);
 	let commentsOpen = $state(false);
 	const attachments = createSavedAttachments(
+		data,
 		() => task,
 		() => tasks,
 	);
 	let dragging = $state(false);
-	let projectData = $derived(data.of(task.project_id));
+	let projectData = $derived(projectDataStore.of(task.project_id));
 	let projectRepo = $derived(
 		projects.all.find((project) => project.id === task.project_id)?.repo ??
 			null,
@@ -84,7 +86,7 @@
 		await tags.create(name);
 	}
 
-	const finder = createTaskFinder();
+	const finder = createTaskFinder(data);
 	const searchTasks = finder.search;
 
 	const canMarkBlocked = $derived(
@@ -102,7 +104,7 @@
 	const taskId = $derived(task.id);
 
 	$effect(() => {
-		data.ensure(task.project_id);
+		projectDataStore.ensure(task.project_id);
 	});
 
 	$effect(() => {

@@ -1,4 +1,4 @@
-import { data } from "#lib/data/data.svelte.ts";
+import type { DataLayer } from "#lib/data/data.svelte.ts";
 
 export interface PagedResult<T> {
 	items: T[];
@@ -9,6 +9,7 @@ export interface PagedResult<T> {
 }
 
 export function createPagedQuery<T>(
+	data: DataLayer,
 	key: string,
 	fetchPage: (cursor: number) => Promise<PagedResult<T>>,
 	fallbackPageSize: number,

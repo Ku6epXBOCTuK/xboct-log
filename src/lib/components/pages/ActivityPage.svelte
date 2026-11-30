@@ -16,7 +16,7 @@
 
 	const LIMIT = 50;
 
-	const { projects, filters, setActiveProject, fresh } = useBoard();
+	const { data, projects, filters, setActiveProject, fresh } = useBoard();
 
 	let source = $state("");
 	let op = $state("");
@@ -26,6 +26,7 @@
 	let ops = $state<string[]>([]);
 
 	const paged = createPagedQuery<ActivityLogItem>(
+		data,
 		"activity",
 		async (offset) => {
 			const result = await listActivityLog({

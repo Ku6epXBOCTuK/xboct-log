@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Document } from "#lib/api/plans/documents.ts";
 import type { Plan, PlanNote, PlanWithCounts } from "#lib/api/plans/plans.ts";
+import { createDataLayer } from "#lib/data/data.svelte.ts";
 import type { Task } from "#lib/types.ts";
 
 const getPlans = vi.fn();
@@ -177,7 +178,7 @@ beforeEach(() => {
 });
 
 async function loaded(onMutate?: () => void) {
-	const store = createPlanStore(onMutate);
+	const store = createPlanStore(createDataLayer(), onMutate);
 	await store.reloadPlans();
 	await store.loadDetail("PL-1");
 	getPlans.mockClear();

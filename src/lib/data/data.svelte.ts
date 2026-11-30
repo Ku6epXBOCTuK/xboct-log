@@ -37,7 +37,6 @@ export interface DataLayer {
 		force?: boolean,
 	): Promise<void>;
 	touch(prefix: string): void;
-	reset(): void;
 }
 
 export function createDataLayer(): DataLayer {
@@ -158,14 +157,5 @@ export function createDataLayer(): DataLayer {
 		bump(prefix);
 	}
 
-	function reset(): void {
-		versions.clear();
-		tokens.clear();
-		loads.clear();
-		keys.clear();
-	}
-
-	return { cell, entities, load, touch, reset };
+	return { cell, entities, load, touch };
 }
-
-export const data = createDataLayer();

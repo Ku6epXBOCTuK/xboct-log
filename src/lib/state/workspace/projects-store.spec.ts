@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createDataLayer } from "#lib/data/data.svelte.ts";
 import type { Project } from "#lib/types.ts";
 
 const getProjects = vi.fn();
@@ -35,7 +36,7 @@ describe("project store", () => {
 	});
 
 	it("reloads every project with fresh counters", async () => {
-		const store = createProjectStore([
+		const store = createProjectStore(createDataLayer(), [
 			project("alpha", { task_counts: { open: 1 } }),
 		]);
 		getProjects.mockResolvedValue([
@@ -51,7 +52,7 @@ describe("project store", () => {
 	});
 
 	it("keeps the previous list when the reload fails", async () => {
-		const store = createProjectStore([
+		const store = createProjectStore(createDataLayer(), [
 			project("alpha", { task_counts: { open: 1 } }),
 		]);
 		getProjects.mockRejectedValue(new Error("offline"));
@@ -62,7 +63,7 @@ describe("project store", () => {
 	});
 
 	it("marks the store as loaded when the data is committed", async () => {
-		const store = createProjectStore([]);
+		const store = createProjectStore(createDataLayer(), []);
 		getProjects.mockResolvedValue([project("alpha")]);
 
 		expect(store.loaded).toBe(false);
@@ -79,7 +80,7 @@ describe("project store", () => {
 					resolve = done;
 				}),
 		);
-		const store = createProjectStore([]);
+		const store = createProjectStore(createDataLayer(), []);
 
 		const first = store.load();
 		const second = store.load();
@@ -91,7 +92,7 @@ describe("project store", () => {
 	});
 
 	it("keeps counters when an update returns a project without them", async () => {
-		const store = createProjectStore([
+		const store = createProjectStore(createDataLayer(), [
 			project("alpha", {
 				task_counts: { open: 4, done: 2 },
 				epic_counts: { open: 1 },

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createDataLayer } from "#lib/data/data.svelte.ts";
 
 const getTaskOptions = vi.fn();
 const getTags = vi.fn();
@@ -22,13 +23,13 @@ describe("project data store", () => {
 	});
 
 	it("keeps a project empty until it is loaded", () => {
-		const store = createProjectData();
+		const store = createProjectData(createDataLayer());
 
 		expect(store.of("spa")).toBeUndefined();
 	});
 
 	it("loads the tasks and the tags of one project", async () => {
-		const store = createProjectData();
+		const store = createProjectData(createDataLayer());
 		getTaskOptions.mockResolvedValue({ items: [{ id: "SPA-1" }], total: 1 });
 		getTags.mockResolvedValue({
 			items: [{ tag: "ui", count: 2, active: 1 }],
@@ -47,7 +48,7 @@ describe("project data store", () => {
 	});
 
 	it("requests a project once", async () => {
-		const store = createProjectData();
+		const store = createProjectData(createDataLayer());
 		getTaskOptions.mockResolvedValue({ items: [], total: 0 });
 		getTags.mockResolvedValue({ items: [], total: 0 });
 
@@ -59,7 +60,7 @@ describe("project data store", () => {
 	});
 
 	it("reloads the cached projects on refresh", async () => {
-		const store = createProjectData();
+		const store = createProjectData(createDataLayer());
 		getTaskOptions.mockResolvedValue({ items: [{ id: "SPA-1" }], total: 1 });
 		getTags.mockResolvedValue({ items: [], total: 0 });
 		store.ensure("spa");
@@ -72,7 +73,7 @@ describe("project data store", () => {
 	});
 
 	it("does not cache a failed request", async () => {
-		const store = createProjectData();
+		const store = createProjectData(createDataLayer());
 		getTaskOptions.mockRejectedValue(new Error("offline"));
 		getTags.mockResolvedValue({ items: [], total: 0 });
 

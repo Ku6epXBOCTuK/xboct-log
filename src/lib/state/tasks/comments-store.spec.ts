@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createDataLayer } from "#lib/data/data.svelte.ts";
 import type { Comment } from "#lib/types.ts";
 
 const listComments = vi.fn();
@@ -28,7 +29,7 @@ describe("comments store", () => {
 	});
 
 	it("keeps the newest list when an older request answers later", async () => {
-		const store = createCommentsStore();
+		const store = createCommentsStore(createDataLayer());
 		let resolveFirst: (value: { items: Comment[] }) => void = () => {};
 		listComments
 			.mockImplementationOnce(
@@ -50,7 +51,7 @@ describe("comments store", () => {
 	});
 
 	it("counts the comments of a task", async () => {
-		const store = createCommentsStore();
+		const store = createCommentsStore(createDataLayer());
 		listComments.mockResolvedValueOnce({
 			items: [comment("c1", "one"), comment("c2", "two")],
 		});
@@ -62,7 +63,7 @@ describe("comments store", () => {
 	});
 
 	it("applies a sent comment and drops a deleted one", async () => {
-		const store = createCommentsStore();
+		const store = createCommentsStore(createDataLayer());
 		listComments.mockResolvedValueOnce({ items: [] });
 		await store.load("SPA-1");
 
@@ -74,7 +75,7 @@ describe("comments store", () => {
 	});
 
 	it("reloads the watched task on refresh and ignores an unwatched one", async () => {
-		const store = createCommentsStore();
+		const store = createCommentsStore(createDataLayer());
 		listComments.mockResolvedValue({ items: [comment("c1", "one")] });
 
 		await store.refresh();

@@ -14,7 +14,7 @@ import {
 	reorderPlanItems,
 	restorePlanNote,
 } from "#lib/api/plans/plans.ts";
-import { data, dataKey } from "#lib/data/data.svelte.ts";
+import { dataKey } from "#lib/data/data.svelte.ts";
 import type { PlanData, PlansState } from "./types.ts";
 
 export function createPlanContent(
@@ -84,7 +84,7 @@ export function createPlanContent(
 		state.revisionNoteId = noteId;
 		state.revisionsFailed = false;
 		try {
-			await data.load(
+			await store.data.load(
 				dataKey("detail", "revisions", noteId),
 				() => listPlanNoteRevisions({ note_id: noteId }),
 				(revisions) => store.revisions.set(revisions),

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createDataLayer } from "#lib/data/data.svelte.ts";
 
 const getTask = vi.fn();
 
@@ -20,7 +21,7 @@ describe("epic progress store", () => {
 			id: "E-1",
 			children_counts: { open: 0, done: 4, total: 4 },
 		});
-		const store = createEpicProgress();
+		const store = createEpicProgress(createDataLayer());
 
 		expect(store.of("E-1")).toBeNull();
 
@@ -42,7 +43,7 @@ describe("epic progress store", () => {
 						: { done: 1, total: 2 },
 			}),
 		);
-		const store = createEpicProgress();
+		const store = createEpicProgress(createDataLayer());
 
 		store.load("E-1");
 		store.load("E-2");
@@ -57,7 +58,7 @@ describe("epic progress store", () => {
 			id: "E-1",
 			children_counts: { done: 3, total: 7 },
 		});
-		const store = createEpicProgress();
+		const store = createEpicProgress(createDataLayer());
 		store.load("E-1");
 		await vi.waitFor(() => expect(store.of("E-1")).toBeDefined());
 
@@ -75,7 +76,7 @@ describe("epic progress store", () => {
 			id: "E-1",
 			children_counts: { done: 4, total: 4 },
 		});
-		const store = createEpicProgress();
+		const store = createEpicProgress(createDataLayer());
 
 		store.load("E-1");
 		store.load("E-1");
@@ -86,7 +87,7 @@ describe("epic progress store", () => {
 
 	it("retries an epic whose first load failed", async () => {
 		getTask.mockRejectedValueOnce(new Error("offline"));
-		const store = createEpicProgress();
+		const store = createEpicProgress(createDataLayer());
 		store.load("E-1");
 		await vi.waitFor(() => expect(getTask).toHaveBeenCalledTimes(1));
 		expect(store.of("E-1")).toBeNull();

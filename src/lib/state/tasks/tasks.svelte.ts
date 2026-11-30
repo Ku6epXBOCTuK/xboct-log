@@ -14,7 +14,7 @@ import {
 	moveTask,
 	updateTask,
 } from "#lib/api/tasks/tasks.ts";
-import { data } from "#lib/data/data.svelte.ts";
+import type { DataLayer } from "#lib/data/data.svelte.ts";
 import type { TaskPatch } from "#lib/tasks/fields/fields.ts";
 import { pageCount } from "#lib/tasks/query/paging.ts";
 import type { TaskQueryArgs } from "#lib/tasks/query/query.ts";
@@ -47,6 +47,7 @@ function message(error: unknown): string {
 }
 
 export function createTaskStore(
+	data: DataLayer,
 	initial: Task[] = [],
 	initialTotal = 0,
 	onMutate?: () => void,

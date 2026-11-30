@@ -1,12 +1,13 @@
 <script lang="ts">
-	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
-	import { createTaskFinder } from "#lib/state/tasks/task-finder.svelte.ts";
-	import { messageOf } from "#lib/tasks/presentation/display.ts";
-	import type { Task } from "#lib/types.ts";
 	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
 	import Checkbox from "@ku6epxboctuk/ui-kit/components/Checkbox.svelte";
 	import Modal from "@ku6epxboctuk/ui-kit/components/Modal.svelte";
 	import TextInput from "@ku6epxboctuk/ui-kit/components/TextInput.svelte";
+	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
+	import { useBoard } from "#lib/state/board.svelte.ts";
+	import { createTaskFinder } from "#lib/state/tasks/task-finder.svelte.ts";
+	import { messageOf } from "#lib/tasks/presentation/display.ts";
+	import type { Task } from "#lib/types.ts";
 
 	interface Props {
 		open: boolean;
@@ -28,7 +29,8 @@
 		onclose,
 	}: Props = $props();
 
-	const finder = createTaskFinder();
+	const { data } = useBoard();
+	const finder = createTaskFinder(data);
 	let query = $state("");
 	let target = $state<Task | null>(null);
 	let keep = $state(false);

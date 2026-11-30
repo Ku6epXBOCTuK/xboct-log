@@ -5,12 +5,13 @@
 	import RestoreNotice from "#lib/components/backups/RestoreNotice.svelte";
 	import AppBar from "#lib/components/layout/AppBar.svelte";
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
-	import { data } from "#lib/data/data.svelte.ts";
 	import { reloadApp } from "#lib/reload.ts";
+	import { useBoard } from "#lib/state/board.svelte.ts";
 	import { messageOf } from "#lib/tasks/presentation/display.ts";
 	import type { BackupItem, RestoreOutcome } from "#lib/types.ts";
 
 	const RESTORE_RESULT_KEY = "xboct-log:restore-result";
+	const { data } = useBoard();
 
 	let items = $state<BackupItem[]>([]);
 	let loaded = $state(false);

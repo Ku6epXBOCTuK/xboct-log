@@ -1,4 +1,5 @@
 import { getContext, setContext } from "svelte";
+import { createDataLayer } from "#lib/data/data.svelte.ts";
 import { listHref } from "#lib/navigation/href.ts";
 import { parsePath } from "#lib/navigation/paths.ts";
 import {
@@ -32,28 +33,136 @@ export interface BoardInput {
 	theme: ThemeName | null;
 }
 
-export function createBoard(input: BoardInput) {
+function createBoardState(input: BoardInput) {
+	const data = createDataLayer();
 	const fresh = createFreshness();
 	const health = createHealth({
 		onRecover: () => {
 			void fresh.invalidate([...ENTITIES], true);
 		},
 	});
-	const projects = createProjectStore();
-	const stats = createStatsStore();
-	const tasks = createTaskStore([], 0, () =>
+	const projects = createProjectStore(data);
+	const stats = createStatsStore(data);
+	const tasks = createTaskStore(data, [], 0, () =>
 		fresh.invalidate(["projects", "counters"]),
 	);
-	const scopes = createScopeStore();
-	const data = createProjectData();
-	const epicProgress = createEpicProgress();
-	const tags = createTagStore();
-	const comments = createCommentsStore();
+	const scopes = createScopeStore(data);
+	const projectData = createProjectData(data);
+	const epicProgress = createEpicProgress(data);
+	const tags = createTagStore(data);
+	const comments = createCommentsStore(data);
 	const filters = createFilters(input.project);
 	const theme = createTheme(input.theme);
 	const draft = createDraftStore();
 	const ui = createUiStore();
 	const selection = createSelection(tasks);
+
+	return {
+		data,
+		fresh,
+		health,
+		projects,
+		stats,
+		tasks,
+		scopes,
+		projectData,
+		epicProgress,
+		tags,
+		comments,
+		filters,
+		theme,
+		draft,
+		ui,
+		selection,
+	};
+}
+
+export function createBoard(input: BoardInput) {
+	let state: ReturnType<typeof createBoardState> | undefined;
+	const stopEffects = $effect.root(() => {
+		state = createBoardState(input);
+		const s = state;
+
+		$effect(() => {
+			const parsed = parseListSearch(page.url.searchParams);
+			if (!hasListSearch(parsed)) return;
+			if (parsed.tags !== null) s.filters.setTags(parsed.tags);
+			if (parsed.statuses !== null) s.filters.setStatuses(parsed.statuses);
+			const search = withoutListSearch(page.url.search);
+			if (search !== page.url.search) {
+				const target = resolve(`${page.url.pathname}${search}` as "/tasks");
+				void goto(target, { replace: true });
+			}
+		});
+
+		$effect(() => {
+			const { project } = parsePath(page.url.pathname);
+			if (s.filters.activeProject === project) return;
+			s.filters.activeProject = project;
+			s.filters.epic = "any";
+			s.filters.scope = "any";
+		});
+
+		$effect(() => {
+			void s.stats.load();
+		});
+
+		$effect(() => {
+			if (!s.projects.loaded) return;
+			const prefix = s.projects.all.find(
+				(project) => project.id === s.filters.activeProject,
+			)?.prefix;
+			void s.tasks.load(buildTaskQuery(s.filters, s.filters.page, prefix));
+		});
+
+		$effect(() => {
+			if (!s.projects.loaded) return;
+			const id = s.filters.activeProject;
+			if (id === null || s.projects.all.some((project) => project.id === id)) {
+				return;
+			}
+			const { category } = parsePath(page.url.pathname);
+			void goto(listHref(category ?? "tasks", null), { replace: true });
+		});
+
+		$effect(() => {
+			const last = s.tasks.pages;
+			if (s.tasks.loading || last === 0 || s.filters.page <= last) return;
+			s.filters.setPage(last);
+		});
+
+		$effect(() => {
+			if (!s.scopes.loaded) return;
+			const current = s.filters.scope;
+			if (
+				typeof current === "number" &&
+				!s.scopes.all.some((scope) => scope.id === current)
+			) {
+				s.filters.scope = "any";
+			}
+		});
+	});
+
+	if (state === undefined) state = createBoardState(input);
+
+	const {
+		data,
+		fresh,
+		health,
+		projects,
+		stats,
+		tasks,
+		scopes,
+		projectData,
+		epicProgress,
+		tags,
+		comments,
+		filters,
+		theme,
+		draft,
+		ui,
+		selection,
+	} = state;
 
 	const loaders: Partial<Record<Entity, (force: boolean) => Promise<void>>> = {
 		projects: (force) => projects.load(force),
@@ -70,80 +179,26 @@ export function createBoard(input: BoardInput) {
 	}
 
 	fresh.register("tasks", () => tasks.refresh());
-	fresh.register("tasks", () => data.refresh());
+	fresh.register("tasks", () => projectData.refresh());
 	fresh.register("tasks", () => epicProgress.refresh());
 	fresh.register("counters", () => stats.refresh());
 	fresh.register("comments", () => comments.refresh());
 
-	$effect.root(() => {
-		$effect(() => {
-			const state = parseListSearch(page.url.searchParams);
-			if (!hasListSearch(state)) return;
-			if (state.tags !== null) filters.setTags(state.tags);
-			if (state.statuses !== null) filters.setStatuses(state.statuses);
-			const search = withoutListSearch(page.url.search);
-			if (search !== page.url.search) {
-				const target = resolve(`${page.url.pathname}${search}` as "/tasks");
-				void goto(target, { replace: true });
-			}
-		});
+	const stops: Array<() => void> = [];
+	let started = false;
 
-		$effect(() => {
-			const { project } = parsePath(page.url.pathname);
-			if (filters.activeProject === project) return;
-			filters.activeProject = project;
-			filters.epic = "any";
-			filters.scope = "any";
-		});
-
-		$effect(() => {
-			void stats.load();
-		});
-
-		$effect(() => {
-			if (!projects.loaded) return;
-			const prefix = projects.all.find(
-				(project) => project.id === filters.activeProject,
-			)?.prefix;
-			void tasks.load(buildTaskQuery(filters, filters.page, prefix));
-		});
-
-		$effect(() => {
-			if (!projects.loaded) return;
-			const id = filters.activeProject;
-			if (id === null || projects.all.some((project) => project.id === id)) {
-				return;
-			}
-			const { category } = parsePath(page.url.pathname);
-			void goto(listHref(category ?? "tasks", null), { replace: true });
-		});
-
-		$effect(() => {
-			const last = tasks.pages;
-			if (tasks.loading || last === 0 || filters.page <= last) return;
-			filters.setPage(last);
-		});
-
-		$effect(() => {
-			if (!scopes.loaded) return;
-			const current = filters.scope;
-			if (
-				typeof current === "number" &&
-				!scopes.all.some((scope) => scope.id === current)
-			) {
-				filters.scope = "any";
-			}
-		});
-	});
+	function dispose(): void {
+		stopEffects?.();
+		for (const stop of stops.splice(0)) stop();
+	}
 
 	function start(): () => void {
-		void loadWorkspace();
-		const stopFresh = fresh.start();
-		const stopHealth = health.start();
-		return () => {
-			stopFresh();
-			stopHealth();
-		};
+		if (!started) {
+			started = true;
+			void loadWorkspace();
+			stops.push(fresh.start(), health.start());
+		}
+		return dispose;
 	}
 
 	function setActiveProject(projectId: ProjectFilter) {
@@ -153,13 +208,14 @@ export function createBoard(input: BoardInput) {
 	}
 
 	return {
+		data,
 		fresh,
 		health,
 		tasks,
 		projects,
 		scopes,
 		stats,
-		data,
+		projectData,
 		epicProgress,
 		tags,
 		comments,
@@ -169,6 +225,7 @@ export function createBoard(input: BoardInput) {
 		ui,
 		selection,
 		start,
+		dispose,
 		setActiveProject,
 	};
 }

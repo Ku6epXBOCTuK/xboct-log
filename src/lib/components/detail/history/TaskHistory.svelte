@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getTaskHistory } from "#lib/api/tasks/activity.ts";
 	import ActivityTable from "#lib/components/activity/ActivityTable.svelte";
-	import { data } from "#lib/data/data.svelte.ts";
+	import { useBoard } from "#lib/state/board.svelte.ts";
 	import type { ActivityItem, Task } from "#lib/types.ts";
 
 	interface Props {
@@ -10,6 +10,7 @@
 	}
 
 	let { task, limit = 100 }: Props = $props();
+	const { data } = useBoard();
 
 	let items = $state<ActivityItem[]>([]);
 	let total = $state(0);

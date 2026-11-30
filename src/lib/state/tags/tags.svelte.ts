@@ -6,7 +6,7 @@ import {
 	renameTagCommand,
 	updateTag,
 } from "#lib/api/workspace/tags.ts";
-import { data } from "#lib/data/data.svelte.ts";
+import type { DataLayer } from "#lib/data/data.svelte.ts";
 
 export interface TagEntry {
 	tag: string;
@@ -42,6 +42,7 @@ function byCount(
 }
 
 export function createTagStore(
+	data: DataLayer,
 	initial: TagEntry[] = [],
 	initialNames: string[] = [],
 ) {

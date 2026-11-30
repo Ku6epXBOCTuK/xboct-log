@@ -6,7 +6,7 @@ import {
 	getDocuments,
 	type TextRevision,
 } from "#lib/api/plans/documents.ts";
-import { data, dataKey } from "#lib/data/data.svelte.ts";
+import { type DataLayer, dataKey } from "#lib/data/data.svelte.ts";
 import { createDocumentStore } from "#lib/state/workspace/documents.svelte.ts";
 import type { ProjectFilter } from "#lib/types.ts";
 
@@ -27,11 +27,13 @@ const STATUSES: DocumentStatus[] = [
 ];
 
 export interface DocumentPageOptions {
+	data: DataLayer;
 	project: () => ProjectFilter;
 	initialDocumentId?: () => string | undefined;
 }
 
 export function createDocumentPage({
+	data,
 	project,
 	initialDocumentId,
 }: DocumentPageOptions) {

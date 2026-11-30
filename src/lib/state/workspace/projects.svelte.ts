@@ -3,7 +3,7 @@ import {
 	getProjects,
 	updateProject,
 } from "#lib/api/workspace/projects.ts";
-import { data } from "#lib/data/data.svelte.ts";
+import type { DataLayer } from "#lib/data/data.svelte.ts";
 import { sortProjects } from "#lib/projects/sort.ts";
 import type { Project } from "#lib/types.ts";
 
@@ -14,7 +14,7 @@ export interface NewProjectInput {
 	repo?: string | null;
 }
 
-export function createProjectStore(initial: Project[] = []) {
+export function createProjectStore(data: DataLayer, initial: Project[] = []) {
 	const entities = data.entities<Project>("projects", (current, next) => ({
 		...current,
 		...next,

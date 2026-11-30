@@ -25,7 +25,7 @@
 
 	const LIMIT = 50;
 
-	const { projects, scopes, filters, fresh } = useBoard();
+	const { data, projects, scopes, filters, fresh } = useBoard();
 
 	let error = $state("");
 	let busy = $state("");
@@ -36,6 +36,7 @@
 	const search = createDebouncedValue("");
 
 	const paged = createPagedQuery<Task>(
+		data,
 		"deleted-tasks",
 		(page) =>
 			listDeletedTasks({

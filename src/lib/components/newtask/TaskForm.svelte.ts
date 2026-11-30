@@ -1,19 +1,21 @@
-import { createDraftAttachments } from "#lib/state/attachments/attachments.svelte.ts";
-import { useBoard } from "#lib/state/board.svelte.ts";
-import { createTaskFinder } from "#lib/state/tasks/task-finder.svelte.ts";
-import type { TaskEditor } from "#lib/state/tasks/task-editor.ts";
+import { untrack } from "svelte";
+import { SvelteSet } from "svelte/reactivity";
 import { matchesHotkey } from "#lib/hotkeys/hotkeys.ts";
 import { taskHrefFor } from "#lib/navigation/href.ts";
+import { createDraftAttachments } from "#lib/state/attachments/attachments.svelte.ts";
+import { useBoard } from "#lib/state/board.svelte.ts";
+import type { TaskEditor } from "#lib/state/tasks/task-editor.ts";
+import { createTaskFinder } from "#lib/state/tasks/task-finder.svelte.ts";
 import type { UploadFailure } from "#lib/tasks/attachments/attachments.ts";
-import { messageOf } from "#lib/tasks/presentation/display.ts";
 import {
 	draftHasContent,
 	epicsForProject,
 	fitDraftToProjects,
-	validateTaskDraft,
 	type TaskFieldValues,
 	type TaskPatch,
+	validateTaskDraft,
 } from "#lib/tasks/fields/fields.ts";
+import { messageOf } from "#lib/tasks/presentation/display.ts";
 import {
 	applyLinkJobs,
 	emptyLinkDraft,
@@ -24,8 +26,6 @@ import {
 	type TaskLinkDraft,
 } from "#lib/tasks/relations/links.ts";
 import { CLOSED_STATUSES, INBOX_PROJECT_ID, type Task } from "#lib/types.ts";
-import { SvelteSet } from "svelte/reactivity";
-import { untrack } from "svelte";
 
 export interface TaskFormProps {
 	initialProject?: string;
@@ -41,6 +41,7 @@ export function createTaskForm(props: TaskFormProps) {
 		scopes,
 		tags,
 		data,
+		projectData: projectDataStore,
 		stats,
 		draft: draftStore,
 		ui,
@@ -89,8 +90,8 @@ export function createTaskForm(props: TaskFormProps) {
 
 	let draft = $state<TaskFieldValues>(blankDraft());
 	let links = $state<TaskLinkDraft>(emptyLinkDraft());
-	const finder = createTaskFinder();
-	const projectData = $derived(data.of(draft.project_id));
+	const finder = createTaskFinder(data);
+	const projectData = $derived(projectDataStore.of(draft.project_id));
 	const projectRepo = $derived(
 		projects.find((project) => project.id === draft.project_id)?.repo ?? null,
 	);
@@ -171,7 +172,7 @@ export function createTaskForm(props: TaskFormProps) {
 	}
 
 	$effect(() => {
-		data.ensure(draft.project_id);
+		projectDataStore.ensure(draft.project_id);
 	});
 
 	$effect(() => {

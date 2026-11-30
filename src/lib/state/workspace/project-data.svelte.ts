@@ -1,7 +1,7 @@
 import { SvelteMap } from "svelte/reactivity";
 import { getTaskOptions } from "#lib/api/tasks/options.ts";
 import { getTags } from "#lib/api/workspace/tags.ts";
-import { type DataCell, data } from "#lib/data/data.svelte.ts";
+import { type DataCell, type DataLayer } from "#lib/data/data.svelte.ts";
 import type { TagEntry } from "#lib/state/tags/tags.svelte.ts";
 import type { Task } from "#lib/types.ts";
 
@@ -10,7 +10,7 @@ export interface ProjectData {
 	tags: TagEntry[];
 }
 
-export function createProjectData() {
+export function createProjectData(data: DataLayer) {
 	const entries = new SvelteMap<string, DataCell<ProjectData>>();
 	const pending: Record<string, boolean> = {};
 

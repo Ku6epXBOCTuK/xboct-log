@@ -10,7 +10,6 @@
 	import MoveAttachmentDialog from "#lib/components/attachments/MoveAttachmentDialog.svelte";
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
 	import ImageViewer from "#lib/components/ui/ImageViewer.svelte";
-	import { data } from "#lib/data/data.svelte.ts";
 	import { openExternal } from "#lib/host/embed.ts";
 	import { deletedMediaHref } from "#lib/navigation/href.ts";
 	import { useBoard } from "#lib/state/board.svelte.ts";
@@ -22,7 +21,7 @@
 	import Paperclip from "~icons/lucide/paperclip";
 	import Trash2 from "~icons/lucide/trash-2";
 
-	const { fresh } = useBoard();
+	const { data, fresh } = useBoard();
 
 	let items = $state<DeletedAttachment[]>([]);
 	let loaded = $state(false);

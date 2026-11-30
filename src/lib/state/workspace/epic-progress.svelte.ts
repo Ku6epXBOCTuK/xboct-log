@@ -1,13 +1,13 @@
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { getTask } from "#lib/api/tasks/tasks.ts";
-import { type DataCell, data } from "#lib/data/data.svelte.ts";
+import { type DataCell, type DataLayer } from "#lib/data/data.svelte.ts";
 import {
 	type EpicProgress,
 	epicProgress,
 } from "#lib/tasks/progress/epic-progress.ts";
 
-export function createEpicProgress() {
+export function createEpicProgress(data: DataLayer) {
 	const entries = new SvelteMap<string, DataCell<EpicProgress | null>>();
 	const tracked: Record<string, boolean> = {};
 

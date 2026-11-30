@@ -13,9 +13,10 @@
 	}
 
 	let { initialDocumentId }: Props = $props();
-	const { fresh } = useBoard();
+	const { data, fresh } = useBoard();
 	const project = $derived(page.params.project ?? null);
 	const store = createDocumentPage({
+		data,
 		project: () => project,
 		initialDocumentId: () => initialDocumentId,
 	});

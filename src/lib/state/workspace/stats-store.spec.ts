@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createDataLayer } from "#lib/data/data.svelte.ts";
 import type { Task } from "#lib/types.ts";
 
 const getTaskStats = vi.fn();
@@ -56,7 +57,7 @@ describe("stats store", () => {
 	});
 
 	it("starts empty until the first load", () => {
-		const store = createStatsStore();
+		const store = createStatsStore(createDataLayer());
 
 		expect(store.activeTasks).toBe(0);
 		expect(store.summary).toEqual({
@@ -70,7 +71,7 @@ describe("stats store", () => {
 	});
 
 	it("counts active tasks together with the open epics", async () => {
-		const store = createStatsStore();
+		const store = createStatsStore(createDataLayer());
 		getTaskStats.mockResolvedValue(stats);
 
 		await store.load();
@@ -92,7 +93,7 @@ describe("stats store", () => {
 	});
 
 	it("ignores a response that a newer request overtook", async () => {
-		const store = createStatsStore();
+		const store = createStatsStore(createDataLayer());
 		let resolveSlow: (value: unknown) => void = () => {};
 		getTaskStats
 			.mockImplementationOnce(
@@ -115,7 +116,7 @@ describe("stats store", () => {
 	});
 
 	it("keeps the previous numbers when a reload fails", async () => {
-		const store = createStatsStore();
+		const store = createStatsStore(createDataLayer());
 		getTaskStats.mockResolvedValueOnce(stats);
 		await store.load();
 		getTaskStats.mockRejectedValueOnce(new Error("offline"));

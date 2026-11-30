@@ -6,7 +6,7 @@ import type {
 	PlanWithCounts,
 	TextRevision,
 } from "#lib/api/plans/plans.ts";
-import { data } from "#lib/data/data.svelte.ts";
+import type { DataLayer } from "#lib/data/data.svelte.ts";
 import { taskHref } from "#lib/navigation/href.ts";
 import { planProgress } from "#lib/tasks/progress/plan-progress.ts";
 import type { Task } from "#lib/types.ts";
@@ -18,7 +18,7 @@ import type { PlanData, PlansState } from "./types.ts";
 
 export type { PlanField, PlanStatusFilter } from "./types.ts";
 
-export function createPlanStore(onMutate?: () => void) {
+export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 	const state = $state<PlansState>({
 		showDeleted: false,
 		deletedLoaded: false,
@@ -57,6 +57,7 @@ export function createPlanStore(onMutate?: () => void) {
 	});
 
 	const store: PlanData = {
+		data,
 		plans: data.entities<PlanWithCounts>("plans", mergePlan),
 		deleted: data.entities<Plan>("plans:deleted"),
 		listIds: data.cell<string[]>("plans:ids", []),

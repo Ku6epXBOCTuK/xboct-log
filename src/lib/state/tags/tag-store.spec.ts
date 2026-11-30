@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createDataLayer } from "#lib/data/data.svelte.ts";
 import { createTagStore } from "#lib/state/tags/tags.svelte.ts";
 
 const dictionary = [
@@ -10,7 +11,7 @@ const dictionary = [
 
 describe("tag store", () => {
 	it("puts the tags of the project first, by their own count", () => {
-		const store = createTagStore(dictionary, ["ui", "bug"]);
+		const store = createTagStore(createDataLayer(), dictionary, ["ui", "bug"]);
 		const scope = [
 			{ tag: "ui", count: 2, active: 1 },
 			{ tag: "bug", count: 5, active: 0 },
@@ -25,7 +26,7 @@ describe("tag store", () => {
 	});
 
 	it("keeps the tags that only closed tasks carry", () => {
-		const store = createTagStore(dictionary, []);
+		const store = createTagStore(createDataLayer(), dictionary, []);
 
 		expect(store.picker([]).suggestions).toEqual([
 			"enhancement",
@@ -36,7 +37,11 @@ describe("tag store", () => {
 	});
 
 	it("suggests the dictionary tags no task carries, last and by name", () => {
-		const store = createTagStore(dictionary, ["zzz", "bug", "aaa"]);
+		const store = createTagStore(createDataLayer(), dictionary, [
+			"zzz",
+			"bug",
+			"aaa",
+		]);
 
 		expect(store.picker([]).suggestions).toEqual([
 			"enhancement",
@@ -49,7 +54,7 @@ describe("tag store", () => {
 	});
 
 	it("breaks ties by name", () => {
-		const store = createTagStore([], []);
+		const store = createTagStore(createDataLayer(), [], []);
 
 		expect(
 			store.picker([
@@ -60,20 +65,23 @@ describe("tag store", () => {
 	});
 
 	it("treats a tag named after a prototype member as unused", () => {
-		const store = createTagStore([], ["constructor", "aaa"]);
+		const store = createTagStore(createDataLayer(), [], ["constructor", "aaa"]);
 
 		expect(store.picker([]).suggestions).toEqual(["aaa", "constructor"]);
 	});
 
 	it("reports only the counts of the project", () => {
-		const store = createTagStore(dictionary, []);
+		const store = createTagStore(createDataLayer(), dictionary, []);
 		const scope = [{ tag: "ui", count: 2, active: 1 }];
 
 		expect(store.picker(scope).counts).toEqual({ ui: 2 });
 	});
 
 	it("exposes the dictionary names", () => {
-		const store = createTagStore(dictionary, ["bug", "idea"]);
+		const store = createTagStore(createDataLayer(), dictionary, [
+			"bug",
+			"idea",
+		]);
 
 		expect(store.dictionary).toEqual(["bug", "idea"]);
 	});

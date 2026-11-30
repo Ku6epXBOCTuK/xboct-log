@@ -1,5 +1,5 @@
 import { getTaskStats } from "#lib/api/tasks/stats.ts";
-import { data } from "#lib/data/data.svelte.ts";
+import type { DataLayer } from "#lib/data/data.svelte.ts";
 import {
 	activeCount,
 	emptyCounts,
@@ -9,10 +9,13 @@ import {
 } from "#lib/tasks/presentation/counts.ts";
 import type { EpicSummary } from "#lib/types.ts";
 
-export function createStatsStore(initial?: {
-	counts?: StatusCounts;
-	epics?: EpicSummary[];
-}) {
+export function createStatsStore(
+	data: DataLayer,
+	initial?: {
+		counts?: StatusCounts;
+		epics?: EpicSummary[];
+	},
+) {
 	const counts = data.cell<StatusCounts>(
 		"stats:counts",
 		initial?.counts ?? emptyCounts(),

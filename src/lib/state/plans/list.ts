@@ -6,7 +6,7 @@ import {
 	getPlans,
 	restorePlan,
 } from "#lib/api/plans/plans.ts";
-import { data, dataKey } from "#lib/data/data.svelte.ts";
+import { dataKey } from "#lib/data/data.svelte.ts";
 import { FILTER_STATUSES, listedPlan, withCounts } from "./helpers.ts";
 import type { PlanData, PlanStatusFilter, PlansState } from "./types.ts";
 
@@ -59,7 +59,7 @@ export function createPlanList(
 			state.query.trim(),
 		);
 		try {
-			await data.load(
+			await store.data.load(
 				key,
 				() =>
 					getPlans({
@@ -82,7 +82,7 @@ export function createPlanList(
 
 	async function reloadDeletedPlans(): Promise<void> {
 		try {
-			await data.load(
+			await store.data.load(
 				dataKey("plans", "deleted"),
 				() => getDeletedPlans({}),
 				(items) => {

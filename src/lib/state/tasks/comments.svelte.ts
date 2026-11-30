@@ -1,10 +1,10 @@
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { listComments } from "#lib/api/tasks/comments.ts";
-import { type DataCell, data } from "#lib/data/data.svelte.ts";
+import type { DataCell, DataLayer } from "#lib/data/data.svelte.ts";
 import type { Comment } from "#lib/types.ts";
 
-export function createCommentsStore() {
+export function createCommentsStore(data: DataLayer) {
 	const lists = new SvelteMap<string, DataCell<Comment[]>>();
 	const loaded = $state<Record<string, boolean>>({});
 	let watched: string | null = null;

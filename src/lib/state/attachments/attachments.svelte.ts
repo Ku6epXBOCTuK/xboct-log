@@ -5,7 +5,7 @@ import {
 	moveTaskAttachment,
 	removeTaskAttachment,
 } from "#lib/api/tasks/attachments.ts";
-import { data } from "#lib/data/data.svelte.ts";
+import type { DataLayer } from "#lib/data/data.svelte.ts";
 import { createAttachmentFlash } from "#lib/state/attachments/attachment-flash.svelte.ts";
 import { createAttachmentNotice } from "#lib/state/attachments/attachment-notice.svelte.ts";
 import type { TaskStore } from "#lib/state/tasks/tasks.svelte.ts";
@@ -125,6 +125,7 @@ export function createDraftAttachments() {
 }
 
 export function createSavedAttachments(
+	data: DataLayer,
 	getTask: () => Task | null,
 	getTasks: () => TaskStore,
 ) {
