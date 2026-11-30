@@ -1,26 +1,7 @@
 import type { Filters } from "#lib/state/ui/filters.svelte.ts";
 import { isExactTerm, parseSearchQuery } from "#lib/tasks/query/search.ts";
-import type { TaskSortKey } from "#lib/tasks/query/sort.ts";
+import type { SortOrder, TaskSortKey } from "#lib/tasks/query/sort.ts";
 import type { Priority, Status } from "#lib/types.ts";
-
-type ServerSort =
-	| "updated_at"
-	| "created_at"
-	| "closed_at"
-	| "priority"
-	| "status"
-	| "project"
-	| "number";
-
-const SERVER_SORT: Record<TaskSortKey, ServerSort> = {
-	priority: "priority",
-	status: "status",
-	created: "created_at",
-	updated: "updated_at",
-	closed: "closed_at",
-	project: "project",
-	id: "number",
-};
 
 export interface TaskQueryArgs {
 	project_id?: string;
@@ -34,8 +15,8 @@ export interface TaskQueryArgs {
 	q_any?: string[];
 	number_exact?: number[];
 	id_exact?: string[];
-	sort: ServerSort;
-	order: "asc" | "desc";
+	sort: TaskSortKey;
+	order: SortOrder;
 	page: number;
 }
 
@@ -75,7 +56,7 @@ export function buildTaskQuery(
 	projectPrefix?: string,
 ): TaskQueryArgs {
 	const args: TaskQueryArgs = {
-		sort: SERVER_SORT[filters.sortKey],
+		sort: filters.sortKey,
 		order: filters.sortOrder,
 		page,
 	};

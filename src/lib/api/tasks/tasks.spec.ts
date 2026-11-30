@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-	getTasks,
-	listDeletedTasks,
-	updateTask,
-} from "#lib/api/tasks/tasks.ts";
+import { getTasks, updateTask } from "#lib/api/tasks/tasks.ts";
 
 const { post, reply } = vi.hoisted(() => ({
 	post: vi.fn(),
@@ -67,12 +63,22 @@ describe("task list requests", () => {
 		expect(bodyOf(0)).toEqual({ limit: 1000 });
 	});
 
-	it("asks for a deleted page without extra fields", async () => {
-		await listDeletedTasks({ page: 2, project_id: "log", q: "gone" });
+	it("asks for a sorted deleted page through tasks_list", async () => {
+		await getTasks({
+			page: 2,
+			project_id: "log",
+			q: "gone",
+			deleted_only: true,
+			sort: "number",
+			order: "desc",
+		});
 
 		expect(bodyOf(0)).toEqual({
 			project_id: "log",
 			q: "gone",
+			deleted_only: true,
+			sort: "number",
+			order: "desc",
 			offset: 50,
 			limit: 50,
 		});

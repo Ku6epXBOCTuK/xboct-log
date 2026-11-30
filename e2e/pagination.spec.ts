@@ -37,6 +37,62 @@ test("the UI uses the server page size and shows every task once", async ({
 	expect(new Set([...first, ...second]).size).toBe(74);
 });
 
+test("the deleted page sorts by id in both directions", async ({
+	page,
+	request,
+}) => {
+	const deletedProject = `${f.project}-deleted`;
+	await f.callTool(request, "projects_create", {
+		project_id: deletedProject,
+		name: "Deleted",
+		prefix: `${f.prefix}D`,
+	});
+
+	for (let index = 0; index < 5; index += 1) {
+		const created = await f.callTool<{ id: string }>(request, "tasks_create", {
+			project_id: deletedProject,
+			title: `Deleted task ${index + 1}`,
+			status: "open",
+		});
+		await f.callTool(request, "tasks_delete", { task_id: created.id });
+	}
+
+	await page.goto(`/deleted/project/${deletedProject}`);
+	await expect(page.locator("tr[data-task-id]")).toHaveCount(5);
+
+	const sortById = page.locator('button.sort-button[title="Sort by ID"]');
+	const numbers = async () => {
+		const ids = await page
+			.locator("tr[data-task-id]")
+			.evaluateAll((rows) =>
+				rows
+					.filter((row) => row.textContent?.includes("Deleted task"))
+					.map((row) => row.getAttribute("data-task-id") ?? ""),
+			);
+		return ids.map((id) => Number(id.split("-")[1]));
+	};
+
+	await sortById.click();
+	await expect
+		.poll(async () => {
+			const values = await numbers();
+			return values.every(
+				(value, index) => index === 0 || values[index - 1] >= value,
+			);
+		})
+		.toBe(true);
+
+	await sortById.click();
+	await expect
+		.poll(async () => {
+			const values = await numbers();
+			return values.every(
+				(value, index) => index === 0 || values[index - 1] <= value,
+			);
+		})
+		.toBe(true);
+});
+
 test("paged rows show the blocked reason and no epic badge on plain tasks", async ({
 	page,
 	request,

@@ -1,10 +1,10 @@
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import type { ScopeStore } from "#lib/state/workspace/scopes.svelte.ts";
-	import { openBlocked, openBlockers } from "#lib/tasks/relations/blocking.ts";
 	import { collectEpicProgress } from "#lib/tasks/progress/filter.ts";
 	import type { SortOrder, TaskSortKey } from "#lib/tasks/query/sort.ts";
+	import { openBlocked, openBlockers } from "#lib/tasks/relations/blocking.ts";
 	import type { EpicSummary, Project, Task } from "#lib/types.ts";
-	import type { Snippet } from "svelte";
 	import ArrowDown from "~icons/lucide/arrow-down";
 	import ArrowUp from "~icons/lucide/arrow-up";
 	import ArrowUpDown from "~icons/lucide/arrow-up-down";
@@ -107,7 +107,7 @@
 	<table>
 		<thead>
 			<tr>
-				{@render sortHeader("id", "ID", "id-col")}
+				{@render sortHeader("number", "ID", "id-col")}
 				{#if showProject}
 					{@render sortHeader(
 						"project",
@@ -126,9 +126,13 @@
 					"priority-col optional-column",
 				)}
 				<th class="est-col optional-column">Est</th>
-				{@render sortHeader("created", "Created", "date-col optional-column")}
+				{@render sortHeader(
+					"created_at",
+					"Created",
+					"date-col optional-column",
+				)}
 				<th class="date-col optional-column">Due</th>
-				{@render sortHeader("closed", "Closed", "date-col optional-column")}
+				{@render sortHeader("closed_at", "Closed", "date-col optional-column")}
 				{#if action}
 					<th class="action-col"></th>
 				{/if}

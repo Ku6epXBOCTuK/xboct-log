@@ -156,6 +156,7 @@ test("the task table sorts by id in both directions", async ({ page }) => {
 
 test("an attachment is uploaded and removed", async ({ page }) => {
 	await page.goto(`/tasks/project/${project}`);
+	await page.waitForLoadState("networkidle");
 	await page.locator(`[data-task-id="${created.attachable}"]`).click();
 	const panel = page.getByRole("complementary", { name: "Task details" });
 	const file = `note-${suffix}.txt`;

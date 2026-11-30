@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Filters } from "#lib/state/ui/filters.svelte.ts";
-import { DEFAULT_STATUSES, STATUSES } from "#lib/types.ts";
 import { buildTaskQuery } from "#lib/tasks/query/query.ts";
+import { DEFAULT_STATUSES, STATUSES } from "#lib/types.ts";
 
 function filters(overrides: Partial<Filters> = {}): Filters {
 	return {
@@ -12,7 +12,7 @@ function filters(overrides: Partial<Filters> = {}): Filters {
 		scope: "any",
 		query: "",
 		selectedTags: [],
-		sortKey: "updated",
+		sortKey: "updated_at",
 		sortOrder: "desc",
 		page: 1,
 		...overrides,

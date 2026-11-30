@@ -5,15 +5,8 @@ import type { NewTask, TaskPatch, TasksByIds } from "#lib/api/types.ts";
 import type { ClosedReason, Task } from "#lib/types.ts";
 
 type TasksListBody = Body<"tasks_list">;
-type DeletedListBody = Body<"tasks_deleted_list">;
 
 export type TaskQueryInput = Omit<TasksListBody, "offset" | "fields"> & {
-	page?: number;
-};
-export type DeletedTaskQueryInput = Omit<
-	DeletedListBody,
-	"offset" | "fields"
-> & {
 	page?: number;
 };
 
@@ -55,18 +48,6 @@ export async function getTasks(input: TaskQueryInput): Promise<TaskPage> {
 	return requireTaskPage(
 		unwrap(await client.POST(apiPath("tasks_list"), { body })),
 		"tasks_list",
-	);
-}
-
-export async function listDeletedTasks(
-	input: DeletedTaskQueryInput,
-): Promise<TaskPage> {
-	const { page, limit, ...filters } = input;
-	const paging = page === undefined ? { limit: limit ?? 50 } : pagePaging(page);
-	const body: DeletedListBody = { ...filters, ...paging };
-	return requireTaskPage(
-		unwrap(await client.POST(apiPath("tasks_deleted_list"), { body })),
-		"tasks_deleted_list",
 	);
 }
 

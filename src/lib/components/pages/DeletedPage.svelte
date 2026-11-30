@@ -1,6 +1,6 @@
 <script lang="ts">
 	import IconButton from "@ku6epxboctuk/ui-kit/components/IconButton.svelte";
-	import { listDeletedTasks, restoreTask } from "#lib/api/tasks/tasks.ts";
+	import { getTasks, restoreTask } from "#lib/api/tasks/tasks.ts";
 	import DeletedAttachments from "#lib/components/attachments/DeletedAttachments.svelte";
 	import SearchBar from "#lib/components/filters/SearchBar.svelte";
 	import AppBar from "#lib/components/layout/AppBar.svelte";
@@ -17,7 +17,6 @@
 	import {
 		defaultOrderFor,
 		type SortOrder,
-		sortTasks,
 		type TaskSortKey,
 	} from "#lib/tasks/query/sort.ts";
 	import type { Task } from "#lib/types.ts";
@@ -30,7 +29,7 @@
 	let error = $state("");
 	let busy = $state("");
 	let tab = $state<"tasks" | "attachments">("tasks");
-	let sortKey = $state<TaskSortKey>("updated");
+	let sortKey = $state<TaskSortKey>("updated_at");
 	let sortOrder = $state<SortOrder>("desc");
 
 	const search = createDebouncedValue("");
@@ -39,24 +38,19 @@
 		data,
 		"deleted-tasks",
 		(page) =>
-			listDeletedTasks({
+			getTasks({
+				deleted_only: true,
 				project_id: filters.activeProject ?? undefined,
 				q: search.applied === "" ? undefined : search.applied,
+				sort: sortKey,
+				order: sortOrder,
 				page,
 			}),
 		LIMIT,
 	);
 
-	const projectNames = $derived(
-		new Map(projects.all.map((project) => [project.id, project.name])),
-	);
-
 	const activeProjectName = $derived(
 		projects.all.find((project) => project.id === filters.activeProject)?.name,
-	);
-
-	const visible = $derived(
-		sortTasks(paged.items, sortKey, sortOrder, { projectNames }),
 	);
 
 	$effect(() => {
@@ -158,7 +152,7 @@
 			<p class="empty">Loading…</p>
 		{:else}
 			<TaskTable
-				tasks={visible}
+				tasks={paged.items}
 				allTasks={paged.items}
 				{scopes}
 				projects={projects.all}
