@@ -33,26 +33,43 @@ function retryable(error: unknown): boolean {
 	);
 }
 
-async function timedFetch(request: Request): Promise<Response> {
-	for (let attempt = 0; ; attempt++) {
-		try {
-			const response = await globalThis.fetch(request.clone(), {
-				signal: AbortSignal.timeout(TIMEOUT_MS),
-			});
-			reportReachable();
-			return response;
-		} catch (error) {
-			if (attempt >= RETRY_DELAYS_MS.length || !retryable(error)) {
-				reportUnreachable();
-				throw error;
+export interface TimedFetchOptions {
+	fetch?: typeof fetch;
+	timeoutMs?: number;
+	retryDelaysMs?: readonly number[];
+}
+
+export function createTimedFetch(
+	options: TimedFetchOptions = {},
+): (input: Request) => Promise<Response> {
+	const base = options.fetch ?? globalThis.fetch;
+	const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
+	const retryDelaysMs = options.retryDelaysMs ?? RETRY_DELAYS_MS;
+
+	return async (request) => {
+		const caller = request.signal;
+		for (let attempt = 0; ; attempt++) {
+			const signal = AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)]);
+			try {
+				const response = await base(request.clone(), { signal });
+				reportReachable();
+				return response;
+			} catch (error) {
+				if (caller.aborted) {
+					throw error;
+				}
+				if (attempt >= retryDelaysMs.length || !retryable(error)) {
+					reportUnreachable();
+					throw error;
+				}
+				await delay(retryDelaysMs[attempt]);
 			}
-			await delay(RETRY_DELAYS_MS[attempt]);
 		}
-	}
+	};
 }
 
 export const client = createClient<paths>({
-	fetch: timedFetch,
+	fetch: createTimedFetch(),
 	headers: { [CLIENT_HEADER]: CLIENT_ID },
 });
 

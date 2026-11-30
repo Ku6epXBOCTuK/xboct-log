@@ -76,13 +76,14 @@ core/ops DTO  ──▶  openapi.json  ──openapi-typescript──▶  src/li
                                                            └─▶ openapi-fetch
 ```
 
-`src/lib/api/client.ts` — `openapi-fetch` с таймаутом, заголовком
-`x-xboct-client` и `ApiError {status, kind, message}`. Обёртки в `src/lib/api/`
-повторяют имена прежних remote-функций, поэтому сторы и компоненты не были
-переписаны. `pnpm contract:generate` вызывается автоматически перед `check`,
-`build` и `dev`, поэтому `schema.d.ts` и `enums.ts` не хранятся в репозитории и
-не могут разойтись с реестром операций. Правила статусов, ранги и служебные
-константы живут в `core::constants` и попадают в JS через расширение
+`src/lib/api/system/client.ts` — `openapi-fetch` с таймаутом, заголовком
+`x-xboct-client` и `ApiError {status, kind, message}`. Таймаут и ретраи задаёт
+только `createTimedFetch`: глобальной подмены `fetch` в приложении нет. Обёртки
+в `src/lib/api/` повторяют имена прежних remote-функций, поэтому сторы и
+компоненты не были переписаны. `pnpm contract:generate` вызывается автоматически
+перед `check`, `build` и `dev`, поэтому `schema.d.ts` и `enums.ts` не хранятся в
+репозитории и не могут разойтись с реестром операций. Правила статусов, ранги и
+служебные константы живут в `core::constants` и попадают в JS через расширение
 `x-xboct-constants`: SPA не содержит их собственных копий. CLI для генерации
 собирается в отдельном target-dir (`.tmp/contract/target`): dev-сервер держит
 debug-`.exe` из общего таргета, и Windows не даёт его перезаписать во время
