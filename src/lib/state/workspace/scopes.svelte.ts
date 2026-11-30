@@ -1,9 +1,11 @@
 import {
 	createScope as createScopeRemote,
 	deleteScope as deleteScopeRemote,
+	getScopedProjectIds,
+	getScopes,
 	updateScope as updateScopeRemote,
 } from "#lib/api/workspace/projects.ts";
-import { data } from "#lib/data/data.svelte.ts";
+import { data, dataKey } from "#lib/data/data.svelte.ts";
 import type { ProjectFilter, Scope } from "#lib/types.ts";
 
 export interface NewScopeInput {
@@ -19,8 +21,9 @@ function sortScopes(scopes: Scope[]): Scope[] {
 	);
 }
 
-export function createScopeStore(initial: Scope[]) {
+export function createScopeStore(initial: Scope[] = []) {
 	const scopes = data.cell<Scope[]>("scopes:all", sortScopes(initial));
+	let loaded = $state(false);
 
 	const byProject = $derived.by(() => {
 		const map: Record<string, Scope[]> = {};
@@ -40,6 +43,36 @@ export function createScopeStore(initial: Scope[]) {
 		);
 	}
 
+	function replaceProject(projectId: string, next: Scope[]) {
+		scopes.set(
+			sortScopes([
+				...scopes.value.filter((scope) => scope.project_id !== projectId),
+				...next,
+			]),
+		);
+	}
+
+	async function load(force = false) {
+		await data.load(
+			dataKey("scopes", "project-ids"),
+			() => getScopedProjectIds({}),
+			async (ids) => {
+				await Promise.all(
+					ids.map((id) =>
+						data.load(
+							dataKey("scopes", id),
+							() => getScopes({ project_id: id }),
+							(list) => replaceProject(id, list),
+							force,
+						),
+					),
+				);
+				loaded = true;
+			},
+			force,
+		);
+	}
+
 	return {
 		get all() {
 			return scopes.value;
@@ -47,17 +80,14 @@ export function createScopeStore(initial: Scope[]) {
 		get byProject() {
 			return byProject;
 		},
+		get loaded() {
+			return loaded;
+		},
+		load,
 		replaceAll(next: Scope[]) {
 			scopes.set(sortScopes(next));
 		},
-		replaceProject(projectId: string, next: Scope[]) {
-			scopes.set(
-				sortScopes([
-					...scopes.value.filter((scope) => scope.project_id !== projectId),
-					...next,
-				]),
-			);
-		},
+		replaceProject,
 		listFor(projectId: ProjectFilter) {
 			return projectId === null ? scopes.value : (byProject[projectId] ?? []);
 		},

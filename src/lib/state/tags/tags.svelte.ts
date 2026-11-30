@@ -41,12 +41,16 @@ function byCount(
 	return difference !== 0 ? difference : left.localeCompare(right);
 }
 
-export function createTagStore(initial: TagEntry[], initialNames: string[]) {
+export function createTagStore(
+	initial: TagEntry[] = [],
+	initialNames: string[] = [],
+) {
 	const entries = data.cell<TagEntry[]>("tags:entries", initial);
 	const names = data.cell<string[]>("tags:dictionary", initialNames);
 	const inventory = data.cell<TagInventoryEntry[]>("tags:inventory", []);
+	let loaded = $state(false);
 
-	async function load() {
+	async function load(force = false) {
 		await data.load(
 			"tags",
 			async () =>
@@ -59,8 +63,9 @@ export function createTagStore(initial: TagEntry[], initialNames: string[]) {
 				entries.set(ranked.items);
 				names.set(dictionary.items);
 				inventory.set(full.items);
+				loaded = true;
 			},
-			true,
+			force,
 		);
 	}
 
@@ -100,20 +105,24 @@ export function createTagStore(initial: TagEntry[], initialNames: string[]) {
 		get inventory() {
 			return inventory.value;
 		},
+		get loaded() {
+			return loaded;
+		},
+		load,
 		async refresh() {
-			await load();
+			await load(true);
 		},
 		async create(name: string) {
 			await createTag({ name });
-			await load();
+			await load(true);
 		},
 		async setArchived(name: string, archived: boolean) {
 			await updateTag({ name, patch: { archived } });
-			await load();
+			await load(true);
 		},
 		async rename(name: string, newName: string) {
 			await renameTagCommand({ name, new_name: newName });
-			await load();
+			await load(true);
 		},
 		picker,
 	};

@@ -10,9 +10,8 @@ const COALESCE_MS = 300;
 const COALESCE_MAX_MS = 1000;
 
 const COUNTERS = "counters" as const;
-const NAVIGATION = "navigation" as const;
 
-type Target = Entity | typeof COUNTERS | typeof NAVIGATION;
+type Target = Entity | typeof COUNTERS;
 
 const DEPENDENCIES: Record<Entity, readonly Target[]> = {
 	tasks: ["plans", "projects", "scopes", "tags", COUNTERS],
@@ -149,21 +148,14 @@ export function createFreshness(): Freshness {
 			) {
 				return;
 			}
-			const entity = change.entity as Entity;
-			invalidate(
-				entity === "projects"
-					? [...expand([entity]), NAVIGATION]
-					: expand([entity]),
-			);
+			invalidate(expand([change.entity as Entity]));
 		});
-		source.addEventListener("sync", () =>
-			invalidate([...expand(ENTITIES), NAVIGATION]),
-		);
+		source.addEventListener("sync", () => invalidate(expand(ENTITIES)));
 		source.addEventListener("reset", () => reloadApp());
 
 		function handleVisibility(): void {
 			if (document.visibilityState === "visible") {
-				invalidate([...expand(ENTITIES), NAVIGATION]);
+				invalidate(expand(ENTITIES));
 			}
 		}
 		document.addEventListener("visibilitychange", handleVisibility);

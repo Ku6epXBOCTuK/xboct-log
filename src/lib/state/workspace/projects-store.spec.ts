@@ -61,31 +61,33 @@ describe("project store", () => {
 		expect(store.all.map((item) => item.id)).toEqual(["alpha"]);
 	});
 
-	it("runs the created hook after the project lands in the store", async () => {
-		const seen: string[][] = [];
-		const store = createProjectStore([], () => {
-			seen.push(store.all.map((item) => item.id));
-		});
-		createProject.mockResolvedValue(project("beta"));
+	it("marks the store as loaded when the data is committed", async () => {
+		const store = createProjectStore([]);
+		getProjects.mockResolvedValue([project("alpha")]);
 
-		await store.create({ id: "beta", name: "beta", prefix: "BET" });
+		expect(store.loaded).toBe(false);
+		await store.load();
 
-		expect(seen).toEqual([["beta"]]);
+		expect(store.loaded).toBe(true);
 	});
 
-	it("keeps the created project when the created hook fails", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const store = createProjectStore([], () => {
-			throw new Error("offline");
-		});
-		createProject.mockResolvedValue(project("beta"));
+	it("deduplicates an initial load with a reload already in flight", async () => {
+		let resolve: (value: ReturnType<typeof project>[]) => void = () => {};
+		getProjects.mockImplementation(
+			() =>
+				new Promise((done) => {
+					resolve = done;
+				}),
+		);
+		const store = createProjectStore([]);
 
-		await expect(
-			store.create({ id: "beta", name: "beta", prefix: "BET" }),
-		).resolves.toMatchObject({ id: "beta" });
-		expect(store.all.map((item) => item.id)).toEqual(["beta"]);
-		expect(warn).toHaveBeenCalled();
-		warn.mockRestore();
+		const first = store.load();
+		const second = store.load();
+		resolve([project("alpha")]);
+		await Promise.all([first, second]);
+
+		expect(getProjects).toHaveBeenCalledTimes(1);
+		expect(store.loaded).toBe(true);
 	});
 
 	it("keeps counters when an update returns a project without them", async () => {

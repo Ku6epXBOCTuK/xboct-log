@@ -1,6 +1,4 @@
 import { getContext, setContext } from "svelte";
-import { getScopedProjectIds, getScopes } from "#lib/api/workspace/projects.ts";
-import { dataKey, data as dataLayer } from "#lib/data/data.svelte.ts";
 import { listHref } from "#lib/navigation/href.ts";
 import { parsePath } from "#lib/navigation/paths.ts";
 import {
@@ -11,7 +9,7 @@ import {
 import { createHealth } from "#lib/state/connection/health.svelte.ts";
 import { createFreshness } from "#lib/state/connection/live.ts";
 import { createDraftStore } from "#lib/state/drafts/draft.svelte.ts";
-import { createTagStore, type TagEntry } from "#lib/state/tags/tags.svelte.ts";
+import { createTagStore } from "#lib/state/tags/tags.svelte.ts";
 import { createCommentsStore } from "#lib/state/tasks/comments.svelte.ts";
 import { createSelection } from "#lib/state/tasks/selection.svelte.ts";
 import { createTaskStore } from "#lib/state/tasks/tasks.svelte.ts";
@@ -24,21 +22,12 @@ import { createProjectStore } from "#lib/state/workspace/projects.svelte.ts";
 import { createScopeStore } from "#lib/state/workspace/scopes.svelte.ts";
 import { createStatsStore } from "#lib/state/workspace/stats.svelte.ts";
 import { buildTaskQuery } from "#lib/tasks/query/query.ts";
-import {
-	ENTITIES,
-	type Project,
-	type ProjectFilter,
-	type Scope,
-} from "#lib/types.ts";
-import { goto, invalidate } from "$app/navigation";
+import { ENTITIES, type Entity, type ProjectFilter } from "#lib/types.ts";
+import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
 
 export interface BoardInput {
-	projects: Project[];
-	scopes: Scope[];
-	tags: TagEntry[];
-	tagNames: string[];
 	project: ProjectFilter;
 	theme: ThemeName | null;
 }
@@ -47,20 +36,18 @@ export function createBoard(input: BoardInput) {
 	const fresh = createFreshness();
 	const health = createHealth({
 		onRecover: () => {
-			void fresh.invalidate([...ENTITIES, "navigation"], true);
+			void fresh.invalidate([...ENTITIES], true);
 		},
 	});
-	const projects = createProjectStore(input.projects, () =>
-		fresh.invalidate(["navigation"], true),
-	);
+	const projects = createProjectStore();
 	const stats = createStatsStore();
 	const tasks = createTaskStore([], 0, () =>
 		fresh.invalidate(["projects", "counters"]),
 	);
-	const scopes = createScopeStore(input.scopes);
+	const scopes = createScopeStore();
 	const data = createProjectData();
 	const epicProgress = createEpicProgress();
-	const tags = createTagStore(input.tags, input.tagNames);
+	const tags = createTagStore();
 	const comments = createCommentsStore();
 	const filters = createFilters(input.project);
 	const theme = createTheme(input.theme);
@@ -68,34 +55,25 @@ export function createBoard(input: BoardInput) {
 	const ui = createUiStore();
 	const selection = createSelection(tasks);
 
+	const loaders: Partial<Record<Entity, (force: boolean) => Promise<void>>> = {
+		projects: (force) => projects.load(force),
+		scopes: (force) => scopes.load(force),
+		tags: (force) => tags.load(force),
+	};
+
+	async function loadWorkspace(): Promise<void> {
+		await Promise.all(Object.values(loaders).map((load) => load(false)));
+	}
+
+	for (const [entity, load] of Object.entries(loaders)) {
+		fresh.register(entity as Entity, () => load(true));
+	}
+
 	fresh.register("tasks", () => tasks.refresh());
 	fresh.register("tasks", () => data.refresh());
 	fresh.register("tasks", () => epicProgress.refresh());
 	fresh.register("counters", () => stats.refresh());
-	fresh.register("projects", () => projects.refresh());
-	fresh.register("navigation", () => invalidate("app:projects"));
-	fresh.register("tags", () => tags.refresh());
 	fresh.register("comments", () => comments.refresh());
-	fresh.register("scopes", async () => {
-		await dataLayer.load(
-			dataKey("scopes", "project-ids"),
-			() => getScopedProjectIds({}),
-			async (ids) => {
-				const lists = await Promise.all(
-					ids.map((id) =>
-						dataLayer.load(
-							dataKey("scopes", id),
-							() => getScopes({ project_id: id }),
-							(list) => scopes.replaceProject(id, list),
-							true,
-						),
-					),
-				);
-				await Promise.all(lists);
-			},
-			true,
-		);
-	});
 
 	$effect.root(() => {
 		$effect(() => {
@@ -123,6 +101,7 @@ export function createBoard(input: BoardInput) {
 		});
 
 		$effect(() => {
+			if (!projects.loaded) return;
 			const prefix = projects.all.find(
 				(project) => project.id === filters.activeProject,
 			)?.prefix;
@@ -130,11 +109,42 @@ export function createBoard(input: BoardInput) {
 		});
 
 		$effect(() => {
+			if (!projects.loaded) return;
+			const id = filters.activeProject;
+			if (id === null || projects.all.some((project) => project.id === id)) {
+				return;
+			}
+			const { category } = parsePath(page.url.pathname);
+			void goto(listHref(category ?? "tasks", null), { replace: true });
+		});
+
+		$effect(() => {
 			const last = tasks.pages;
 			if (tasks.loading || last === 0 || filters.page <= last) return;
 			filters.setPage(last);
 		});
+
+		$effect(() => {
+			if (!scopes.loaded) return;
+			const current = filters.scope;
+			if (
+				typeof current === "number" &&
+				!scopes.all.some((scope) => scope.id === current)
+			) {
+				filters.scope = "any";
+			}
+		});
 	});
+
+	function start(): () => void {
+		void loadWorkspace();
+		const stopFresh = fresh.start();
+		const stopHealth = health.start();
+		return () => {
+			stopFresh();
+			stopHealth();
+		};
+	}
 
 	function setActiveProject(projectId: ProjectFilter) {
 		const { category } = parsePath(page.url.pathname);
@@ -158,6 +168,7 @@ export function createBoard(input: BoardInput) {
 		draft,
 		ui,
 		selection,
+		start,
 		setActiveProject,
 	};
 }

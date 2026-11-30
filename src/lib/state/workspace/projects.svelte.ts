@@ -14,10 +14,7 @@ export interface NewProjectInput {
 	repo?: string | null;
 }
 
-export function createProjectStore(
-	initial: Project[],
-	onCreated?: () => void | Promise<void>,
-) {
+export function createProjectStore(initial: Project[] = []) {
 	const entities = data.entities<Project>("projects", (current, next) => ({
 		...current,
 		...next,
@@ -29,6 +26,7 @@ export function createProjectStore(
 		sortProjects(initial).map((project) => project.id),
 	);
 	for (const project of initial) entities.put(project);
+	let loaded = $state(false);
 
 	const projects = $derived(
 		ids.value
@@ -51,6 +49,18 @@ export function createProjectStore(
 		ids.set(sortProjects(next).map((project) => project.id));
 	}
 
+	async function load(force = false) {
+		await data.load(
+			"projects",
+			() => getProjects({ includeArchived: true }),
+			(next) => {
+				replaceAll(next);
+				loaded = true;
+			},
+			force,
+		);
+	}
+
 	return {
 		get all() {
 			return projects;
@@ -61,25 +71,19 @@ export function createProjectStore(
 		get archived() {
 			return archived;
 		},
+		get loaded() {
+			return loaded;
+		},
 		replaceAll,
+		load,
 		async refresh() {
-			await data.load(
-				"projects",
-				() => getProjects({ includeArchived: true }),
-				(next) => replaceAll(next),
-				true,
-			);
+			await load(true);
 		},
 		async create(input: NewProjectInput) {
 			const { id, ...rest } = input;
 			const project = await createProject({ project_id: id, ...rest });
 			entities.put(project);
 			ids.set(sortProjects([...projects, project]).map((item) => item.id));
-			try {
-				await onCreated?.();
-			} catch (error) {
-				console.warn("[projects] created hook failed", error);
-			}
 			return project;
 		},
 		async rename(id: string, name: string) {

@@ -216,32 +216,17 @@ describe("createFreshness", () => {
 		expect(handlers.tasks).toHaveBeenCalledTimes(1);
 	});
 
-	it("refreshes the navigation data when another client changes the projects", async () => {
+	it("refreshes the store when another client changes the projects", async () => {
 		const fresh = createFreshness();
 		const handlers = wire(fresh);
-		const navigation = vi.fn(async () => {});
-		fresh.register("navigation", navigation);
 		fresh.start();
 
 		connected().emit("change", { entity: "projects", client: "another-tab" });
 		await vi.advanceTimersByTimeAsync(300);
 
-		expect(navigation).toHaveBeenCalledTimes(1);
 		expect(handlers.projects).toHaveBeenCalledTimes(1);
-	});
-
-	it("leaves the navigation data alone when a task changes", async () => {
-		const fresh = createFreshness();
-		const handlers = wire(fresh);
-		const navigation = vi.fn(async () => {});
-		fresh.register("navigation", navigation);
-		fresh.start();
-
-		connected().emit("change", { entity: "tasks", client: "another-tab" });
-		await vi.advanceTimersByTimeAsync(300);
-
-		expect(handlers.projects).toHaveBeenCalledTimes(1);
-		expect(navigation).not.toHaveBeenCalled();
+		expect(handlers.tasks).toHaveBeenCalledTimes(1);
+		expect(handlers.counters).toHaveBeenCalledTimes(1);
 	});
 
 	it("flushes an immediate invalidation without the coalesce window", async () => {

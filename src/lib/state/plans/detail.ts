@@ -36,6 +36,7 @@ export function createPlanDetail(
 	}
 
 	async function loadDetail(id: string, force = false): Promise<void> {
+		const editPlanIdAtStart = state.editPlanId;
 		try {
 			await Promise.all([
 				data.load(
@@ -88,7 +89,8 @@ export function createPlanDetail(
 					force,
 				),
 			]);
-			if (state.editPlanId !== id) resetEdit();
+			if (state.editPlanId === editPlanIdAtStart && editPlanIdAtStart !== id)
+				resetEdit();
 			state.failed = false;
 		} catch {
 			state.failed = true;

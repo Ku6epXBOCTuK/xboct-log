@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from "svelte";
+	import { onMount } from "svelte";
 	import SideBar from "#lib/components/layout/SideBar.svelte";
 	import OfflineBanner from "#lib/components/ui/OfflineBanner.svelte";
 	import UpdateBanner from "#lib/components/ui/UpdateBanner.svelte";
@@ -17,22 +17,16 @@
 	import "../kanban.css";
 	import type { LayoutProps } from "./$types";
 
-	let { data, children }: LayoutProps = $props();
+	let { children }: LayoutProps = $props();
 
 	const requestedTheme = page.url.searchParams.get("theme");
-	const board = untrack(() =>
-		createBoard({
-			projects: data.projects,
-			scopes: data.scopes,
-			tags: data.tags,
-			tagNames: data.tagNames,
-			project: parsePath(page.url.pathname).project,
-			theme:
-				requestedTheme === "light" || requestedTheme === "dark"
-					? requestedTheme
-					: null,
-		}),
-	);
+	const board = createBoard({
+		project: parsePath(page.url.pathname).project,
+		theme:
+			requestedTheme === "light" || requestedTheme === "dark"
+				? requestedTheme
+				: null,
+	});
 
 	provideBoard(board);
 
@@ -41,23 +35,8 @@
 	});
 
 	$effect(() => {
-		const stop = board.fresh.start();
+		const stop = board.start();
 		return stop;
-	});
-
-	$effect(() => {
-		const stop = board.health.start();
-		return stop;
-	});
-
-	$effect(() => {
-		const current = board.filters.scope;
-		if (
-			typeof current === "number" &&
-			!board.scopes.all.some((scope) => scope.id === current)
-		) {
-			board.filters.scope = "any";
-		}
 	});
 
 	$effect(() => {
