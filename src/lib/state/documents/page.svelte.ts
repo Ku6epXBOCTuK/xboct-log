@@ -1,13 +1,18 @@
+import { SvelteSet } from "svelte/reactivity";
 import {
+	createDocument,
 	type Document,
 	type DocumentKind,
 	type DocumentStatus,
+	deleteDocument,
+	getDocument,
 	getDocumentRevisions,
 	getDocuments,
+	restoreDocument,
 	type TextRevision,
+	updateDocument,
 } from "#lib/api/plans/documents.ts";
 import { type DataLayer, dataKey } from "#lib/data/data.svelte.ts";
-import { createDocumentStore } from "#lib/state/workspace/documents.svelte.ts";
 import type { ProjectFilter } from "#lib/types.ts";
 
 const KINDS: DocumentKind[] = [
@@ -26,6 +31,14 @@ const STATUSES: DocumentStatus[] = [
 	"archived",
 ];
 
+function sortDocuments(documents: Document[]): Document[] {
+	return [...documents].sort(
+		(left, right) =>
+			left.project_id.localeCompare(right.project_id) ||
+			left.key.localeCompare(right.key, undefined, { numeric: true }),
+	);
+}
+
 export interface DocumentPageOptions {
 	data: DataLayer;
 	project: () => ProjectFilter;
@@ -37,7 +50,11 @@ export function createDocumentPage({
 	project,
 	initialDocumentId,
 }: DocumentPageOptions) {
-	const store = createDocumentStore([]);
+	const entities = data.entities<Document>("documents");
+	const revisionsById = data.cell<Record<string, TextRevision[]>>(
+		"revisions:documents",
+		{},
+	);
 	const form = $state<{ title: string; kind: DocumentKind }>({
 		title: "",
 		kind: "adr",
@@ -47,24 +64,53 @@ export function createDocumentPage({
 	let failed = $state(false);
 	let appliedInitialId = $state<string | null>(null);
 	let selectedId = $state<string | null>(null);
-	let detail = $state<Document | null>(null);
-	let revisions = $state<TextRevision[]>([]);
+	let draftId = $state<string | null>(null);
+	let activeProject = $state<ProjectFilter | undefined>(undefined);
 	let saving = $state(false);
 	let failedDetail = $state(false);
 	let creating = $state(false);
 
-	const documents = $derived(store.listFor(project()));
+	const documents = $derived(
+		sortDocuments(
+			entities
+				.all()
+				.filter(
+					(document) => project() === null || document.project_id === project(),
+				),
+		),
+	);
+	const detail = $derived(
+		selectedId === null ? null : (entities.get(selectedId) ?? null),
+	);
+	const revisions = $derived(
+		selectedId === null ? [] : (revisionsById.value[selectedId] ?? []),
+	);
 	const dirty = $derived(detail !== null && draft.body !== detail.body);
 
 	async function reload(): Promise<void> {
 		const current = project();
 		const initial = initialDocumentId?.();
+		if (activeProject !== current) {
+			selectedId = null;
+			draftId = null;
+			appliedInitialId = null;
+			activeProject = current;
+		}
 		try {
 			await data.load(
 				dataKey("documents", "list", current ?? ""),
 				() => getDocuments({ project_id: current ?? undefined }),
 				(items) => {
-					store.replaceAll(items);
+					const present = new SvelteSet(items.map((item) => item.id));
+					for (const document of entities.all()) {
+						if (
+							(current === null || document.project_id === current) &&
+							!present.has(document.id)
+						) {
+							entities.remove(document.id);
+						}
+					}
+					for (const item of items) entities.put(item);
 					if (
 						initial !== undefined &&
 						appliedInitialId !== initial &&
@@ -91,9 +137,8 @@ export function createDocumentPage({
 				dataKey("documents", "revisions", id),
 				() => getDocumentRevisions({ document_id: id }),
 				(value) => {
-					revisions = value;
+					revisionsById.set({ ...revisionsById.value, [id]: value });
 				},
-				true,
 			);
 		} catch {
 			failedDetail = true;
@@ -103,13 +148,15 @@ export function createDocumentPage({
 	async function loadDetail(id: string): Promise<void> {
 		try {
 			await data.load(
-				dataKey("documents", "detail", id),
-				() => getDocuments({ project_id: project() ?? undefined }),
-				(documents) => {
-					const found = documents.find((item) => item.id === id) ?? null;
-					detail = found;
-					draft.body = found?.body ?? "";
-					failedDetail = false;
+				dataKey("documents", "record", id),
+				() => getDocument({ document_id: id }),
+				(document) => {
+					entities.put(document);
+					if (selectedId === id && draftId !== id) {
+						draft.body = document.body;
+						draftId = id;
+					}
+					if (selectedId === id) failedDetail = false;
 				},
 				true,
 			);
@@ -120,8 +167,9 @@ export function createDocumentPage({
 	}
 
 	function clearDetail(): void {
-		detail = null;
-		revisions = [];
+		selectedId = null;
+		draftId = null;
+		failedDetail = false;
 	}
 
 	async function submitNew(): Promise<void> {
@@ -130,15 +178,15 @@ export function createDocumentPage({
 		if (title === "" || current === null) return;
 		creating = true;
 		try {
-			const document = await store.create({
+			const document = await createDocument({
 				project_id: current,
 				kind: form.kind,
 				title,
 			});
+			entities.put(document);
 			form.title = "";
 			selectedId = document.id;
 			failedDetail = false;
-			await reload();
 		} catch {
 			failed = true;
 		} finally {
@@ -150,13 +198,12 @@ export function createDocumentPage({
 		if (detail === null || !dirty) return;
 		saving = true;
 		try {
-			const updated = await store.update({
+			const updated = await updateDocument({
 				document_id: detail.id,
 				patch: { body: draft.body },
 				expected_updated_at: detail.updated_at,
 			});
-			detail = updated;
-			data.touch(dataKey("documents", "detail", updated.id));
+			entities.put(updated);
 			failedDetail = false;
 			await reloadRevisions(updated.id);
 		} catch {
@@ -169,12 +216,12 @@ export function createDocumentPage({
 	async function setStatus(status: DocumentStatus): Promise<void> {
 		if (detail === null) return;
 		try {
-			detail = await store.update({
+			const updated = await updateDocument({
 				document_id: detail.id,
 				patch: { status },
 				expected_updated_at: detail.updated_at,
 			});
-			data.touch(dataKey("documents", "detail", detail.id));
+			entities.put(updated);
 			failedDetail = false;
 		} catch {
 			failedDetail = true;
@@ -184,13 +231,18 @@ export function createDocumentPage({
 	async function toggleDelete(document: Document): Promise<void> {
 		try {
 			if (document.deleted_at === null) {
-				await store.destroy(document.id);
+				await deleteDocument({ document_id: document.id });
+				entities.remove(document.id);
 				if (selectedId === document.id) {
 					selectedId = null;
-					clearDetail();
+					draftId = null;
+					failedDetail = false;
 				}
 			} else {
-				await store.restore(document);
+				const restored = await restoreDocument({
+					document_id: document.id,
+				});
+				entities.put(restored);
 			}
 			failed = false;
 		} catch {
