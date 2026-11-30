@@ -1,5 +1,4 @@
 import { getContext, setContext } from "svelte";
-import { fetchFresh } from "#lib/api/fresh.ts";
 import { getScopedProjectIds, getScopes } from "#lib/api/workspace/projects.ts";
 import { dataKey, data as dataLayer } from "#lib/data/data.svelte.ts";
 import { listHref } from "#lib/navigation/href.ts";
@@ -80,13 +79,13 @@ export function createBoard(input: BoardInput) {
 	fresh.register("scopes", async () => {
 		await dataLayer.load(
 			dataKey("scopes", "project-ids"),
-			() => fetchFresh(getScopedProjectIds({})),
+			() => getScopedProjectIds({}),
 			async (ids) => {
 				const lists = await Promise.all(
 					ids.map((id) =>
 						dataLayer.load(
 							dataKey("scopes", id),
-							() => fetchFresh(getScopes({ project_id: id })),
+							() => getScopes({ project_id: id }),
 							(list) => scopes.replaceProject(id, list),
 							true,
 						),

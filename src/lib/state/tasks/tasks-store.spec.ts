@@ -18,10 +18,6 @@ vi.mock("#lib/api/tasks/tasks.ts", () => ({
 	closeTask: vi.fn(),
 }));
 
-vi.mock("#lib/api/fresh.ts", () => ({
-	fetchFresh: (query: unknown) => query,
-}));
-
 vi.mock("#lib/api/tasks/links.ts", () => ({
 	addBlocker: vi.fn(),
 	removeBlocker: vi.fn(),

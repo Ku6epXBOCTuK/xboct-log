@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { fetchFresh } from "#lib/api/fresh.ts";
 	import { getTaskHistory } from "#lib/api/tasks/activity.ts";
 	import ActivityTable from "#lib/components/activity/ActivityTable.svelte";
 	import { data } from "#lib/data/data.svelte.ts";
@@ -25,7 +24,7 @@
 		try {
 			await data.load(
 				`history:${id}:${key}`,
-				() => fetchFresh(getTaskHistory({ task_id: id, limit })),
+				() => getTaskHistory({ task_id: id, limit }),
 				(result) => {
 					items = result.items;
 					total = result.total;

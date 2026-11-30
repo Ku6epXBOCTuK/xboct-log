@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { fetchFresh } from "#lib/api/fresh.ts";
 	import type { ActivityOp } from "#lib/api/tasks/activity.ts";
 	import { listActivityLog } from "#lib/api/tasks/activity.ts";
 	import ActivityFilters from "#lib/components/activity/ActivityFilters.svelte";
@@ -29,18 +28,16 @@
 	const paged = createPagedQuery<ActivityLogItem>(
 		"activity",
 		async (offset) => {
-			const result = await fetchFresh(
-				listActivityLog({
-					source: source === "" ? undefined : (source as ActivitySource),
-					op: op === "" ? undefined : (op as ActivityOp),
-					entity: entity === "" ? undefined : (entity as ActivityEntity),
-					project_id: filters.activeProject ?? undefined,
-					from: from === "" ? undefined : `${from}T00:00:00.000Z`,
-					to: to === "" ? undefined : `${to}T23:59:59.999Z`,
-					limit: LIMIT,
-					offset,
-				}),
-			);
+			const result = await listActivityLog({
+				source: source === "" ? undefined : (source as ActivitySource),
+				op: op === "" ? undefined : (op as ActivityOp),
+				entity: entity === "" ? undefined : (entity as ActivityEntity),
+				project_id: filters.activeProject ?? undefined,
+				from: from === "" ? undefined : `${from}T00:00:00.000Z`,
+				to: to === "" ? undefined : `${to}T23:59:59.999Z`,
+				limit: LIMIT,
+				offset,
+			});
 			ops = result.ops;
 			return result;
 		},

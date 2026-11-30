@@ -1,4 +1,3 @@
-import { fetchFresh } from "#lib/api/fresh.ts";
 import { getDocuments, getPlanDocuments } from "#lib/api/plans/documents.ts";
 import {
 	getPlan,
@@ -41,52 +40,50 @@ export function createPlanDetail(
 			await Promise.all([
 				data.load(
 					dataKey("plans", "record", id),
-					() => fetchFresh(getPlan({ plan_id: id })),
+					() => getPlan({ plan_id: id }),
 					(plan) => store.plans.put(listedPlan(plan)),
 					force,
 				),
 				data.load(
 					dataKey("detail", "items", id),
 					() =>
-						fetchFresh(
-							getTasks({
-								plan_id: id,
-								sort: "plan_position",
-								limit: 1000,
-								unfinished: false,
-								include_deleted: true,
-							}),
-						),
+						getTasks({
+							plan_id: id,
+							sort: "plan_position",
+							limit: 1000,
+							unfinished: false,
+							include_deleted: true,
+						}),
 					(page) => store.items.set(page.items),
 					force,
 				),
 				data.load(
 					dataKey("detail", "candidates", id),
-					() => fetchFresh(getTasks({ limit: 1000 })),
+					() => getTasks({ limit: 1000 }),
 					(page) => store.candidates.set(page.items),
 					force,
 				),
 				data.load(
 					dataKey("detail", "documents", id),
-					() => fetchFresh(getPlanDocuments({ plan_id: id })),
+					() => getPlanDocuments({ plan_id: id }),
 					(linked) => store.planDocuments.set(linked),
 					force,
 				),
 				data.load(
 					dataKey("detail", "all-documents"),
-					() => fetchFresh(getDocuments({})),
+					() => getDocuments({}),
 					(docs) => store.allDocuments.set(docs),
 					force,
 				),
 				data.load(
 					dataKey("detail", "notes", id),
-					() => fetchFresh(listPlanNotes({ plan_id: id })),
+					() => listPlanNotes({ plan_id: id }),
 					(notes) => store.notes.set(notes),
 					force,
 				),
 				data.load(
 					dataKey("detail", "deleted-notes", id),
-					() => fetchFresh(listDeletedPlanNotes({ plan_id: id })),
+					() => listDeletedPlanNotes({ plan_id: id }),
 					(notes) => store.deletedNotes.set(notes),
 					force,
 				),

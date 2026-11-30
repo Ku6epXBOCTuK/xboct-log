@@ -7,10 +7,6 @@ vi.mock("#lib/api/tasks/stats.ts", () => ({
 	getTaskStats: (input: unknown) => getTaskStats(input),
 }));
 
-vi.mock("#lib/api/fresh.ts", () => ({
-	fetchFresh: (value: unknown) => value,
-}));
-
 const { createStatsStore } = await import(
 	"#lib/state/workspace/stats.svelte.ts"
 );

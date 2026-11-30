@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { fetchFresh } from "#lib/api/fresh.ts";
 	import { listBackupFiles } from "#lib/api/workspace/backups.ts";
 	import BackupList from "#lib/components/backups/BackupList.svelte";
 	import RestoreNotice from "#lib/components/backups/RestoreNotice.svelte";
@@ -34,7 +33,7 @@
 		try {
 			await data.load(
 				"backups",
-				() => fetchFresh(listBackupFiles({})),
+				() => listBackupFiles({}),
 				(value) => {
 					items = value.items;
 				},

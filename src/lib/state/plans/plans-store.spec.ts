@@ -57,10 +57,6 @@ vi.mock("#lib/api/plans/documents.ts", () => ({
 	unlinkDocumentFromPlan: (input: unknown) => unlinkDocumentFromPlan(input),
 }));
 
-vi.mock("#lib/api/fresh.ts", () => ({
-	fetchFresh: (query: unknown) => query,
-}));
-
 const { createPlanStore } = await import("#lib/state/plans/plans.svelte.ts");
 
 const DATE = "2026-01-01T00:00:00.000Z";

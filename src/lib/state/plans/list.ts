@@ -1,4 +1,3 @@
-import { fetchFresh } from "#lib/api/fresh.ts";
 import {
 	createPlan,
 	deletePlan,
@@ -63,12 +62,10 @@ export function createPlanList(
 			await data.load(
 				key,
 				() =>
-					fetchFresh(
-						getPlans({
-							status: FILTER_STATUSES[state.statusFilter],
-							q: state.query.trim() === "" ? undefined : state.query.trim(),
-						}),
-					),
+					getPlans({
+						status: FILTER_STATUSES[state.statusFilter],
+						q: state.query.trim() === "" ? undefined : state.query.trim(),
+					}),
 				(items) => {
 					for (const item of items) store.plans.put(item);
 					store.listIds.set(items.map((item) => item.id));
@@ -87,7 +84,7 @@ export function createPlanList(
 		try {
 			await data.load(
 				dataKey("plans", "deleted"),
-				() => fetchFresh(getDeletedPlans({})),
+				() => getDeletedPlans({}),
 				(items) => {
 					for (const item of items) store.deleted.put(item);
 					store.deletedIds.set(items.map((item) => item.id));

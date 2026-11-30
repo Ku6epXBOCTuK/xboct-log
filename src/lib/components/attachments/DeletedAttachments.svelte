@@ -1,6 +1,5 @@
 <script lang="ts">
 	import IconButton from "@ku6epxboctuk/ui-kit/components/IconButton.svelte";
-	import { fetchFresh } from "#lib/api/fresh.ts";
 	import {
 		copyTaskAttachment,
 		getDeletedAttachments,
@@ -66,7 +65,7 @@
 		try {
 			await data.load(
 				"attachments:deleted",
-				() => fetchFresh(getDeletedAttachments({})),
+				() => getDeletedAttachments({}),
 				(result) => {
 					items = result.items;
 					failed = false;

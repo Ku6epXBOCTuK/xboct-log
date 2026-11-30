@@ -1,4 +1,3 @@
-import { fetchFresh } from "#lib/api/fresh.ts";
 import {
 	type Document,
 	linkDocumentToPlan,
@@ -87,7 +86,7 @@ export function createPlanContent(
 		try {
 			await data.load(
 				dataKey("detail", "revisions", noteId),
-				() => fetchFresh(listPlanNoteRevisions({ note_id: noteId })),
+				() => listPlanNoteRevisions({ note_id: noteId }),
 				(revisions) => store.revisions.set(revisions),
 			);
 		} catch {

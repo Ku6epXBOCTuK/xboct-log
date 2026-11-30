@@ -1,4 +1,3 @@
-import { fetchFresh } from "#lib/api/fresh.ts";
 import { getTaskStats } from "#lib/api/tasks/stats.ts";
 import { data } from "#lib/data/data.svelte.ts";
 import {
@@ -24,7 +23,7 @@ export function createStatsStore(initial?: {
 		try {
 			await data.load(
 				"stats",
-				() => fetchFresh(getTaskStats({})),
+				() => getTaskStats({}),
 				(stats) => {
 					counts.set(stats.tasks);
 					epics.set(stats.epics);

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { fetchFresh } from "#lib/api/fresh.ts";
 	import { getTaskRevisions } from "#lib/api/tasks/revisions.ts";
 	import { data } from "#lib/data/data.svelte.ts";
 	import { formatDateTime } from "#lib/tasks/presentation/display.ts";
@@ -25,7 +24,7 @@
 		try {
 			await data.load(
 				`revisions:${id}:${key}`,
-				() => fetchFresh(getTaskRevisions({ task_id: id, limit })),
+				() => getTaskRevisions({ task_id: id, limit }),
 				(result) => {
 					items = result.items;
 					total = result.total;

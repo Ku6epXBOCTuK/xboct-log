@@ -1,4 +1,3 @@
-import { fetchFresh } from "#lib/api/fresh.ts";
 import { getTaskOptions } from "#lib/api/tasks/options.ts";
 import { data } from "#lib/data/data.svelte.ts";
 import { createDebouncedValue } from "#lib/state/ui/debounce.svelte.ts";
@@ -17,7 +16,7 @@ export function createTaskFinder() {
 		void data
 			.load(
 				`finder:${text}`,
-				() => fetchFresh(getTaskOptions({ q: text })),
+				() => getTaskOptions({ q: text }),
 				(page) => found.set(page.items),
 				true,
 			)

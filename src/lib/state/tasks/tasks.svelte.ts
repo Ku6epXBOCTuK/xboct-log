@@ -1,5 +1,4 @@
 import { SvelteSet } from "svelte/reactivity";
-import { fetchFresh } from "#lib/api/fresh.ts";
 import {
 	addBlocker as addBlockerCommand,
 	addLink as addLinkCommand,
@@ -136,7 +135,7 @@ export function createTaskStore(
 		try {
 			await data.load(
 				"tasks:page",
-				() => fetchFresh(getTasks(query)),
+				() => getTasks(query),
 				(page) =>
 					replaceAll(page.items, {
 						offset: page.offset,

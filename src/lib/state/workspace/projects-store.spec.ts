@@ -11,10 +11,6 @@ vi.mock("#lib/api/workspace/projects.ts", () => ({
 	updateProject: (input: unknown) => updateProject(input),
 }));
 
-vi.mock("#lib/api/fresh.ts", () => ({
-	fetchFresh: (value: unknown) => value,
-}));
-
 const { createProjectStore } = await import(
 	"#lib/state/workspace/projects.svelte.ts"
 );

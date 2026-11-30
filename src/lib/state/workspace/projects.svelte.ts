@@ -1,4 +1,3 @@
-import { fetchFresh } from "#lib/api/fresh.ts";
 import {
 	createProject,
 	getProjects,
@@ -66,7 +65,7 @@ export function createProjectStore(
 		async refresh() {
 			await data.load(
 				"projects",
-				() => fetchFresh(getProjects({ includeArchived: true })),
+				() => getProjects({ includeArchived: true }),
 				(next) => replaceAll(next),
 				true,
 			);

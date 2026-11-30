@@ -1,4 +1,3 @@
-import { fetchFresh } from "#lib/api/fresh.ts";
 import {
 	createTag,
 	getTagDictionary,
@@ -52,9 +51,9 @@ export function createTagStore(initial: TagEntry[], initialNames: string[]) {
 			"tags",
 			async () =>
 				Promise.all([
-					fetchFresh(getTags({})),
-					fetchFresh(getTagDictionary({})),
-					fetchFresh(listTagInventoryQuery({})),
+					getTags({}),
+					getTagDictionary({}),
+					listTagInventoryQuery({}),
 				]),
 			([ranked, dictionary, full]) => {
 				entries.set(ranked.items);

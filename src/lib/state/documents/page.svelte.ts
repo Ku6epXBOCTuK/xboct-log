@@ -1,4 +1,3 @@
-import { fetchFresh } from "#lib/api/fresh.ts";
 import {
 	type Document,
 	type DocumentKind,
@@ -61,7 +60,7 @@ export function createDocumentPage({
 		try {
 			await data.load(
 				dataKey("documents", "list", current ?? ""),
-				() => fetchFresh(getDocuments({ project_id: current ?? undefined })),
+				() => getDocuments({ project_id: current ?? undefined }),
 				(items) => {
 					store.replaceAll(items);
 					if (
@@ -88,7 +87,7 @@ export function createDocumentPage({
 		try {
 			await data.load(
 				dataKey("documents", "revisions", id),
-				() => fetchFresh(getDocumentRevisions({ document_id: id })),
+				() => getDocumentRevisions({ document_id: id }),
 				(value) => {
 					revisions = value;
 				},
@@ -103,7 +102,7 @@ export function createDocumentPage({
 		try {
 			await data.load(
 				dataKey("documents", "detail", id),
-				() => fetchFresh(getDocuments({ project_id: project() ?? undefined })),
+				() => getDocuments({ project_id: project() ?? undefined }),
 				(documents) => {
 					const found = documents.find((item) => item.id === id) ?? null;
 					detail = found;

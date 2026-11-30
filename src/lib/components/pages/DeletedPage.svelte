@@ -1,6 +1,5 @@
 <script lang="ts">
 	import IconButton from "@ku6epxboctuk/ui-kit/components/IconButton.svelte";
-	import { fetchFresh } from "#lib/api/fresh.ts";
 	import { listDeletedTasks, restoreTask } from "#lib/api/tasks/tasks.ts";
 	import DeletedAttachments from "#lib/components/attachments/DeletedAttachments.svelte";
 	import SearchBar from "#lib/components/filters/SearchBar.svelte";
@@ -39,13 +38,11 @@
 	const paged = createPagedQuery<Task>(
 		"deleted-tasks",
 		(page) =>
-			fetchFresh(
-				listDeletedTasks({
-					project_id: filters.activeProject ?? undefined,
-					q: search.applied === "" ? undefined : search.applied,
-					page,
-				}),
-			),
+			listDeletedTasks({
+				project_id: filters.activeProject ?? undefined,
+				q: search.applied === "" ? undefined : search.applied,
+				page,
+			}),
 		LIMIT,
 	);
 

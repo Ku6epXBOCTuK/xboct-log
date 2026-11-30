@@ -1,5 +1,4 @@
 import { SvelteMap } from "svelte/reactivity";
-import { fetchFresh } from "#lib/api/fresh.ts";
 import { getTaskOptions } from "#lib/api/tasks/options.ts";
 import { getTags } from "#lib/api/workspace/tags.ts";
 import { type DataCell, data } from "#lib/data/data.svelte.ts";
@@ -32,8 +31,8 @@ export function createProjectData() {
 			`project-data:${projectId}`,
 			async () =>
 				Promise.all([
-					fetchFresh(getTaskOptions({ project_id: projectId })),
-					fetchFresh(getTags({ project_id: projectId })),
+					getTaskOptions({ project_id: projectId }),
+					getTags({ project_id: projectId }),
 				]),
 			([tasks, tags]) =>
 				entry(projectId).set({ tasks: tasks.items, tags: tags.items }),

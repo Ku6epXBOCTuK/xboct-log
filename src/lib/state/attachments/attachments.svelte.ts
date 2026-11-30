@@ -1,4 +1,3 @@
-import { fetchFresh } from "#lib/api/fresh.ts";
 import {
 	addTaskAttachment,
 	copyTaskAttachment,
@@ -169,7 +168,7 @@ export function createSavedAttachments(
 		try {
 			await data.load(
 				`attachments:${id}`,
-				() => fetchFresh(getTaskAttachments({ task_id: id })),
+				() => getTaskAttachments({ task_id: id }),
 				(result) => {
 					items = result.items;
 					failed = false;

@@ -11,10 +11,6 @@ vi.mock("#lib/api/workspace/tags.ts", () => ({
 	getTags: (input: { project_id: string }) => getTags(input),
 }));
 
-vi.mock("#lib/api/fresh.ts", () => ({
-	fetchFresh: (value: unknown) => value,
-}));
-
 const { createProjectData } = await import(
 	"#lib/state/workspace/project-data.svelte.ts"
 );
