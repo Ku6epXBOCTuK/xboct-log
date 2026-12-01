@@ -55,7 +55,11 @@
 		/>
 	</div>
 	<div
-		class={`field${!editor.editing && editor.value.scope_id === null ? " scope-missing" : ""}`}
+		class="field"
+		data-field="scope"
+		data-state={!editor.editing && editor.value.scope_id === null
+			? "missing"
+			: undefined}
 	>
 		Scope
 		<div class="scope-row">
@@ -91,15 +95,5 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
-	}
-
-	.scope-row :global(.ui-select) {
-		flex: 1;
-		min-width: 0;
-	}
-
-	.scope-missing :global(.ui-select-trigger) {
-		border-color: color-mix(in oklch, var(--accent) 55%, transparent);
-		color: var(--accent-ink);
 	}
 </style>

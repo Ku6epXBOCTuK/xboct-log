@@ -19,7 +19,12 @@
 	}
 </script>
 
-<div class="note" class:note-deleted={deleted} class:editing>
+<div
+	class="note"
+	class:note-deleted={deleted}
+	class:editing
+	data-state={editing ? "editing" : undefined}
+>
 	{#if editing && !deleted}
 		<TextArea
 			aria-label="Edit note"
@@ -83,11 +88,6 @@
 
 	.note.editing {
 		align-items: flex-start;
-	}
-
-	.note.editing :global(.ui-textarea) {
-		flex: 1 1 auto;
-		min-width: 0;
 	}
 
 	.note-dot {

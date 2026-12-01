@@ -168,7 +168,7 @@
 			<TextInput class="date-input" type="date" bind:value={to} />
 		</label>
 	</FilterBlock>
-	<Button variant="ghost" class="clear-filters" onclick={clear}>
+	<Button variant="ghost" data-role="clear-filters" onclick={clear}>
 		{#snippet icon()}
 			<X />
 		{/snippet}
@@ -196,9 +196,5 @@
 
 	.date-field :global(.date-input) {
 		width: 9.5rem;
-	}
-
-	:global(.ui-button.clear-filters) {
-		margin-left: auto;
 	}
 </style>

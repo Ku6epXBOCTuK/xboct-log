@@ -34,7 +34,7 @@
 
 {#snippet trigger()}
 	<Button
-		class="ui-select-trigger"
+		data-part="trigger"
 		type="button"
 		aria-label="Document to link"
 		aria-controls={listId}
@@ -49,7 +49,7 @@
 {/snippet}
 
 {#snippet option(document: Document)}
-	<span class="ui-select-option-label">{label(document)}</span>
+	<span data-part="option-label">{label(document)}</span>
 {/snippet}
 
 <Select

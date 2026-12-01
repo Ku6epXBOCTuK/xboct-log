@@ -33,7 +33,7 @@
 {#snippet trigger()}
 	<button
 		type="button"
-		class="ui-select-trigger"
+		data-part="trigger"
 		aria-haspopup="listbox"
 		aria-expanded={select.open}
 		aria-label="Plan status"
@@ -41,8 +41,8 @@
 		onclick={() => select.toggle()}
 	>
 		<PlanStatusDot status={value} />
-		<span class="ui-select-trigger-label">{labelOf(value)}</span>
-		<span class="ui-select-trigger-caret">
+		<span data-part="trigger-label">{labelOf(value)}</span>
+		<span data-part="trigger-caret">
 			<ChevronDown />
 		</span>
 	</button>
@@ -50,7 +50,7 @@
 
 {#snippet option(item: (typeof options)[number])}
 	<PlanStatusDot status={item.value} />
-	<span class="ui-select-option-label">{item.label}</span>
+	<span data-part="option-label">{item.label}</span>
 {/snippet}
 
 <Select

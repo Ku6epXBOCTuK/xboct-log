@@ -50,7 +50,7 @@
 	}
 </script>
 
-<div class="meta-row">
+<div class="meta-row" data-field="meta-row">
 	<FilterBlock
 		label="epic"
 		active={filters.epicChanged}
@@ -114,11 +114,6 @@
 			flex-wrap: wrap;
 			overflow: visible;
 			row-gap: var(--space-2);
-		}
-
-		.meta-row :global(.ui-select) {
-			max-width: 100%;
-			min-width: 0;
 		}
 
 		.result-count {

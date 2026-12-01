@@ -35,10 +35,17 @@
 
 <span
 	class="attach-button"
-	class:is-fresh={fresh && !denied}
+	data-state={fresh && !denied ? "fresh" : denied ? "denied" : undefined}
 	class:is-denied={denied}
 >
-	<IconButton {label} title={label} {size} disabled={busy} onclick={onpick}>
+	<IconButton
+		{label}
+		title={label}
+		{size}
+		data-role="attach"
+		disabled={busy}
+		onclick={onpick}
+	>
 		{#if denied}
 			<Ban />
 		{:else if icon === "upload"}
@@ -59,24 +66,8 @@
 		flex: none;
 	}
 
-	.attach-button.is-fresh :global(.ui-icon-button) {
-		background: color-mix(in oklch, var(--accent) 22%, transparent);
-		color: var(--accent-ink);
-	}
-
 	.attach-button.is-denied {
 		animation: attach-deny 550ms ease-in-out 2;
-	}
-
-	.attach-button.is-denied :global(button.ui-icon-button) {
-		background: var(--danger);
-		color: var(--on-danger);
-		box-shadow: 0 0 0 0.2rem var(--danger-surface);
-	}
-
-	.attach-button.is-denied :global(button.ui-icon-button:hover:not(:disabled)) {
-		background: var(--danger);
-		color: var(--on-danger);
 	}
 
 	@keyframes attach-deny {

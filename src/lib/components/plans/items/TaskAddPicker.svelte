@@ -55,7 +55,7 @@
 			onclick={() => select.show()}
 		/>
 		<Button
-			class="ui-select-trigger"
+			data-part="trigger"
 			type="button"
 			aria-label="Add a task to the plan"
 			aria-controls={listId}
@@ -69,7 +69,7 @@
 {/snippet}
 
 {#snippet option(task: Task)}
-	<span class="ui-select-option-label">{label(task)}</span>
+	<span data-part="option-label">{label(task)}</span>
 {/snippet}
 
 <Select

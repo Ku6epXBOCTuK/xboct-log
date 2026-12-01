@@ -27,8 +27,8 @@
 	);
 </script>
 
-<li class="tag-row" class:is-archived={entry.archived}>
-	<div class="tag-name">
+<li class="tag-row" data-tag-row class:is-archived={entry.archived}>
+	<div class="tag-name" data-role="tag-name">
 		{#if editing}
 			<TagEditField
 				name={entry.name}
@@ -42,7 +42,7 @@
 				label={`Rename ${entry.name}`}
 				title="Rename the tag"
 				size="sm"
-				class="edit"
+				data-role="edit"
 				onclick={() => page.startEdit(entry.name)}
 			>
 				<Pencil />
@@ -133,15 +133,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-
-	.tag-name :global(.ui-icon-button.edit) {
-		opacity: 0;
-	}
-
-	.tag-row:hover .tag-name :global(.ui-icon-button.edit),
-	.tag-name :global(.ui-icon-button.edit:focus-visible) {
-		opacity: 1;
 	}
 
 	.tag-row.is-archived .tag-name .name {

@@ -70,7 +70,7 @@
 </script>
 
 {#snippet trigger()}
-	<div class="ui-select-trigger task-trigger" role="presentation">
+	<div class="task-trigger" data-part="trigger" role="presentation">
 		{#each value as id (id)}
 			{@const hint = unavailable?.(id) ?? null}
 			{@const target = hint === null ? (href?.(id) ?? null) : null}
@@ -100,7 +100,7 @@
 {/snippet}
 
 {#snippet option(task: Task)}
-	<span class="ui-select-option-label">{label(task)}</span>
+	<span data-part="option-label">{label(task)}</span>
 {/snippet}
 
 <Select

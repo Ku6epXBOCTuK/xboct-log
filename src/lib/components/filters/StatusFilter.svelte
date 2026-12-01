@@ -86,11 +86,6 @@
 </div>
 
 <style>
-	:global(.ui-toggle-chip:not([data-active])) :global(.status-dot) {
-		background: transparent;
-		box-shadow: inset 0 0 0 1px currentColor;
-	}
-
 	.filter-presets {
 		display: inline-flex;
 		flex-wrap: wrap;

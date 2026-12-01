@@ -39,7 +39,7 @@
 	}
 </script>
 
-<span class="tag-edit" bind:this={field}>
+<span class="tag-edit" data-field="tag-edit" bind:this={field}>
 	<input
 		bind:this={input}
 		bind:value={draft}
@@ -63,7 +63,7 @@
 		label="Save"
 		title="Save the new name"
 		size="sm"
-		class="save"
+		data-role="save"
 		disabled={busy}
 		onclick={save}
 	>
@@ -73,7 +73,7 @@
 		label="Cancel"
 		title="Discard the change"
 		size="sm"
-		class="cancel"
+		data-role="cancel"
 		onclick={ondiscard}
 	>
 		<X />
@@ -100,13 +100,5 @@
 		font-size: var(--text-md);
 		font-weight: 500;
 		outline: none;
-	}
-
-	.tag-edit :global(.ui-icon-button.save) {
-		color: var(--accent);
-	}
-
-	.tag-edit :global(.ui-icon-button.cancel) {
-		color: var(--text-muted);
 	}
 </style>

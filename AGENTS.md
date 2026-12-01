@@ -56,3 +56,15 @@ directly.
 
 If a task needs live data the MCP tools do not expose, stop and ask the owner.
 Do not search the machine for it.
+
+## UI-kit contract
+
+`scripts/check-ui-contract.mjs` checks the published `@ku6epxboctuk/ui-kit`
+contract. Do not style kit internals with `:global(.ui-*)` in components. Keep
+those rules in `src/styles/ui-kit-overrides.css` and key them by `data-ui`,
+`data-part` or a state attribute.
+
+A `data-part` pinned in `src/styles/ui-kit-parts.json` must stay declared in
+`@ku6epxboctuk/ui-kit/manifest`. If the gate reports a regression or a missing
+part, create a task in the `ui-kit` project of the XBOCT-log tracker. Do not add
+a local override, a class alias or a CSS patch to bypass the gate.

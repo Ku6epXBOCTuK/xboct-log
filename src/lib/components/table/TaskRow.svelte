@@ -71,7 +71,7 @@
 	data-task-id={task.id}
 	aria-current={isselected ? "true" : undefined}
 >
-	<td class="task-id">
+	<td class="task-id" data-cell="task-id">
 		<div class="task-id-inner">
 			<span class="task-id-text">{task.id}</span>
 			<CopyButton
@@ -89,7 +89,7 @@
 		{#if scope !== null}
 			<Badge variant="outline" size="xs">{scope.name}</Badge>
 		{:else if scoped}
-			<Badge variant="outline" size="xs" class="scope-missing">no scope</Badge>
+			<Badge variant="dashed" size="xs">no scope</Badge>
 		{/if}
 	</td>
 	<td class="task-title">
@@ -102,13 +102,14 @@
 					onfilter={(target) => onepic?.(target)}
 				/>
 			{:else if epicId !== null}
-				<InfoPopover
-					text="Show tasks of this epic"
-					class="epic-badge epic-filter"
-					onclick={() => filterEpic(epicId)}
-				>
-					{epicId}
-				</InfoPopover>
+				<span class="epic-filter-slot" data-badge="epic-filter">
+					<InfoPopover
+						text="Show tasks of this epic"
+						onclick={() => filterEpic(epicId)}
+					>
+						{epicId}
+					</InfoPopover>
+				</span>
 			{/if}
 			{#if task.status === "blocked"}
 				<BlockedBadge {blockers} reason={task.blocked_reason ?? null} />
@@ -222,10 +223,6 @@
 		text-overflow: ellipsis;
 	}
 
-	.task-id :global(.ui-icon-button) {
-		flex: 0 0 auto;
-	}
-
 	.task-title {
 		color: var(--foreground);
 		overflow: hidden;
@@ -246,22 +243,8 @@
 		white-space: nowrap;
 	}
 
-	.title-row :global(.ui-info-popover-trigger.epic-filter) {
-		padding: var(--space-1) var(--space-2);
-		margin-left: var(--space-2);
-		border: 0;
-		background: var(--green-surface);
-		color: var(--green-ink);
-		cursor: pointer;
-		line-height: 1.25;
-	}
-
-	.title-row :global(.ui-info-popover-trigger.epic-filter:hover) {
-		background: color-mix(in oklch, var(--green) 28%, var(--green-surface));
-	}
-
-	:global(.ui-badge.scope-missing) {
-		border-style: dashed;
+	.epic-filter-slot {
+		display: contents;
 	}
 
 	.scope-cell {

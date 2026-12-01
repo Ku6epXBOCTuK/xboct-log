@@ -212,18 +212,6 @@ textarea:focus-visible {
 	padding-left: var(--space-2);
 }
 
-.ui-toggle-chip[data-ui="toggle-chip"].priority-critical,
-.ui-toggle-chip[data-ui="toggle-chip"].priority-critical[data-active] {
-	color: var(--priority-critical);
-	font-weight: 600;
-}
-
-.ui-toggle-chip[data-ui="toggle-chip"].priority-high,
-.ui-toggle-chip[data-ui="toggle-chip"].priority-high[data-active] {
-	color: var(--priority-high);
-	font-weight: 600;
-}
-
 .detail-grid {
 	display: grid;
 	grid-template-columns: 1fr 1fr;

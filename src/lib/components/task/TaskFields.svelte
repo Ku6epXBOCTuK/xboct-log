@@ -66,6 +66,7 @@
 				variant="field"
 				ariaLabel="Status"
 				placeholder="Status"
+				warning={editor.statusWarn}
 			/>
 		</div>
 	{/if}
@@ -172,11 +173,6 @@
 </div>
 
 <style>
-	.status-field.is-warn :global(.ui-select-trigger) {
-		outline: var(--ui-focus-ring-w) solid var(--warning);
-		outline-offset: var(--ui-focus-ring-offset);
-	}
-
 	.tags-field {
 		margin-bottom: var(--space-4);
 	}

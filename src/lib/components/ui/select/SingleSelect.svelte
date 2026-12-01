@@ -19,6 +19,8 @@
 		variant?: "filter" | "field";
 		icon?: Snippet;
 		class?: string;
+		invalid?: boolean;
+		warning?: boolean;
 	}
 
 	let {
@@ -36,6 +38,8 @@
 		variant = "filter",
 		icon,
 		class: className = "",
+		invalid = false,
+		warning = false,
 	}: Props = $props();
 
 	const select = createSelect<T>({
@@ -56,7 +60,7 @@
 {#snippet trigger()}
 	<button
 		type="button"
-		class="ui-select-trigger"
+		data-part="trigger"
 		aria-haspopup="listbox"
 		aria-expanded={select.open}
 		aria-label={ariaLabel}
@@ -65,22 +69,22 @@
 		{#if icon}
 			{@render icon()}
 		{/if}
-		<span class="ui-select-trigger-label">
+		<span data-part="trigger-label">
 			{value === null ? placeholder : getLabel(value)}
 		</span>
 		{#if metaOf(value) !== ""}
-			<span class="ui-select-trigger-meta">{metaOf(value)}</span>
+			<span data-part="trigger-meta">{metaOf(value)}</span>
 		{/if}
-		<span class="ui-select-trigger-caret">
+		<span data-part="trigger-caret">
 			<ChevronDown />
 		</span>
 	</button>
 {/snippet}
 
 {#snippet option(item: T)}
-	<span class="ui-select-option-label">{getLabel(item)}</span>
+	<span data-part="option-label">{getLabel(item)}</span>
 	{#if metaOf(item) !== ""}
-		<span class="ui-select-option-count">{metaOf(item)}</span>
+		<span data-part="option-count">{metaOf(item)}</span>
 	{/if}
 {/snippet}
 
@@ -93,6 +97,8 @@
 	{searchable}
 	{searchPlaceholder}
 	{variant}
+	{invalid}
+	{warning}
 	class={className}
 	listLabel={ariaLabel ?? placeholder}
 />

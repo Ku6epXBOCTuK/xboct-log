@@ -29,13 +29,10 @@
 </script>
 
 <div class="section">
-	<div class="section-divider">
+	<div class="section-divider" data-badge="section-count">
 		<span class="section-title">{title}</span>
 		{#if !open && count > 0}
-			<InfoPopover
-				text={`${count} filled fields are hidden`}
-				class="section-count"
-			>
+			<InfoPopover text={`${count} filled fields are hidden`}>
 				{count}
 			</InfoPopover>
 		{/if}
@@ -43,7 +40,7 @@
 		<span class="section-line" aria-hidden="true"></span>
 		<IconButton
 			label={open ? `Collapse ${title}` : `Expand ${title}`}
-			class="section-toggle"
+			data-role="section-toggle"
 			expanded={open}
 			onclick={toggle}
 		>
@@ -82,10 +79,6 @@
 		background: var(--border);
 	}
 
-	.section-divider :global(.section-toggle) {
-		flex: none;
-	}
-
 	.chevron {
 		display: inline-flex;
 		transform: rotate(-90deg);
@@ -94,11 +87,5 @@
 
 	.chevron.is-open {
 		transform: rotate(0deg);
-	}
-
-	.section-divider :global(.ui-info-popover-trigger.section-count) {
-		color: var(--priority-high);
-		font-family: inherit;
-		font-weight: 600;
 	}
 </style>

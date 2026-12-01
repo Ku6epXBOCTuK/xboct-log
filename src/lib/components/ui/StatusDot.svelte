@@ -10,6 +10,7 @@
 
 <span
 	class={`status-dot ${status.replace(" ", "-")}`}
+	data-status-dot
 	aria-hidden="true"
 > </span>
 

@@ -86,11 +86,7 @@
 				</Button>
 				<Button onclick={() => (confirming = false)}>Cancel</Button>
 			{:else}
-				<Button
-					variant="ghost"
-					class="danger"
-					onclick={() => (confirming = true)}
-				>
+				<Button variant="ghost-danger" onclick={() => (confirming = true)}>
 					Delete
 				</Button>
 			{/if}
@@ -113,13 +109,5 @@
 	.close-warning {
 		margin: 0 0 var(--space-2);
 		color: var(--warning);
-	}
-
-	:global(.ui-button.danger) {
-		color: var(--accent-ink);
-	}
-
-	:global(.ui-button.danger:hover:not(:disabled)) {
-		background: var(--danger-surface);
 	}
 </style>

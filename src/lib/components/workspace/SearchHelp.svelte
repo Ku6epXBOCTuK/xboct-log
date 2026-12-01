@@ -4,7 +4,7 @@
 	import CircleHelp from "~icons/lucide/circle-help";
 </script>
 
-<span class="search-help">
+<span class="search-help" data-panel="search-help">
 	<InfoPopover label="Search syntax" hover={false}>
 		{#snippet trigger({ open, toggle })}
 			<IconButton
@@ -38,12 +38,6 @@
 		display: inline-flex;
 	}
 
-	.search-help :global(.ui-info-popover-panel) {
-		width: min(21rem, calc(100vw - 2rem));
-		max-width: calc(100vw - 2rem);
-		padding: var(--space-3) var(--space-4);
-	}
-
 	dl {
 		display: grid;
 		grid-template-columns: auto 1fr;
@@ -63,11 +57,5 @@
 	code {
 		font-family: var(--font-mono);
 		font-size: var(--text-xs);
-	}
-
-	@media (max-width: 560px) {
-		.search-help :global(.ui-info-popover-panel) {
-			width: calc(100vw - 2rem);
-		}
 	}
 </style>

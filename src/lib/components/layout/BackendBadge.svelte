@@ -19,43 +19,33 @@
 	);
 </script>
 
-<InfoPopover
-	label={`Backend: ${label}. ${detail}`}
-	class="backend-badge"
-	onclick={() => void health.check()}
->
-	{#snippet icon()}
-		<span
-			class="dot"
-			class:online={health.state === "online"}
-			class:offline={health.state === "offline"}
-			class:pulsing={health.state !== "online"}
-			aria-hidden="true"
-		></span>
-	{/snippet}
-	{#snippet content()}
-		<div class="popover">
-			<div class="state">{label}</div>
-			<div class="detail">{detail}</div>
-			<div class="hint">Click the dot to check again</div>
-		</div>
-	{/snippet}
-</InfoPopover>
+<span class="backend-wrap" data-badge="backend">
+	<InfoPopover
+		label={`Backend: ${label}. ${detail}`}
+		onclick={() => void health.check()}
+	>
+		{#snippet icon()}
+			<span
+				class="dot"
+				class:online={health.state === "online"}
+				class:offline={health.state === "offline"}
+				class:pulsing={health.state !== "online"}
+				aria-hidden="true"
+			></span>
+		{/snippet}
+		{#snippet content()}
+			<div class="popover">
+				<div class="state">{label}</div>
+				<div class="detail">{detail}</div>
+				<div class="hint">Click the dot to check again</div>
+			</div>
+		{/snippet}
+	</InfoPopover>
+</span>
 
 <style>
-	:global(.ui-info-popover-trigger.backend-badge) {
+	.backend-wrap {
 		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: var(--control-h);
-		height: var(--control-h);
-		padding: 0;
-		border-radius: 999px;
-		cursor: pointer;
-	}
-
-	:global(.ui-info-popover-trigger.backend-badge:hover) {
-		background: color-mix(in oklch, var(--foreground) 10%, transparent);
 	}
 
 	.dot {

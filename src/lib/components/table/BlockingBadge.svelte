@@ -12,8 +12,8 @@
 </script>
 
 {#if blocked.length > 0}
-	<span class="blocking-badge">
-		<InfoPopover {text} class="blocking-icon">
+	<span class="blocking-badge" data-badge="blocking">
+		<InfoPopover {text}>
 			{#snippet icon()}
 				<ArrowUpRight />
 			{/snippet}
@@ -26,10 +26,5 @@
 	.blocking-badge {
 		display: inline-flex;
 		flex: none;
-	}
-
-	.blocking-badge :global(.ui-info-popover-trigger.blocking-icon) {
-		padding: var(--space-1);
-		color: var(--priority-high);
 	}
 </style>

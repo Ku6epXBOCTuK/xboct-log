@@ -116,7 +116,11 @@
 			<label class="field">
 				Name
 				<div class="inline">
-					<TextInput bind:value={name} aria-label="Project name" />
+					<TextInput
+						bind:value={name}
+						data-role="inline-input"
+						aria-label="Project name"
+					/>
 					<Button
 						type="button"
 						onclick={renameProject}
@@ -134,6 +138,7 @@
 					<div class="inline">
 						<TextInput
 							bind:value={repo}
+							data-role="inline-input"
 							aria-label="Project repository"
 							placeholder="github.com/owner/repo"
 						/>
@@ -150,7 +155,7 @@
 					</span>
 				</label>
 				<Button
-					class="archive-toggle"
+					data-role="archive-toggle"
 					type="button"
 					onclick={toggleArchived}
 					disabled={saving}
@@ -172,6 +177,7 @@
 					<li class="scope-item">
 						<TextInput
 							value={scope.name}
+							data-role="scope-input"
 							aria-label={`Rename ${scope.name}`}
 							onchange={(event) => renameScope(scope.id, event)}
 						/>
@@ -206,7 +212,7 @@
 				{/each}
 			</ul>
 			<Button
-				class="scope-add"
+				data-role="scope-add"
 				type="button"
 				onclick={() => (creatingScope = true)}
 				aria-label="Add scope"
@@ -261,21 +267,6 @@
 	.field-hint {
 		font-weight: 400;
 		line-height: 1.5;
-	}
-
-	:global(.ui-button.scope-add) {
-		width: 100%;
-		justify-content: center;
-	}
-
-	.inline :global(.ui-input),
-	.scope-item :global(.ui-input) {
-		flex: 1;
-	}
-
-	:global(.ui-button.archive-toggle) {
-		width: 100%;
-		justify-content: center;
 	}
 
 	.scope-hint {

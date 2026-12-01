@@ -13,6 +13,7 @@
 	import "@fontsource/ibm-plex-sans/600.css";
 	import "@fontsource/ibm-plex-mono/400.css";
 	import "@ku6epxboctuk/ui-kit/tokens.css";
+	import "../styles/ui-kit-overrides.css";
 	import "../app.css";
 	import "../kanban.css";
 	import type { LayoutProps } from "./$types";

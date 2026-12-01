@@ -17,29 +17,28 @@
 	const waitingText = $derived(`Waiting for: ${waitingFor}`);
 </script>
 
-<span class="blocked-badge">
+<span class="blocked-badge" data-badge="blocked">
 	{#if blockers.length > 0}
-		<InfoPopover text={blockedText} class="blocker-icon">
+		<InfoPopover text={blockedText}>
 			{#snippet icon()}
 				<Ban />
 			{/snippet}
 			{blockers.length}
 		</InfoPopover>
 	{:else if externalBlock}
-		<InfoPopover text={waitingText} class="blocker-icon">
+		<InfoPopover text={waitingText}>
 			{#snippet icon()}
 				<Clock />
 			{/snippet}
 		</InfoPopover>
 	{:else}
-		<InfoPopover
-			text="Blocked, no reason given"
-			class="blocker-icon blocker-empty"
-		>
-			{#snippet icon()}
-				<TriangleAlert />
-			{/snippet}
-		</InfoPopover>
+		<span data-state="empty" class="blocked-empty-slot">
+			<InfoPopover text="Blocked, no reason given">
+				{#snippet icon()}
+					<TriangleAlert />
+				{/snippet}
+			</InfoPopover>
+		</span>
 	{/if}
 </span>
 
@@ -49,14 +48,7 @@
 		flex: none;
 	}
 
-	.blocked-badge :global(.ui-info-popover-trigger.blocker-icon) {
-		padding: var(--space-1);
-		color: var(--accent-ink);
-	}
-
-	.blocked-badge :global(.ui-info-popover-trigger.blocker-empty) {
-		gap: 0;
-		color: var(--status-blocked);
-		background: color-mix(in oklch, var(--status-blocked) 40%, transparent);
+	.blocked-empty-slot {
+		display: contents;
 	}
 </style>

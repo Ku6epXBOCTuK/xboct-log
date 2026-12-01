@@ -60,23 +60,27 @@
 <svelte:window {onkeydown} />
 
 <div class="search-wrap">
-	<Search />
 	<TextInput
-		class="search-input"
 		size="lg"
 		bind:element={input}
 		value={search.value}
 		oninput={(event) => search.set(event.currentTarget.value)}
 		{placeholder}
 		aria-label={label}
-	/>
-	{#if search.value !== "" && onclear}
-		<button class="clear-button" onclick={clear} aria-label="Clear search">
-			<X />
-		</button>
-	{:else}
-		<kbd>/</kbd>
-	{/if}
+	>
+		{#snippet start()}
+			<span class="search-icon"><Search /></span>
+		{/snippet}
+		{#snippet end()}
+			{#if search.value !== "" && onclear}
+				<button class="clear-button" onclick={clear} aria-label="Clear search">
+					<X />
+				</button>
+			{:else}
+				<kbd>/</kbd>
+			{/if}
+		{/snippet}
+	</TextInput>
 </div>
 
 <style>
@@ -86,22 +90,14 @@
 		align-items: center;
 	}
 
-	.search-wrap > :global(svg) {
-		position: absolute;
-		left: var(--space-3);
+	.search-icon {
+		display: inline-flex;
 		width: 1rem;
 		color: var(--text-muted);
 		pointer-events: none;
 	}
 
-	.search-wrap :global(.ui-input.search-input) {
-		font-size: var(--text-md);
-		padding: 0 2.75rem 0 2.375rem;
-	}
-
 	.search-wrap kbd {
-		position: absolute;
-		right: var(--space-3);
 		border: 1px solid var(--border);
 		color: var(--text-muted);
 		border-radius: var(--radius-sm);
@@ -111,8 +107,6 @@
 	}
 
 	.clear-button {
-		position: absolute;
-		right: var(--space-2);
 		display: grid;
 		place-items: center;
 		width: var(--control-h-sm);

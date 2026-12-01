@@ -35,34 +35,34 @@
 {#snippet trigger()}
 	<button
 		type="button"
-		class="ui-select-trigger"
-		class:active={selected.length > 0}
+		data-part="trigger"
+		data-active={selected.length > 0 ? true : undefined}
 		aria-haspopup="listbox"
 		aria-expanded={select.open}
 		aria-label="Filter by tags"
 		onclick={() => select.toggle()}
 	>
 		<Tag />
-		<span class="ui-select-trigger-label">Tags</span>
+		<span data-part="trigger-label">Tags</span>
 		<strong class="tag-filter-count">
 			({selected.length > 0
 				? `${selected.length}/${tags.length}`
 				: tags.length})
 		</strong>
-		<span class="ui-select-trigger-caret">
+		<span data-part="trigger-caret">
 			<ChevronDown />
 		</span>
 	</button>
 {/snippet}
 
 {#snippet option(item: TagCount)}
-	<span class="ui-select-option-mark">
+	<span data-part="option-mark">
 		{#if isSelected(item)}
 			<Check />
 		{/if}
 	</span>
-	<span class="ui-select-option-label">#{item.tag}</span>
-	<span class="ui-select-option-count">{item.active}/{item.count}</span>
+	<span data-part="option-label">#{item.tag}</span>
+	<span data-part="option-count">{item.active}/{item.count}</span>
 {/snippet}
 
 {#snippet footer()}
@@ -85,10 +85,6 @@
 />
 
 <style>
-	.ui-select-trigger.active {
-		border-color: var(--accent);
-	}
-
 	.tag-filter-count {
 		color: var(--foreground);
 		font-weight: 500;

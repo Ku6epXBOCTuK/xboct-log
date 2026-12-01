@@ -21,7 +21,7 @@
 	<div class="leading">
 		{@render leading?.()}
 	</div>
-	<div class="actions">
+	<div class="actions" data-bar="actions">
 		<BackendBadge />
 		<IconButton
 			label={theme.appearance === "light"
@@ -36,7 +36,7 @@
 				<Sun />
 			{/if}
 		</IconButton>
-		<IconButton label="Reload" size="md" class="reload" onclick={reloadApp}>
+		<IconButton label="Reload" size="md" data-role="reload" onclick={reloadApp}>
 			<RefreshCw />
 		</IconButton>
 	</div>
@@ -67,15 +67,6 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
-	}
-
-	.actions :global(.ui-icon-button.reload) {
-		color: var(--accent-ink);
-	}
-
-	.actions :global(.ui-icon-button.reload:hover:not(:disabled)) {
-		color: var(--accent-ink);
-		background: var(--danger-surface);
 	}
 
 	.app-bar :global(h1) {

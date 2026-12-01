@@ -1,0 +1,203 @@
+/* NOTE: Consumer styles for ui-kit DOM. Keys are published data-* attributes, not kit CSS classes. */
+
+[data-badge="backend"] [data-ui="info-popover"] > button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--control-h);
+	height: var(--control-h);
+	padding: 0;
+	border-radius: 999px;
+	cursor: pointer;
+}
+
+[data-badge="backend"] [data-ui="info-popover"] > button:hover {
+	background: color-mix(in oklch, var(--foreground) 10%, transparent);
+}
+
+[data-badge="blocked"] [data-ui="info-popover"] > button {
+	padding: var(--space-1);
+	color: var(--accent-ink);
+}
+
+[data-badge="blocked"] [data-state="empty"] [data-ui="info-popover"] > button {
+	gap: 0;
+	color: var(--status-blocked);
+	background: color-mix(in oklch, var(--status-blocked) 40%, transparent);
+}
+
+[data-badge="blocking"] [data-ui="info-popover"] > button {
+	padding: var(--space-1);
+	color: var(--priority-high);
+}
+
+[data-badge="epic"] [data-ui="info-popover"] > button {
+	padding: var(--space-1) var(--space-2);
+	margin-left: var(--space-2);
+	background: linear-gradient(
+		to right,
+		color-mix(in oklch, var(--violet) 38%, transparent) var(--epic-fill, 0%),
+		var(--violet-surface) var(--epic-fill, 0%)
+	);
+	color: var(--violet-ink);
+	cursor: pointer;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	line-height: 1.25;
+}
+
+[data-badge="epic"] [data-ui="info-popover"] > button:hover {
+	background: linear-gradient(
+		to right,
+		color-mix(in oklch, var(--violet) 52%, transparent) var(--epic-fill, 0%),
+		color-mix(in oklch, var(--violet) 12%, transparent) var(--epic-fill, 0%)
+	);
+}
+
+[data-badge="epic"][data-state="static"] [data-ui="info-popover"] > button {
+	cursor: default;
+}
+
+[data-badge="epic"][data-state="empty"] [data-ui="info-popover"] > button {
+	border: 1px solid color-mix(in oklch, var(--violet) 45%, transparent);
+	background: transparent;
+	color: var(--violet-ink);
+}
+
+[data-badge="epic"][data-state="empty"]
+	[data-ui="info-popover"]
+	> button:hover {
+	background: var(--violet-surface);
+}
+
+[data-badge="epic-filter"] [data-ui="info-popover"] > button {
+	padding: var(--space-1) var(--space-2);
+	margin-left: var(--space-2);
+	border: 0;
+	background: var(--green-surface);
+	color: var(--green-ink);
+	cursor: pointer;
+	line-height: 1.25;
+}
+
+[data-badge="epic-filter"] [data-ui="info-popover"] > button:hover {
+	background: color-mix(in oklch, var(--green) 28%, var(--green-surface));
+}
+
+[data-badge="section-count"] [data-ui="info-popover"] > button {
+	color: var(--priority-high);
+	font-family: inherit;
+	font-weight: 600;
+}
+
+[data-panel="search-help"] [data-ui="info-popover-panel"] {
+	width: min(21rem, calc(100vw - 2rem));
+	max-width: calc(100vw - 2rem);
+	padding: var(--space-3) var(--space-4);
+}
+
+@media (max-width: 560px) {
+	[data-panel="search-help"] [data-ui="info-popover-panel"] {
+		width: calc(100vw - 2rem);
+	}
+}
+
+[data-ui="toggle-chip"]:not([data-active]) [data-status-dot] {
+	background: transparent;
+	box-shadow: inset 0 0 0 1px currentColor;
+}
+
+[data-ui="select"] [data-part="trigger"][data-active] {
+	border-color: var(--accent);
+}
+
+[data-field="scope"] [data-ui="select"] {
+	flex: 1;
+	min-width: 0;
+}
+
+[data-field="scope"][data-state="missing"]
+	[data-ui="select"]
+	[data-part="trigger"] {
+	border-color: color-mix(in oklch, var(--accent) 55%, transparent);
+	color: var(--accent-ink);
+}
+
+[data-field="meta-row"] [data-ui="select"] {
+	max-width: 100%;
+	min-width: 0;
+}
+
+[data-ui="button"][data-role="clear-filters"] {
+	margin-left: auto;
+}
+
+[data-bar="actions"] [data-ui="icon-button"][data-role="reload"] {
+	color: var(--accent-ink);
+}
+
+[data-bar="actions"]
+	[data-ui="icon-button"][data-role="reload"]:hover:not(:disabled) {
+	color: var(--accent-ink);
+	background: var(--danger-surface);
+}
+
+[data-state="fresh"] [data-ui="icon-button"][data-role="attach"] {
+	background: color-mix(in oklch, var(--accent) 22%, transparent);
+	color: var(--accent-ink);
+}
+
+[data-state="denied"] [data-ui="icon-button"][data-role="attach"] {
+	background: var(--danger);
+	color: var(--on-danger);
+	box-shadow: 0 0 0 0.2rem var(--danger-surface);
+}
+
+[data-state="denied"]
+	[data-ui="icon-button"][data-role="attach"]:hover:not(:disabled) {
+	background: var(--danger);
+	color: var(--on-danger);
+}
+
+[data-ui="button"][data-role="scope-add"],
+[data-ui="button"][data-role="archive-toggle"] {
+	width: 100%;
+	justify-content: center;
+}
+
+[data-ui="input"][data-role="inline-input"],
+[data-ui="input"][data-role="scope-input"] {
+	flex: 1;
+}
+
+[data-state="editing"] [data-ui="textarea"] {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+[data-field="tag-edit"] [data-ui="icon-button"][data-role="save"] {
+	color: var(--accent);
+}
+
+[data-field="tag-edit"] [data-ui="icon-button"][data-role="cancel"] {
+	color: var(--text-muted);
+}
+
+[data-role="tag-name"] [data-ui="icon-button"][data-role="edit"] {
+	opacity: 0;
+}
+
+[data-tag-row]:hover
+	[data-role="tag-name"]
+	[data-ui="icon-button"][data-role="edit"],
+[data-role="tag-name"] [data-ui="icon-button"][data-role="edit"]:focus-visible {
+	opacity: 1;
+}
+
+[data-role="section-toggle"] {
+	flex: none;
+}
+
+[data-cell="task-id"] [data-ui="icon-button"] {
+	flex: 0 0 auto;
+}
