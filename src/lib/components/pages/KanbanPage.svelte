@@ -1,5 +1,6 @@
 <script lang="ts">
 	import AppBar from "#lib/components/layout/AppBar.svelte";
+	import StatusDot from "#lib/components/ui/StatusDot.svelte";
 	import type { Status } from "#lib/types.ts";
 
 	const COLUMNS: { status: Status; label: string }[] = [
@@ -23,7 +24,7 @@
 			<div class={`kanban-column ${column.status}`}>
 				<div class="column-header">
 					<div>
-						<span class="column-status-dot"></span>
+						<StatusDot status={column.status} size="lg" />
 						<h2>{column.label}</h2>
 					</div>
 				</div>

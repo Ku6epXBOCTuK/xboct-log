@@ -59,33 +59,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.column-status-dot {
-	width: 0.6875rem;
-	height: 0.6875rem;
-	border-radius: 50%;
-	background: var(--status-open);
-}
-
-.backlog .column-status-dot {
-	background: var(--status-backlog);
-}
-
-.in-progress .column-status-dot {
-	background: var(--status-in-progress);
-}
-
-.blocked .column-status-dot {
-	background: var(--status-blocked);
-}
-
-.done .column-status-dot {
-	background: var(--status-done);
-}
-
-.cancelled .column-status-dot {
-	background: var(--status-cancelled);
-}
-
 .column-cards {
 	display: flex;
 	flex-direction: column;

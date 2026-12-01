@@ -1,9 +1,9 @@
 <script lang="ts">
-	import type { PlanStatus } from "#lib/api/plans/plans.ts";
 	import Select from "@ku6epxboctuk/ui-kit/components/Select.svelte";
 	import { createSelect } from "@ku6epxboctuk/ui-kit/headless/select.svelte.ts";
+	import type { PlanStatus } from "#lib/api/plans/plans.ts";
+	import StatusDot from "#lib/components/ui/StatusDot.svelte";
 	import ChevronDown from "~icons/lucide/chevron-down";
-	import PlanStatusDot from "../PlanStatusDot.svelte";
 
 	interface Props {
 		value: PlanStatus;
@@ -40,7 +40,7 @@
 		disabled={saving}
 		onclick={() => select.toggle()}
 	>
-		<PlanStatusDot status={value} />
+		<StatusDot status={value} size="sm" />
 		<span data-part="trigger-label">{labelOf(value)}</span>
 		<span data-part="trigger-caret">
 			<ChevronDown />
@@ -49,7 +49,7 @@
 {/snippet}
 
 {#snippet option(item: (typeof options)[number])}
-	<PlanStatusDot status={item.value} />
+	<StatusDot status={item.value} size="sm" />
 	<span data-part="option-label">{item.label}</span>
 {/snippet}
 

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PlanWithCounts } from "#lib/api/plans/plans.ts";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
-	import PlanStatusDot from "../PlanStatusDot.svelte";
+	import StatusDot from "#lib/components/ui/StatusDot.svelte";
 
 	interface Props {
 		plan: PlanWithCounts;
@@ -17,7 +17,7 @@
 		<span class="plan-key">{plan.key}</span>
 		<span class="plan-name">{plan.name}</span>
 		<span class="plan-meta">
-			<PlanStatusDot status={plan.status} />
+			<StatusDot status={plan.status} size="sm" />
 			{plan.status}
 			· {plan.tasks_count} tasks · {plan.epics_count} epics
 		</span>

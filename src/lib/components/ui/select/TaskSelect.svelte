@@ -1,13 +1,11 @@
 <script lang="ts">
-	import {
-		isExactTerm,
-		matchesSearch,
-		parseSearchQuery,
-	} from "#lib/tasks/query/search.ts";
-	import type { Task } from "#lib/types.ts";
 	import Chip from "@ku6epxboctuk/ui-kit/components/Chip.svelte";
 	import Select from "@ku6epxboctuk/ui-kit/components/Select.svelte";
-	import { createSelect } from "@ku6epxboctuk/ui-kit/headless/select.svelte.ts";
+	import {
+		createTaskPicker,
+		taskLabel,
+	} from "#lib/components/ui/select/task-picker.ts";
+	import type { Task } from "#lib/types.ts";
 	import Plus from "~icons/lucide/plus";
 
 	interface Props {
@@ -40,33 +38,14 @@
 		class: className = "",
 	}: Props = $props();
 
-	function label(task: Task): string {
-		return `${task.id} — ${task.title}`;
-	}
-
-	function localMatch(task: Task, needle: string): boolean {
-		const exact = parseSearchQuery(needle).filter(isExactTerm);
-		if (exact.length === 0) return true;
-		return matchesSearch(task, exact);
-	}
-
-	const select = createSelect<Task>({
-		items: () => items.filter((task) => !value.includes(task.id)),
-		getLabel: (task) => label(task),
-		getKeywords: (task) => `${task.id} ${task.title}`,
-		filter: localMatch,
-		closeOnPick: false,
-		onQuery: (query) => onsearch?.(query),
-		onPick: (task) => {
-			onadd(task.id);
-			select.setQuery("");
-		},
+	const picker = createTaskPicker({
+		items: () => items,
+		value: () => value,
+		onadd: (id) => onadd(id),
+		onsearch: (query) => onsearch?.(query),
 	});
-
 	const uid = $props.id();
 	const listId = `${uid}-list`;
-
-	const isSelected = (task: Task) => value.includes(task.id);
 </script>
 
 {#snippet trigger()}
@@ -92,7 +71,7 @@
 			type="button"
 			class="task-add"
 			aria-label={placeholder}
-			onclick={() => select.toggle()}
+			onclick={() => picker.select.toggle()}
 		>
 			<Plus />
 		</button>
@@ -100,15 +79,14 @@
 {/snippet}
 
 {#snippet option(task: Task)}
-	<span data-part="option-label">{label(task)}</span>
+	<span data-part="option-label">{taskLabel(task)}</span>
 {/snippet}
 
 <Select
-	{select}
-	getKey={(task) => task.id}
+	select={picker.select}
+	getKey={picker.getKey}
 	{trigger}
 	{option}
-	{isSelected}
 	searchable
 	searchPlaceholder="Search tasks"
 	{variant}

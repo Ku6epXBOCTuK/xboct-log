@@ -1,35 +1,62 @@
 <script lang="ts">
+	import type { PlanStatus } from "#lib/api/plans/plans.ts";
 	import type { Status } from "#lib/types.ts";
 
+	type StatusDotValue = Status | PlanStatus;
+	type StatusDotSize = "sm" | "md" | "lg";
+
 	interface Props {
-		status: Status;
+		status: StatusDotValue;
+		size?: StatusDotSize;
 	}
 
-	let { status }: Props = $props();
+	let { status, size = "md" }: Props = $props();
 </script>
 
 <span
-	class={`status-dot ${status.replace(" ", "-")}`}
+	class={["status-dot", status]}
 	data-status-dot
+	data-size={size}
 	aria-hidden="true"
-> </span>
+></span>
 
 <style>
 	.status-dot {
-		width: 0.5625rem;
-		height: 0.5625rem;
+		--dot-size: 0.5625rem;
+		width: var(--dot-size);
+		height: var(--dot-size);
 		border-radius: 50%;
 		display: inline-block;
 		background: var(--status-open);
 		flex: 0 0 auto;
 	}
 
+	.status-dot[data-size="sm"] {
+		--dot-size: 0.5rem;
+	}
+
+	.status-dot[data-size="md"] {
+		--dot-size: 0.5625rem;
+	}
+
+	.status-dot[data-size="lg"] {
+		--dot-size: 0.6875rem;
+	}
+
 	.status-dot.backlog {
 		background: var(--status-backlog);
 	}
 
+	.status-dot.open {
+		background: var(--status-open);
+	}
+
 	.status-dot.in-progress {
 		background: var(--status-in-progress);
+	}
+
+	.status-dot.active {
+		background: var(--status-active);
 	}
 
 	.status-dot.blocked {
