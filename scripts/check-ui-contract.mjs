@@ -1,10 +1,22 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { publicParts } from "@ku6epxboctuk/ui-kit/manifest";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const src = join(root, "src");
+
+const manifestPath = join(
+	root,
+	"node_modules/@ku6epxboctuk/ui-kit/src/manifest.ts",
+);
+const manifestText = await readFile(manifestPath, "utf8");
+const manifestCode = manifestText
+	.replace(/\/\/ NOTE:[^\n]*\n/, "")
+	.replace(/export const publicParts =/, "const publicParts =")
+	.replace(/as const;?/, ";")
+	.replace(/\nexport type[\s\S]*/, "");
+const publicParts = new Function(`${manifestCode}\nreturn publicParts;`)();
+
 const declared = new Set(
 	Object.values(publicParts).flatMap((group) => group.parts),
 );

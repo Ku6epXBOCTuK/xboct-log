@@ -192,8 +192,8 @@ importers:
         specifier: ^1.2.143
         version: 1.2.143
       '@ku6epxboctuk/ui-kit':
-        specifier: link:C:/+XBOCTuK/+life_projects/ui-kit
-        version: link:../../ui-kit
+        specifier: 0.12.1
+        version: 0.12.1(svelte@5.57.2(@typescript-eslint/types@8.71.2))
       '@playwright/test':
         specifier: ^1.65.0
         version: 1.65.0
@@ -435,6 +435,11 @@ packages:
 
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
+
+  '@ku6epxboctuk/ui-kit@0.12.1':
+    resolution: {integrity: sha512-vzUN3pjKDxJ7f758RUVFCIAPHBWoVZ/MDO7yn96F9jCp5M7exT+WK2rEUJt7zhT/TA/apR6p62Lks4DO5zpn6A==}
+    peerDependencies:
+      svelte: ^5.57.0
 
   '@oxc-project/types@0.153.0':
     resolution: {integrity: sha512-jSNrRIyvPVLL5E1z/tS5zLAprosGz/FuI1PWwEOz59j3E4TTTzSpqKb/RDGqJhhW0QHYISGXxq582wGx6T11Tw==}
@@ -1795,6 +1800,10 @@ snapshots:
       keyv: 5.6.0
 
   '@keyv/serialize@1.1.1': {}
+
+  '@ku6epxboctuk/ui-kit@0.12.1(svelte@5.57.2(@typescript-eslint/types@8.71.2))':
+    dependencies:
+      svelte: 5.57.2(@typescript-eslint/types@8.71.2)
 
   '@oxc-project/types@0.153.0': {}
 

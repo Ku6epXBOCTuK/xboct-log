@@ -42,7 +42,7 @@
 		"@biomejs/biome": "^2.6.8",
 		"@eslint/js": "^10.0.1",
 		"@iconify-json/lucide": "^1.2.143",
-		"@ku6epxboctuk/ui-kit": "link:C:/+XBOCTuK/+life_projects/ui-kit",
+		"@ku6epxboctuk/ui-kit": "0.12.1",
 		"@playwright/test": "^1.65.0",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.0.0",

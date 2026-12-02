@@ -53,14 +53,8 @@ jobs:
           if ($cargo -ne $version) { throw "Cargo.toml has $cargo, expected $version" }
           "version=$version" >> $env:GITHUB_OUTPUT
 
-      - name: Use ui-kit from GitHub
-        run: node scripts/use-kit-from-github.mjs
-
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
-
-      - name: Refresh ui-kit
-        run: pnpm update @ku6epxboctuk/ui-kit
+        run: pnpm install --frozen-lockfile
 
       - name: Setup Rust
         shell: pwsh
