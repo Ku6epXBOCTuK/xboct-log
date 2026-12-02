@@ -31,7 +31,7 @@
 >
 	<InfoPopover
 		text={title}
-		style={`--epic-fill: ${fill}%`}
+		style={`--_epic-fill: ${fill}%`}
 		onclick={() => onfilter?.(id)}
 	>
 		EPIC

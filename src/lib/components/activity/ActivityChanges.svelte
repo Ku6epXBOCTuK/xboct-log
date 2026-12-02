@@ -33,23 +33,23 @@
 		padding: 0;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 	}
 
 	li {
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 		flex-wrap: wrap;
-		font-size: var(--text-xs);
+		font-size: var(--ui-fs-xs);
 	}
 
 	.value {
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 		overflow-wrap: anywhere;
 	}
 
 	.arrow {
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 	}
 </style>

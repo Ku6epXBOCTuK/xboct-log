@@ -30,16 +30,16 @@
 	.filter-block {
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 	}
 
 	.filter-control {
-		border-radius: var(--radius);
+		border-radius: var(--ui-r-control);
 		min-width: 0;
 	}
 
 	.filter-control.active {
-		outline: 1px solid var(--accent);
+		outline: 1px solid var(--ui-accent);
 		outline-offset: 2px;
 	}
 

@@ -4,42 +4,43 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: var(--control-h);
-	height: var(--control-h);
+	width: var(--ui-control-h-md);
+	height: var(--ui-control-h-md);
 	padding: 0;
 	border-radius: 999px;
 	cursor: pointer;
 }
 
 [data-badge="backend"] [data-ui="info-popover"] > button:hover {
-	background: color-mix(in oklch, var(--foreground) 10%, transparent);
+	background: color-mix(in oklch, var(--ui-fg) 10%, transparent);
 }
 
 [data-badge="blocked"] [data-ui="info-popover"] > button {
-	padding: var(--space-1);
-	color: var(--accent-ink);
+	padding: var(--ui-space-1);
+	color: var(--ui-accent-ink);
 }
 
 [data-badge="blocked"] [data-state="empty"] [data-ui="info-popover"] > button {
 	gap: 0;
-	color: var(--status-blocked);
-	background: color-mix(in oklch, var(--status-blocked) 40%, transparent);
+	color: var(--app-status-blocked);
+	background: color-mix(in oklch, var(--app-status-blocked) 40%, transparent);
 }
 
 [data-badge="blocking"] [data-ui="info-popover"] > button {
-	padding: var(--space-1);
-	color: var(--priority-high);
+	padding: var(--ui-space-1);
+	color: var(--app-priority-high);
 }
 
 [data-badge="epic"] [data-ui="info-popover"] > button {
-	padding: var(--space-1) var(--space-2);
-	margin-left: var(--space-2);
+	padding: var(--ui-space-1) var(--ui-space-2);
+	margin-left: var(--ui-space-2);
 	background: linear-gradient(
 		to right,
-		color-mix(in oklch, var(--violet) 38%, transparent) var(--epic-fill, 0%),
-		var(--violet-surface) var(--epic-fill, 0%)
+		color-mix(in oklch, var(--app-violet) 38%, transparent)
+			var(--_epic-fill, 0%),
+		var(--app-violet-surface) var(--_epic-fill, 0%)
 	);
-	color: var(--violet-ink);
+	color: var(--app-violet-ink);
 	cursor: pointer;
 	font-weight: 600;
 	letter-spacing: 0.04em;
@@ -49,8 +50,10 @@
 [data-badge="epic"] [data-ui="info-popover"] > button:hover {
 	background: linear-gradient(
 		to right,
-		color-mix(in oklch, var(--violet) 52%, transparent) var(--epic-fill, 0%),
-		color-mix(in oklch, var(--violet) 12%, transparent) var(--epic-fill, 0%)
+		color-mix(in oklch, var(--app-violet) 52%, transparent)
+			var(--_epic-fill, 0%),
+		color-mix(in oklch, var(--app-violet) 12%, transparent)
+			var(--_epic-fill, 0%)
 	);
 }
 
@@ -59,33 +62,37 @@
 }
 
 [data-badge="epic"][data-state="empty"] [data-ui="info-popover"] > button {
-	border: 1px solid color-mix(in oklch, var(--violet) 45%, transparent);
+	border: 1px solid color-mix(in oklch, var(--app-violet) 45%, transparent);
 	background: transparent;
-	color: var(--violet-ink);
+	color: var(--app-violet-ink);
 }
 
 [data-badge="epic"][data-state="empty"]
 	[data-ui="info-popover"]
 	> button:hover {
-	background: var(--violet-surface);
+	background: var(--app-violet-surface);
 }
 
 [data-badge="epic-filter"] [data-ui="info-popover"] > button {
-	padding: var(--space-1) var(--space-2);
-	margin-left: var(--space-2);
+	padding: var(--ui-space-1) var(--ui-space-2);
+	margin-left: var(--ui-space-2);
 	border: 0;
-	background: var(--green-surface);
-	color: var(--green-ink);
+	background: var(--app-green-surface);
+	color: var(--app-green-ink);
 	cursor: pointer;
 	line-height: 1.25;
 }
 
 [data-badge="epic-filter"] [data-ui="info-popover"] > button:hover {
-	background: color-mix(in oklch, var(--green) 28%, var(--green-surface));
+	background: color-mix(
+		in oklch,
+		var(--app-green) 28%,
+		var(--app-green-surface)
+	);
 }
 
 [data-badge="section-count"] [data-ui="info-popover"] > button {
-	color: var(--priority-high);
+	color: var(--app-priority-high);
 	font-family: inherit;
 	font-weight: 600;
 }
@@ -93,7 +100,7 @@
 [data-panel="search-help"] [data-ui="info-popover-panel"] {
 	width: min(21rem, calc(100vw - 2rem));
 	max-width: calc(100vw - 2rem);
-	padding: var(--space-3) var(--space-4);
+	padding: var(--ui-space-3) var(--ui-space-4);
 }
 
 @media (max-width: 560px) {
@@ -108,7 +115,7 @@
 }
 
 [data-ui="select"] [data-part="trigger"][data-active] {
-	border-color: var(--accent);
+	border-color: var(--ui-accent);
 }
 
 [data-field="scope"] [data-ui="select"] {
@@ -119,8 +126,8 @@
 [data-field="scope"][data-state="missing"]
 	[data-ui="select"]
 	[data-part="trigger"] {
-	border-color: color-mix(in oklch, var(--accent) 55%, transparent);
-	color: var(--accent-ink);
+	border-color: color-mix(in oklch, var(--ui-accent) 55%, transparent);
+	color: var(--ui-accent-ink);
 }
 
 [data-field="meta-row"] [data-ui="select"] {
@@ -133,30 +140,30 @@
 }
 
 [data-bar="actions"] [data-ui="icon-button"][data-role="reload"] {
-	color: var(--accent-ink);
+	color: var(--ui-accent-ink);
 }
 
 [data-bar="actions"]
 	[data-ui="icon-button"][data-role="reload"]:hover:not(:disabled) {
-	color: var(--accent-ink);
-	background: var(--danger-surface);
+	color: var(--ui-accent-ink);
+	background: var(--ui-danger-surface);
 }
 
 [data-state="fresh"] [data-ui="icon-button"][data-role="attach"] {
-	background: color-mix(in oklch, var(--accent) 22%, transparent);
-	color: var(--accent-ink);
+	background: color-mix(in oklch, var(--ui-accent) 22%, transparent);
+	color: var(--ui-accent-ink);
 }
 
 [data-state="denied"] [data-ui="icon-button"][data-role="attach"] {
-	background: var(--danger);
-	color: var(--on-danger);
-	box-shadow: 0 0 0 0.2rem var(--danger-surface);
+	background: var(--ui-danger);
+	color: var(--ui-on-danger);
+	box-shadow: 0 0 0 0.2rem var(--ui-danger-surface);
 }
 
 [data-state="denied"]
 	[data-ui="icon-button"][data-role="attach"]:hover:not(:disabled) {
-	background: var(--danger);
-	color: var(--on-danger);
+	background: var(--ui-danger);
+	color: var(--ui-on-danger);
 }
 
 [data-ui="button"][data-role="scope-add"],
@@ -176,11 +183,11 @@
 }
 
 [data-field="tag-edit"] [data-ui="icon-button"][data-role="save"] {
-	color: var(--accent);
+	color: var(--ui-accent);
 }
 
 [data-field="tag-edit"] [data-ui="icon-button"][data-role="cancel"] {
-	color: var(--text-muted);
+	color: var(--ui-fg-muted);
 }
 
 [data-role="tag-name"] [data-ui="icon-button"][data-role="edit"] {

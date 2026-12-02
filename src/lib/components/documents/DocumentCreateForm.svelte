@@ -46,7 +46,7 @@
 <style>
 	.create {
 		display: flex;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 
 	.create :global(.create-input) {
@@ -54,10 +54,10 @@
 	}
 
 	.kind {
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
+		background: var(--ui-bg-muted);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 	}
 </style>

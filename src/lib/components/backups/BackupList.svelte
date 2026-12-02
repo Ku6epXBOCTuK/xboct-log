@@ -43,10 +43,10 @@
 <style>
 	.list {
 		margin: 0;
-		padding: 0 var(--edge-pad) var(--edge-pad);
+		padding: 0 var(--app-edge-pad) var(--app-edge-pad);
 		list-style: none;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 </style>

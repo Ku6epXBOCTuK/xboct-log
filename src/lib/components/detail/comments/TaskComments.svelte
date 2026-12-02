@@ -102,25 +102,25 @@
 	.comments {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-3);
-		margin-top: var(--space-4);
-		padding-top: var(--space-4);
-		border-top: 1px solid var(--border);
+		gap: var(--ui-space-3);
+		margin-top: var(--ui-space-4);
+		padding-top: var(--ui-space-4);
+		border-top: 1px solid var(--ui-line);
 	}
 
 	.comments-head {
 		display: flex;
 		align-items: baseline;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 
 	.comments-title {
-		font-size: var(--text-sm);
+		font-size: var(--ui-fs-sm);
 		font-weight: 600;
 	}
 
 	.muted {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 	}
 </style>

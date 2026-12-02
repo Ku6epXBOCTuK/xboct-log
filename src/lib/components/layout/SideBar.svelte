@@ -49,13 +49,13 @@
 
 <style>
 	.sidebar {
-		width: var(--sidebar-w);
-		min-width: var(--sidebar-w);
+		width: var(--app-sidebar-w);
+		min-width: var(--app-sidebar-w);
 		display: flex;
 		flex-direction: column;
-		padding: var(--edge-pad) var(--space-3) var(--edge-pad);
-		border-right: 1px solid var(--border);
-		background: var(--surface);
+		padding: var(--app-edge-pad) var(--ui-space-3) var(--app-edge-pad);
+		border-right: 1px solid var(--ui-line);
+		background: var(--ui-bg-muted);
 		overflow: hidden;
 	}
 
@@ -70,18 +70,18 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 
 	.sidebar-actions {
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 	}
 
 	@media (max-width: 820px) {
 		.sidebar {
-			padding-inline: var(--space-2);
+			padding-inline: var(--ui-space-2);
 		}
 	}
 </style>

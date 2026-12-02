@@ -106,17 +106,17 @@
 	.confirm {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-3);
-		border-top: 1px solid var(--border);
-		font-size: var(--text-sm);
+		gap: var(--ui-space-2);
+		padding: var(--ui-space-3);
+		border-top: 1px solid var(--ui-line);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.warn {
 		display: flex;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		margin: 0;
-		color: var(--accent-ink);
+		color: var(--ui-accent-ink);
 	}
 
 	.warn :global(svg) {
@@ -128,48 +128,48 @@
 
 	.facts {
 		margin: 0;
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 	}
 
 	.agree {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		color: var(--text-secondary);
+		gap: var(--ui-space-2);
+		color: var(--ui-fg-secondary);
 	}
 
 	.actions {
 		display: flex;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		justify-content: flex-end;
 	}
 
 	.actions button {
-		border-radius: var(--radius);
-		border: 1px solid var(--border);
-		background: var(--panel);
-		color: var(--text-secondary);
-		padding: var(--space-1) var(--space-3);
-		min-height: var(--control-h-sm);
+		border-radius: var(--ui-r-control);
+		border: 1px solid var(--ui-line);
+		background: var(--ui-surface);
+		color: var(--ui-fg-secondary);
+		padding: var(--ui-space-1) var(--ui-space-3);
+		min-height: var(--ui-control-h-sm);
 		font: inherit;
 		font-weight: 500;
 		cursor: pointer;
 	}
 
 	.actions button:hover:not(:disabled) {
-		color: var(--foreground);
-		background: var(--hover);
+		color: var(--ui-fg);
+		background: var(--ui-hover);
 	}
 
 	.actions button.danger {
-		border-color: var(--accent);
-		background: var(--accent);
-		color: var(--on-accent);
+		border-color: var(--ui-accent);
+		background: var(--ui-accent);
+		color: var(--ui-on-accent);
 	}
 
 	.actions button.danger:hover:not(:disabled) {
-		background: color-mix(in oklch, var(--accent) 88%, var(--on-accent));
+		background: color-mix(in oklch, var(--ui-accent) 88%, var(--ui-on-accent));
 	}
 
 	.actions button:disabled {

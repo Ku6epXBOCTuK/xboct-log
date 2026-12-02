@@ -115,14 +115,14 @@
 	.links-hint {
 		border: 0;
 		background: transparent;
-		color: var(--accent-ink);
+		color: var(--ui-accent-ink);
 		font-family: inherit;
-		font-size: var(--text-xs);
+		font-size: var(--ui-fs-xs);
 		cursor: pointer;
 	}
 
 	.links-hint:hover {
-		color: var(--foreground);
+		color: var(--ui-fg);
 	}
 
 	.links-hint:disabled {
@@ -138,18 +138,18 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 		width: 100%;
-		min-height: var(--control-h);
-		padding: var(--space-1) var(--space-2);
-		border: 2px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--field);
+		min-height: var(--ui-control-h-md);
+		padding: var(--ui-space-1) var(--ui-space-2);
+		border: 2px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
+		background: var(--ui-field);
 	}
 
 	.block-empty {
-		color: var(--text-muted);
-		font-size: var(--text-md);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-md);
 		font-weight: 400;
 	}
 </style>

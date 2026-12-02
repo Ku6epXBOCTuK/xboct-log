@@ -51,13 +51,13 @@
 	.task-summary {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
-		padding-bottom: var(--space-4);
-		border-bottom: 1px solid var(--border);
+		gap: var(--ui-space-2);
+		padding-bottom: var(--ui-space-4);
+		border-bottom: 1px solid var(--ui-line);
 	}
 
 	.summary-title {
-		font-size: var(--text-lg);
+		font-size: var(--ui-fs-lg);
 		font-weight: 600;
 		line-height: 1.3;
 	}
@@ -65,9 +65,9 @@
 	.summary-meta {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		gap: var(--ui-space-2);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.summary-description {

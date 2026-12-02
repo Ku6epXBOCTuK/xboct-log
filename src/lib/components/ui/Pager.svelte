@@ -66,21 +66,21 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: var(--space-3);
-		padding: var(--space-3) var(--edge-pad);
-		border-top: 1px solid var(--border);
+		gap: var(--ui-space-3);
+		padding: var(--ui-space-3) var(--app-edge-pad);
+		border-top: 1px solid var(--ui-line);
 	}
 
 	.muted {
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 		font-variant-numeric: tabular-nums;
 	}
 
 	.pages {
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -88,9 +88,9 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		border-radius: var(--radius);
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
+		border-radius: var(--ui-r-control);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.arrow {
@@ -106,19 +106,19 @@
 	.numbers {
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 	}
 
 	.number {
 		min-width: 1.75rem;
 		height: 1.75rem;
-		padding: 0 var(--space-1);
+		padding: 0 var(--ui-space-1);
 	}
 
 	.arrow:hover:not(:disabled),
 	.number:hover {
-		background: var(--hover);
-		color: var(--foreground);
+		background: var(--ui-hover);
+		color: var(--ui-fg);
 	}
 
 	.pages button:disabled {
@@ -127,21 +127,21 @@
 	}
 
 	.number.current {
-		background: var(--hover);
-		color: var(--foreground);
+		background: var(--ui-hover);
+		color: var(--ui-fg);
 		font-weight: 600;
 	}
 
 	.gap {
-		padding: 0 var(--space-1);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		padding: 0 var(--ui-space-1);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.compact {
 		display: none;
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	@media (max-width: 560px) {

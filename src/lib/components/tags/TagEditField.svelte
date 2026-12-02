@@ -84,7 +84,7 @@
 	.tag-edit {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		flex: 1 1 auto;
 		min-width: 0;
 	}
@@ -92,12 +92,12 @@
 	.tag-edit input {
 		min-width: 0;
 		flex: 1 1 auto;
-		border: 1px solid var(--accent);
-		background: var(--field);
-		color: var(--foreground);
-		border-radius: var(--radius-sm);
-		padding: var(--space-1) var(--space-2);
-		font-size: var(--text-md);
+		border: 1px solid var(--ui-accent);
+		background: var(--ui-field);
+		color: var(--ui-fg);
+		border-radius: var(--ui-r-chip);
+		padding: var(--ui-space-1) var(--ui-space-2);
+		font-size: var(--ui-fs-md);
 		font-weight: 500;
 		outline: none;
 	}

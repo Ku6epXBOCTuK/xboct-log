@@ -101,6 +101,6 @@
 		display: flex;
 		height: 100dvh;
 		overflow: hidden;
-		background: var(--background);
+		background: var(--ui-bg);
 	}
 </style>

@@ -61,19 +61,19 @@
 
 	.history-empty {
 		margin: 0;
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.history-scroll {
 		overflow: auto;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
 	}
 
 	.history-note {
-		margin: var(--space-2) 0 0;
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		margin: var(--ui-space-2) 0 0;
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 	}
 </style>

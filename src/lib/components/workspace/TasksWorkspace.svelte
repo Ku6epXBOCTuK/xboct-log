@@ -155,8 +155,8 @@
 
 	.load-error {
 		margin: 0;
-		padding: var(--space-2) var(--edge-pad);
-		color: var(--danger, #c0392b);
-		font-size: var(--text-xs);
+		padding: var(--ui-space-2) var(--app-edge-pad);
+		color: var(--ui-danger, #c0392b);
+		font-size: var(--ui-fs-xs);
 	}
 </style>

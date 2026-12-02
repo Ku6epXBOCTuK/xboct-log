@@ -85,9 +85,9 @@
 
 <style>
 	.markdown-body {
-		font-size: var(--text-sm);
+		font-size: var(--ui-fs-sm);
 		line-height: 1.55;
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 		overflow-wrap: anywhere;
 	}
 
@@ -100,40 +100,40 @@
 	}
 
 	.markdown-body :global(p) {
-		margin: 0 0 var(--space-3);
+		margin: 0 0 var(--ui-space-3);
 	}
 
 	.markdown-body :global(h1),
 	.markdown-body :global(h2),
 	.markdown-body :global(h3),
 	.markdown-body :global(h4) {
-		margin: var(--space-4) 0 var(--space-2);
-		color: var(--foreground);
+		margin: var(--ui-space-4) 0 var(--ui-space-2);
+		color: var(--ui-fg);
 		font-weight: 600;
 		line-height: 1.25;
 	}
 
 	.markdown-body :global(h1) {
-		font-size: var(--text-xl);
+		font-size: var(--ui-fs-xl);
 	}
 
 	.markdown-body :global(h2) {
-		font-size: var(--text-lg);
+		font-size: var(--ui-fs-lg);
 	}
 
 	.markdown-body :global(h3),
 	.markdown-body :global(h4) {
-		font-size: var(--text-md);
+		font-size: var(--ui-fs-md);
 	}
 
 	.markdown-body :global(ul),
 	.markdown-body :global(ol) {
-		margin: 0 0 var(--space-3);
-		padding-left: var(--space-5);
+		margin: 0 0 var(--ui-space-3);
+		padding-left: var(--ui-space-5);
 	}
 
 	.markdown-body :global(li) {
-		margin: 0 0 var(--space-1);
+		margin: 0 0 var(--ui-space-1);
 	}
 
 	.markdown-body :global(li > p) {
@@ -141,63 +141,63 @@
 	}
 
 	.markdown-body :global(code) {
-		background: var(--hover);
-		border-radius: var(--radius-sm);
-		padding: 0 var(--space-1);
-		font-family: var(--font-mono);
+		background: var(--ui-hover);
+		border-radius: var(--ui-r-chip);
+		padding: 0 var(--ui-space-1);
+		font-family: var(--ui-font-mono);
 		font-size: 0.92em;
 	}
 
 	.markdown-body :global(pre) {
-		margin: 0 0 var(--space-3);
-		background: var(--hover);
-		border-radius: var(--radius);
-		padding: var(--space-3);
+		margin: 0 0 var(--ui-space-3);
+		background: var(--ui-hover);
+		border-radius: var(--ui-r-control);
+		padding: var(--ui-space-3);
 		overflow-x: auto;
 	}
 
 	.markdown-body :global(pre code) {
 		background: none;
 		padding: 0;
-		font-size: var(--text-xs);
+		font-size: var(--ui-fs-xs);
 		line-height: 1.5;
 	}
 
 	.markdown-body :global(blockquote) {
-		margin: 0 0 var(--space-3);
-		border-left: 2px solid var(--border-strong);
-		padding-left: var(--space-3);
-		color: var(--text-muted);
+		margin: 0 0 var(--ui-space-3);
+		border-left: 2px solid var(--ui-line-strong);
+		padding-left: var(--ui-space-3);
+		color: var(--ui-fg-muted);
 	}
 
 	.markdown-body :global(a) {
-		color: var(--accent);
+		color: var(--ui-accent);
 		text-decoration: underline;
 		text-underline-offset: 0.15em;
 		cursor: pointer;
 	}
 
 	.markdown-body :global(hr) {
-		margin: var(--space-4) 0;
+		margin: var(--ui-space-4) 0;
 		border: 0;
-		border-top: 1px solid var(--border);
+		border-top: 1px solid var(--ui-line);
 	}
 
 	.markdown-body :global(img) {
 		max-width: 100%;
-		border-radius: var(--radius-sm);
+		border-radius: var(--ui-r-chip);
 		cursor: zoom-in;
 	}
 
 	.markdown-body :global(table) {
 		border-collapse: collapse;
-		margin: 0 0 var(--space-3);
+		margin: 0 0 var(--ui-space-3);
 	}
 
 	.markdown-body :global(th),
 	.markdown-body :global(td) {
-		border: 1px solid var(--border);
-		padding: var(--space-1) var(--space-2);
+		border: 1px solid var(--ui-line);
+		padding: var(--ui-space-1) var(--ui-space-2);
 		text-align: left;
 		white-space: nowrap;
 	}

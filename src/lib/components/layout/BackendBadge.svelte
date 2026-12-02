@@ -53,17 +53,17 @@
 		width: 0.9rem;
 		height: 0.9rem;
 		border-radius: 50%;
-		background: var(--text-muted);
-		--pulse: var(--text-muted);
+		background: var(--ui-fg-muted);
+		--_pulse: var(--ui-fg-muted);
 	}
 
 	.dot.online {
-		background: var(--green);
+		background: var(--app-green);
 	}
 
 	.dot.offline {
-		background: var(--accent);
-		--pulse: var(--accent);
+		background: var(--ui-accent);
+		--_pulse: var(--ui-accent);
 	}
 
 	.dot.pulsing {
@@ -74,7 +74,7 @@
 		0%,
 		100% {
 			transform: scale(1);
-			box-shadow: 0 0 0 0 color-mix(in oklch, var(--pulse) 55%, transparent);
+			box-shadow: 0 0 0 0 color-mix(in oklch, var(--_pulse) 55%, transparent);
 		}
 
 		45% {
@@ -89,14 +89,14 @@
 	}
 
 	.state {
-		color: var(--foreground);
+		color: var(--ui-fg);
 		font-weight: 600;
 	}
 
 	.detail,
 	.hint {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 	}
 
 	@media (prefers-reduced-motion: reduce) {

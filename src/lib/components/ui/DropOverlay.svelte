@@ -21,12 +21,12 @@
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: var(--space-3);
-		border: 2px dashed var(--accent);
-		border-radius: var(--radius);
-		background: color-mix(in oklch, var(--panel) 82%, transparent);
-		color: var(--text-secondary);
-		font-size: var(--text-lg);
+		gap: var(--ui-space-3);
+		border: 2px dashed var(--ui-accent);
+		border-radius: var(--ui-r-control);
+		background: color-mix(in oklch, var(--ui-surface) 82%, transparent);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-lg);
 		font-weight: 600;
 		pointer-events: none;
 	}
@@ -34,6 +34,6 @@
 	.drop-overlay :global(svg) {
 		width: 2rem;
 		height: 2rem;
-		color: var(--accent);
+		color: var(--ui-accent);
 	}
 </style>

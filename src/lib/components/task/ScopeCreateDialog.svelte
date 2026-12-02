@@ -85,20 +85,20 @@
 	.scope-create {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-4);
+		gap: var(--ui-space-4);
 	}
 
 	.hint {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		font-weight: 400;
 		line-height: 1.5;
 	}
 
 	.actions {
 		display: flex;
-		gap: var(--space-2);
-		margin-top: var(--space-2);
+		gap: var(--ui-space-2);
+		margin-top: var(--ui-space-2);
 	}
 
 	:global(.actions .ui-button) {

@@ -121,20 +121,20 @@
 		display: flex;
 		flex-direction: column;
 		height: 100%;
-		background: var(--background);
+		background: var(--ui-bg);
 	}
 
 	.table-wrap {
 		flex: 1 1 auto;
 		min-height: 0;
 		overflow: auto;
-		padding: 0 var(--edge-pad);
+		padding: 0 var(--app-edge-pad);
 	}
 
 	.empty {
 		margin: 0;
-		padding: var(--space-8) var(--edge-pad);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		padding: var(--ui-space-6) var(--app-edge-pad);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 </style>

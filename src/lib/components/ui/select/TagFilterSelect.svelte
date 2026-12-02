@@ -86,7 +86,7 @@
 
 <style>
 	.tag-filter-count {
-		color: var(--foreground);
+		color: var(--ui-fg);
 		font-weight: 500;
 		font-variant-numeric: tabular-nums;
 	}

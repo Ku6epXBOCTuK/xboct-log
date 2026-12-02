@@ -34,27 +34,27 @@
 
 <style>
 	.row {
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--panel);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
+		background: var(--ui-surface);
 	}
 
 	.row.open {
-		border-color: var(--border-strong);
+		border-color: var(--ui-line-strong);
 	}
 
 	.summary {
 		display: flex;
 		align-items: center;
-		gap: var(--space-3);
-		padding: var(--space-2) var(--space-3);
-		font-size: var(--text-sm);
+		gap: var(--ui-space-3);
+		padding: var(--ui-space-2) var(--ui-space-3);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.kind-icon {
 		display: inline-flex;
 		flex: none;
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 	}
 
 	.kind-icon :global(svg) {
@@ -66,19 +66,19 @@
 		width: 4.5rem;
 		flex: none;
 		font-weight: 600;
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 	}
 
 	.date {
 		width: 11rem;
 		flex: none;
 		font-variant-numeric: tabular-nums;
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 	}
 
 	.muted {
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -88,30 +88,30 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		color: var(--text-muted);
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-xs);
 	}
 
 	.restore {
 		display: inline-flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		flex: none;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--panel);
-		color: var(--text-secondary);
-		padding: var(--space-1) var(--space-3);
-		min-height: var(--control-h-sm);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
+		background: var(--ui-surface);
+		color: var(--ui-fg-secondary);
+		padding: var(--ui-space-1) var(--ui-space-3);
+		min-height: var(--ui-control-h-sm);
 		font: inherit;
 		font-weight: 500;
 		cursor: pointer;
 	}
 
 	.restore:hover {
-		color: var(--foreground);
-		background: var(--hover);
+		color: var(--ui-fg);
+		background: var(--ui-hover);
 	}
 
 	.restore :global(svg) {

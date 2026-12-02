@@ -183,15 +183,15 @@
 	}
 
 	th {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		letter-spacing: 0.06em;
 		text-align: left;
 		font-weight: 600;
-		padding: var(--space-3);
-		border-bottom: 1px solid var(--border);
+		padding: var(--ui-space-3);
+		border-bottom: 1px solid var(--ui-line);
 		text-transform: uppercase;
-		background: var(--surface);
+		background: var(--ui-bg-muted);
 		position: sticky;
 		top: 0;
 		z-index: 1;
@@ -202,7 +202,7 @@
 
 	.id-col {
 		width: 120px;
-		padding-left: var(--edge-pad);
+		padding-left: var(--app-edge-pad);
 	}
 
 	.project-col {
@@ -235,7 +235,7 @@
 
 	.date-col {
 		width: 100px;
-		padding-right: var(--edge-pad);
+		padding-right: var(--app-edge-pad);
 	}
 
 	.action-col {
@@ -247,12 +247,12 @@
 	.sort-button {
 		display: inline-flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 	}
 
 	.sort-button:hover,
 	.sort-button.active {
-		color: var(--foreground);
+		color: var(--ui-fg);
 	}
 
 	.sort-button :global(svg) {
@@ -271,15 +271,15 @@
 
 	@media (max-width: 1100px) {
 		th {
-			padding-inline: var(--space-2);
+			padding-inline: var(--ui-space-2);
 		}
 
 		.id-col {
-			padding-left: var(--edge-pad);
+			padding-left: var(--app-edge-pad);
 		}
 
 		.date-col {
-			padding-right: var(--edge-pad);
+			padding-right: var(--app-edge-pad);
 		}
 	}
 </style>

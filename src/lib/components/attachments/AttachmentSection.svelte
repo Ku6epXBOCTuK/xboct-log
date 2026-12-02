@@ -43,24 +43,24 @@
 	.attachments {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
-		border-radius: var(--radius);
+		gap: var(--ui-space-2);
+		border-radius: var(--ui-r-control);
 	}
 
 	.attachments :global(.section-divider) {
-		padding: var(--space-1) var(--space-2);
-		margin: 0 calc(var(--space-2) * -1) var(--space-3);
-		border-radius: var(--radius-sm);
+		padding: var(--ui-space-1) var(--ui-space-2);
+		margin: 0 calc(var(--ui-space-2) * -1) var(--ui-space-3);
+		border-radius: var(--ui-r-chip);
 		transition: background-color 400ms ease;
 	}
 
 	.attachments.is-just-attached :global(.section-divider) {
-		background: color-mix(in oklch, var(--accent) 18%, transparent);
+		background: color-mix(in oklch, var(--ui-accent) 18%, transparent);
 	}
 
 	.attachments-notice {
 		margin: 0;
-		color: var(--text-secondary);
-		font-size: var(--text-md);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-md);
 	}
 </style>

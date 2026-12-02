@@ -35,12 +35,12 @@
 	.comment-form {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 
 	.comment-actions {
 		display: flex;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		justify-content: flex-end;
 	}
 </style>

@@ -38,8 +38,8 @@
 <style>
 	.comment-actions {
 		display: flex;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		justify-content: flex-end;
-		margin-top: var(--space-2);
+		margin-top: var(--ui-space-2);
 	}
 </style>

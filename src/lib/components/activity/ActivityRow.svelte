@@ -34,14 +34,14 @@
 
 <style>
 	td {
-		padding: var(--space-2) var(--space-3);
-		border-bottom: 1px solid var(--border);
-		font-size: var(--text-sm);
+		padding: var(--ui-space-2) var(--ui-space-3);
+		border-bottom: 1px solid var(--ui-line);
+		font-size: var(--ui-fs-sm);
 		vertical-align: top;
 	}
 
 	.when {
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}
@@ -55,21 +55,21 @@
 	}
 
 	.entity-type {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
-		margin-right: var(--space-2);
+		margin-right: var(--ui-space-2);
 	}
 
 	.entity-id {
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-xs);
 	}
 
 	.fields {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 	}
 </style>

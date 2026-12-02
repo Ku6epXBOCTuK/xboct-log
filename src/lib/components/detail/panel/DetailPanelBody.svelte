@@ -456,10 +456,10 @@
 		top: 0;
 		bottom: 0;
 		z-index: 20;
-		width: var(--detail-w);
+		width: var(--app-detail-w);
 		min-width: 0;
-		border-left: 1px solid var(--border);
-		background: var(--panel);
+		border-left: 1px solid var(--ui-line);
+		background: var(--ui-surface);
 		box-shadow: -0.9375rem 0 2.5rem rgb(0 0 0 / 0.28);
 		display: flex;
 		flex-direction: column;
@@ -467,56 +467,56 @@
 	}
 
 	.panel-body {
-		padding: var(--space-4) var(--edge-pad) var(--space-5);
+		padding: var(--ui-space-4) var(--app-edge-pad) var(--ui-space-5);
 	}
 
 	.plan-refs {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-2);
-		margin-top: var(--space-4);
+		gap: var(--ui-space-2);
+		margin-top: var(--ui-space-4);
 	}
 
 	.plan-refs-label {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 	}
 
 	.plan-ref {
-		padding: var(--space-1) var(--space-2);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		color: var(--text-secondary);
-		font-size: var(--text-xs);
+		padding: var(--ui-space-1) var(--ui-space-2);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-xs);
 	}
 
 	.previous-versions {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
-		margin-top: var(--space-5);
-		padding-top: var(--space-4);
-		border-top: 1px solid var(--border);
+		gap: var(--ui-space-2);
+		margin-top: var(--ui-space-5);
+		padding-top: var(--ui-space-4);
+		border-top: 1px solid var(--ui-line);
 	}
 
 	.previous-versions-heading {
-		font-size: var(--text-xl);
+		font-size: var(--ui-fs-xl);
 		font-weight: 600;
 		letter-spacing: -0.02em;
 	}
 
 	@media (max-width: 820px) {
 		.detail-panel {
-			width: min(var(--detail-w), calc(100vw - var(--sidebar-w)));
+			width: min(var(--app-detail-w), calc(100vw - var(--app-sidebar-w)));
 		}
 	}
 
 	@media (max-width: 560px) {
 		.detail-panel {
-			width: calc(100vw - var(--sidebar-w));
+			width: calc(100vw - var(--app-sidebar-w));
 		}
 	}
 </style>

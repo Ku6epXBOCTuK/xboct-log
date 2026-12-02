@@ -91,8 +91,8 @@
 		height: 1rem;
 		padding: 0 0.2rem;
 		border-radius: 999px;
-		background: var(--accent);
-		color: var(--on-accent);
+		background: var(--ui-accent);
+		color: var(--ui-on-accent);
 		font-size: 0.625rem;
 		font-weight: 700;
 		line-height: 1;
@@ -106,7 +106,7 @@
 	@keyframes attach-pop {
 		0% {
 			transform: scale(0.6);
-			box-shadow: 0 0 0 0 color-mix(in oklch, var(--accent) 55%, transparent);
+			box-shadow: 0 0 0 0 color-mix(in oklch, var(--ui-accent) 55%, transparent);
 		}
 
 		45% {

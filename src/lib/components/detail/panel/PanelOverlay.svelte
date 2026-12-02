@@ -45,7 +45,7 @@
 		position: absolute;
 		inset: 0;
 		z-index: 20;
-		background: var(--panel);
+		background: var(--ui-surface);
 		display: flex;
 		flex-direction: column;
 	}
@@ -55,14 +55,14 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: var(--space-2);
-		min-height: var(--control-h);
-		padding: var(--edge-pad);
-		border-bottom: 1px solid var(--border);
+		gap: var(--ui-space-2);
+		min-height: var(--ui-control-h-md);
+		padding: var(--app-edge-pad);
+		border-bottom: 1px solid var(--ui-line);
 	}
 
 	.panel-overlay-title {
-		font-size: var(--text-xl);
+		font-size: var(--ui-fs-xl);
 		font-weight: 600;
 		letter-spacing: -0.02em;
 	}
@@ -71,13 +71,13 @@
 		flex: 1 1 auto;
 		min-height: 0;
 		overflow: auto;
-		padding: var(--space-4) var(--edge-pad) var(--space-5);
+		padding: var(--ui-space-4) var(--app-edge-pad) var(--ui-space-5);
 	}
 
 	.detail-actions {
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 		flex: none;
 	}
 </style>

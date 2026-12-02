@@ -104,31 +104,31 @@
 	.tag-row {
 		display: grid;
 		grid-template-columns: var(
-				--tag-cols,
+				--_tag-cols,
 				minmax(0, 1fr) 5rem 5rem 4rem 6.5rem
 			);
 		align-items: center;
-		gap: var(--space-3);
-		padding: var(--space-2) var(--space-2);
-		border-bottom: 1px solid var(--border);
+		gap: var(--ui-space-3);
+		padding: var(--ui-space-2) var(--ui-space-2);
+		border-bottom: 1px solid var(--ui-line);
 	}
 
 	.tag-row:hover {
-		background: var(--hover);
+		background: var(--ui-hover);
 	}
 
 	.tag-name {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		min-width: 0;
 	}
 
 	.tag-name .name {
 		min-width: 0;
 		flex: 1 1 auto;
-		padding: var(--space-1) var(--space-2);
-		font-size: var(--text-md);
+		padding: var(--ui-space-1) var(--ui-space-2);
+		font-size: var(--ui-fs-md);
 		font-weight: 500;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -136,13 +136,13 @@
 	}
 
 	.tag-row.is-archived .tag-name .name {
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 	}
 
 	.tag-active,
 	.tag-backlog,
 	.tag-all {
-		font-size: var(--text-xs);
+		font-size: var(--ui-fs-xs);
 		font-variant-numeric: tabular-nums;
 		text-align: right;
 		white-space: nowrap;
@@ -153,25 +153,25 @@
 	.tag-all a {
 		color: inherit;
 		text-decoration: none;
-		border-radius: var(--radius-sm, 3px);
+		border-radius: var(--ui-r-chip, 3px);
 	}
 
 	.tag-active a:hover,
 	.tag-backlog a:hover,
 	.tag-all a:hover {
-		color: var(--foreground);
+		color: var(--ui-fg);
 		text-decoration: underline;
 	}
 
 	.tag-active a:focus-visible,
 	.tag-backlog a:focus-visible,
 	.tag-all a:focus-visible {
-		outline: 2px solid var(--focus, var(--border-strong));
+		outline: 2px solid var(--ui-focus, var(--ui-line-strong));
 		outline-offset: 2px;
 	}
 
 	.tag-all {
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 	}
 
 	.unit {
@@ -185,7 +185,7 @@
 	@media (max-width: 820px) {
 		.tag-row {
 			grid-template-columns: minmax(0, 1fr) auto auto;
-			row-gap: var(--space-1);
+			row-gap: var(--ui-space-1);
 		}
 
 		.unit {

@@ -98,14 +98,14 @@
 	.meta-row {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		margin-top: var(--space-3);
+		gap: var(--ui-space-2);
+		margin-top: var(--ui-space-3);
 	}
 
 	.result-count {
 		margin-left: auto;
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -113,7 +113,7 @@
 		.meta-row {
 			flex-wrap: wrap;
 			overflow: visible;
-			row-gap: var(--space-2);
+			row-gap: var(--ui-space-2);
 		}
 
 		.result-count {

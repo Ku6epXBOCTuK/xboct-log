@@ -99,17 +99,17 @@
 		flex-direction: column;
 		height: 100%;
 		overflow: auto;
-		background: var(--background);
+		background: var(--ui-bg);
 	}
 
 	.error-wrap {
-		margin: 0 var(--edge-pad) var(--space-3);
+		margin: 0 var(--app-edge-pad) var(--ui-space-3);
 	}
 
 	.empty {
 		margin: 0;
-		padding: var(--space-8) var(--edge-pad);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		padding: var(--ui-space-6) var(--app-edge-pad);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 </style>

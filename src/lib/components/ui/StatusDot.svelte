@@ -22,52 +22,52 @@
 
 <style>
 	.status-dot {
-		--dot-size: 0.5625rem;
-		width: var(--dot-size);
-		height: var(--dot-size);
+		--_dot-size: 0.5625rem;
+		width: var(--_dot-size);
+		height: var(--_dot-size);
 		border-radius: 50%;
 		display: inline-block;
-		background: var(--status-open);
+		background: var(--app-status-open);
 		flex: 0 0 auto;
 	}
 
 	.status-dot[data-size="sm"] {
-		--dot-size: 0.5rem;
+		--_dot-size: 0.5rem;
 	}
 
 	.status-dot[data-size="md"] {
-		--dot-size: 0.5625rem;
+		--_dot-size: 0.5625rem;
 	}
 
 	.status-dot[data-size="lg"] {
-		--dot-size: 0.6875rem;
+		--_dot-size: 0.6875rem;
 	}
 
 	.status-dot.backlog {
-		background: var(--status-backlog);
+		background: var(--app-status-backlog);
 	}
 
 	.status-dot.open {
-		background: var(--status-open);
+		background: var(--app-status-open);
 	}
 
 	.status-dot.in-progress {
-		background: var(--status-in-progress);
+		background: var(--app-status-in-progress);
 	}
 
 	.status-dot.active {
-		background: var(--status-active);
+		background: var(--app-status-active);
 	}
 
 	.status-dot.blocked {
-		background: var(--status-blocked);
+		background: var(--app-status-blocked);
 	}
 
 	.status-dot.done {
-		background: var(--status-done);
+		background: var(--app-status-done);
 	}
 
 	.status-dot.cancelled {
-		background: var(--status-cancelled);
+		background: var(--app-status-cancelled);
 	}
 </style>

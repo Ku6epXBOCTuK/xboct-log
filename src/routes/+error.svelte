@@ -33,93 +33,93 @@
 		min-width: 0;
 		display: grid;
 		place-items: center;
-		padding: var(--edge-pad);
+		padding: var(--app-edge-pad);
 		overflow: auto;
 	}
 
 	.error-card {
 		display: grid;
-		gap: var(--space-3);
+		gap: var(--ui-space-3);
 		width: 100%;
 		max-width: 30rem;
-		padding: var(--space-6);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-lg);
-		background: var(--panel);
+		padding: var(--ui-space-5);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-panel);
+		background: var(--ui-surface);
 	}
 
 	.error-code {
 		margin: 0;
-		font-family: var(--font-mono);
-		font-size: var(--text-xl);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-xl);
 		font-weight: 500;
 		line-height: 1;
 		letter-spacing: 0.08em;
-		color: var(--accent);
+		color: var(--ui-accent);
 	}
 
 	.error-title {
 		margin: 0;
-		font-size: var(--text-lg);
+		font-size: var(--ui-fs-lg);
 		font-weight: 600;
 		line-height: 1.2;
-		color: var(--foreground);
+		color: var(--ui-fg);
 	}
 
 	.error-text {
 		margin: 0;
-		font-size: var(--text-sm);
+		font-size: var(--ui-fs-sm);
 		line-height: 1.55;
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 	}
 
 	.error-path {
 		margin: 0;
-		padding: var(--space-2) var(--space-3);
-		border-radius: var(--radius);
-		background: var(--field);
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
-		color: var(--text-muted);
+		padding: var(--ui-space-2) var(--ui-space-3);
+		border-radius: var(--ui-r-control);
+		background: var(--ui-field);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-xs);
+		color: var(--ui-fg-muted);
 		overflow-wrap: anywhere;
 	}
 
 	.error-actions {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--space-2);
-		margin-top: var(--space-2);
+		gap: var(--ui-space-2);
+		margin-top: var(--ui-space-2);
 	}
 
 	.error-link {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		height: var(--control-h);
-		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--panel);
-		color: var(--foreground);
-		font-size: var(--text-sm);
+		height: var(--ui-control-h-md);
+		padding: 0 var(--ui-space-4);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
+		background: var(--ui-surface);
+		color: var(--ui-fg);
+		font-size: var(--ui-fs-sm);
 		font-weight: 500;
 		text-decoration: none;
 		transition: border-color 0.15s ease;
 	}
 
 	.error-link:hover {
-		border-color: var(--border-strong);
+		border-color: var(--ui-line-strong);
 	}
 
 	.error-link:focus-visible {
-		outline: 2px solid var(--focus);
+		outline: 2px solid var(--ui-focus);
 		outline-offset: 2px;
 	}
 
 	.error-link.primary {
 		border-color: transparent;
-		background: var(--accent);
-		color: var(--on-accent);
+		background: var(--ui-accent);
+		color: var(--ui-on-accent);
 	}
 
 	.error-link.primary:hover {

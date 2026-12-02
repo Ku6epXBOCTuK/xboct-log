@@ -41,12 +41,12 @@
 	dl {
 		display: grid;
 		grid-template-columns: auto 1fr;
-		gap: var(--space-2) var(--space-3);
+		gap: var(--ui-space-2) var(--ui-space-3);
 		margin: 0;
 	}
 
 	dt {
-		color: var(--foreground);
+		color: var(--ui-fg);
 		white-space: nowrap;
 	}
 
@@ -55,7 +55,7 @@
 	}
 
 	code {
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-xs);
 	}
 </style>

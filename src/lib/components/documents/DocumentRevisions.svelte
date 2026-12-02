@@ -22,22 +22,22 @@
 
 <style>
 	h3 {
-		margin: var(--space-5) 0 var(--space-2);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		margin: var(--ui-space-5) 0 var(--ui-space-2);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 		text-transform: uppercase;
 	}
 
 	.empty {
-		padding: var(--space-4) var(--edge-pad);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		padding: var(--ui-space-4) var(--app-edge-pad);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.revision {
-		padding: var(--space-2) 0;
-		border-bottom: 1px solid var(--border);
-		font-size: var(--text-sm);
+		padding: var(--ui-space-2) 0;
+		border-bottom: 1px solid var(--ui-line);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.revision pre {

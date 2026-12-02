@@ -57,24 +57,24 @@
 	.attachments-status {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		margin: 0;
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.attachments-retry {
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-		background: var(--surface);
-		color: var(--text-secondary);
-		padding: 0 var(--space-2);
-		font-size: var(--text-xs);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-chip);
+		background: var(--ui-bg-muted);
+		color: var(--ui-fg-secondary);
+		padding: 0 var(--ui-space-2);
+		font-size: var(--ui-fs-xs);
 		cursor: pointer;
 	}
 
 	.attachments-retry:hover {
-		color: var(--foreground);
-		background: var(--hover);
+		color: var(--ui-fg);
+		background: var(--ui-hover);
 	}
 </style>

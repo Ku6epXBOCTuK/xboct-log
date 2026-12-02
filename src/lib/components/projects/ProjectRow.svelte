@@ -55,22 +55,22 @@
 
 <style>
 	.project-row {
-		--project-count-w: 1.75rem;
-		--project-actions-w: 4.25rem;
+		--_project-count-w: 1.75rem;
+		--_project-actions-w: 4.25rem;
 		position: relative;
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 	}
 
 	.project-actions {
 		position: absolute;
 		top: 50%;
-		right: calc(var(--project-count-w) + var(--space-2));
+		right: calc(var(--_project-count-w) + var(--ui-space-2));
 		transform: translateY(-50%);
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 		opacity: 0;
 		transition: opacity 0.12s ease-out;
 	}

@@ -236,32 +236,32 @@
 
 <style>
 	.settings-section {
-		margin-bottom: var(--space-5);
+		margin-bottom: var(--ui-space-5);
 	}
 
 	.settings-section h3 {
-		margin: 0 0 var(--space-3);
-		font-size: var(--text-xs);
+		margin: 0 0 var(--ui-space-3);
+		font-size: var(--ui-fs-xs);
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 	}
 
 	.field {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
-		font-size: var(--text-xs);
+		gap: var(--ui-space-2);
+		font-size: var(--ui-fs-xs);
 		font-weight: 600;
-		color: var(--text-muted);
-		margin-bottom: var(--space-3);
+		color: var(--ui-fg-muted);
+		margin-bottom: var(--ui-space-3);
 	}
 
 	.inline,
 	.scope-item {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 
 	.field-hint {
@@ -270,31 +270,31 @@
 	}
 
 	.scope-hint {
-		margin: 0 0 var(--space-3);
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		margin: 0 0 var(--ui-space-3);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		line-height: 1.5;
 	}
 
 	.scope-list {
 		list-style: none;
-		margin: 0 0 var(--space-3);
+		margin: 0 0 var(--ui-space-3);
 		padding: 0;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 
 	.scope-count {
 		min-width: 1.5rem;
 		text-align: right;
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		font-variant-numeric: tabular-nums;
 	}
 
 	.scope-warning {
-		color: var(--accent-ink);
-		font-size: var(--text-xs);
+		color: var(--ui-accent-ink);
+		font-size: var(--ui-fs-xs);
 	}
 </style>

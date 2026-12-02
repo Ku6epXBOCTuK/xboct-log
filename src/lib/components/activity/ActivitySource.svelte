@@ -14,10 +14,10 @@
 
 <style>
 	.source {
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-		padding: 0 var(--space-2);
-		font-size: var(--text-xs);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-chip);
+		padding: 0 var(--ui-space-2);
+		font-size: var(--ui-fs-xs);
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -25,18 +25,18 @@
 	}
 
 	.source[data-source="mcp"] {
-		border-color: var(--accent);
-		color: var(--accent-ink);
+		border-color: var(--ui-accent);
+		color: var(--ui-accent-ink);
 	}
 
 	.source[data-source="ui"] {
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 	}
 
 	.client {
 		display: block;
-		margin-top: var(--space-1);
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		margin-top: var(--ui-space-1);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 	}
 </style>

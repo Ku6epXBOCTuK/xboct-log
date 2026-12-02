@@ -17,18 +17,18 @@
 		width: 0.5rem;
 		height: 0.5rem;
 		border-radius: 50%;
-		background: var(--status-backlog);
+		background: var(--app-status-backlog);
 	}
 
 	.status-dot.active {
-		background: var(--status-active);
+		background: var(--app-status-active);
 	}
 
 	.status-dot.done {
-		background: var(--status-done);
+		background: var(--app-status-done);
 	}
 
 	.status-dot.cancelled {
-		background: var(--status-cancelled);
+		background: var(--app-status-cancelled);
 	}
 </style>

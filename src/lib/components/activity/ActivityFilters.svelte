@@ -182,16 +182,16 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-3);
-		padding: 0 var(--edge-pad) var(--space-4);
+		gap: var(--ui-space-3);
+		padding: 0 var(--app-edge-pad) var(--ui-space-4);
 	}
 
 	.date-field {
 		display: inline-flex;
 		align-items: center;
-		gap: var(--space-2);
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
+		gap: var(--ui-space-2);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.date-field :global(.date-input) {

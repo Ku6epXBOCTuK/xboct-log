@@ -167,10 +167,10 @@
 
 <style>
 	td {
-		padding: var(--space-3);
-		border-bottom: 1px solid var(--border);
-		color: var(--text-secondary);
-		font-size: var(--text-md);
+		padding: var(--ui-space-3);
+		border-bottom: 1px solid var(--ui-line);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-md);
 		vertical-align: middle;
 	}
 
@@ -179,31 +179,35 @@
 	}
 
 	tr:not(.row-selected):hover td {
-		background: var(--hover);
+		background: var(--ui-hover);
 	}
 
 	.row-selected td {
-		background: var(--violet-row);
+		background: var(--app-violet-row);
 	}
 
 	.row-selected td:first-child {
-		box-shadow: inset 3px 0 var(--violet);
+		box-shadow: inset 3px 0 var(--app-violet);
 	}
 
 	.row-selected .task-id {
-		color: var(--violet-ink);
+		color: var(--app-violet-ink);
 		font-weight: 600;
 	}
 
 	.row-selected:hover td {
-		background: color-mix(in oklch, var(--violet-row) 88%, var(--violet));
+		background: color-mix(
+			in oklch,
+			var(--app-violet-row) 88%,
+			var(--app-violet)
+		);
 	}
 
 	.task-id {
-		padding-left: var(--space-6);
-		color: var(--text-muted);
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
+		padding-left: var(--ui-space-5);
+		color: var(--ui-fg-muted);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-xs);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 		overflow: hidden;
@@ -213,7 +217,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		min-width: 0;
 	}
 
@@ -224,14 +228,14 @@
 	}
 
 	.task-title {
-		color: var(--foreground);
+		color: var(--ui-fg);
 		overflow: hidden;
 	}
 
 	.title-row {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		overflow: hidden;
 	}
 
@@ -261,49 +265,49 @@
 
 	.tag-list {
 		display: flex;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 		flex-wrap: wrap;
-		row-gap: var(--space-1);
+		row-gap: var(--ui-space-1);
 		overflow: hidden;
 	}
 
 	.status-label {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		color: var(--text-secondary);
+		gap: var(--ui-space-2);
+		color: var(--ui-fg-secondary);
 		white-space: nowrap;
 		overflow: hidden;
 	}
 
 	.priority-label {
 		text-transform: lowercase;
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 		white-space: nowrap;
 		overflow: hidden;
 	}
 
 	.priority-label.critical {
-		color: var(--priority-critical);
+		color: var(--app-priority-critical);
 		font-weight: 600;
 	}
 
 	.priority-label.high {
-		color: var(--priority-high);
+		color: var(--app-priority-high);
 		font-weight: 600;
 	}
 
 	.date-label {
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 		white-space: nowrap;
 		overflow: hidden;
 		font-variant-numeric: tabular-nums;
 	}
 
 	.estimate-label {
-		color: var(--text-muted);
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-xs);
 	}
 
 	.action-cell {
@@ -312,24 +316,24 @@
 	}
 
 	.project-label {
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 
 	.due-overdue {
-		color: var(--priority-critical);
+		color: var(--app-priority-critical);
 		font-weight: 600;
 	}
 
 	@media (max-width: 1100px) {
 		td {
-			padding-inline: var(--space-2);
+			padding-inline: var(--ui-space-2);
 		}
 
 		.task-id {
-			padding-left: var(--space-4);
+			padding-left: var(--ui-space-4);
 		}
 	}
 </style>

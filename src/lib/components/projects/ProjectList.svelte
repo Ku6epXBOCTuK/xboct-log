@@ -54,6 +54,6 @@
 <style>
 	.project-all {
 		display: flex;
-		margin-bottom: var(--space-1);
+		margin-bottom: var(--ui-space-1);
 	}
 </style>

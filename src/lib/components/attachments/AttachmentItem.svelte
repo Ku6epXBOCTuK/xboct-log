@@ -190,21 +190,21 @@
 	.attachment {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		padding: var(--space-2);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--field);
+		gap: var(--ui-space-2);
+		padding: var(--ui-space-2);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
+		background: var(--ui-field);
 	}
 
 	.attachment.missing {
-		border-color: color-mix(in oklch, var(--accent) 55%, transparent);
+		border-color: color-mix(in oklch, var(--ui-accent) 55%, transparent);
 	}
 
 	.attachment-open {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		min-width: 0;
 		flex: 1 1 auto;
 		padding: 0;
@@ -218,7 +218,7 @@
 
 	.attachment-open:hover .attachment-name,
 	.attachment-open:focus-visible .attachment-name {
-		color: var(--foreground);
+		color: var(--ui-fg);
 		text-decoration: underline;
 	}
 
@@ -226,14 +226,14 @@
 		width: 3rem;
 		height: 3rem;
 		object-fit: cover;
-		border-radius: var(--radius-sm);
-		background: var(--surface);
+		border-radius: var(--ui-r-chip);
+		background: var(--ui-bg-muted);
 		flex: none;
 	}
 
 	.attachment-icon {
 		display: inline-flex;
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 		flex: none;
 	}
 
@@ -247,20 +247,20 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.attachment-gone {
-		color: var(--accent-ink);
-		font-size: var(--text-xs);
+		color: var(--ui-accent-ink);
+		font-size: var(--ui-fs-xs);
 		white-space: nowrap;
 	}
 
 	.attachment-size {
 		margin-left: auto;
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}
@@ -272,15 +272,15 @@
 		transform: translateY(-50%);
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
-		padding-left: var(--space-2);
-		background: var(--field);
+		gap: var(--ui-space-1);
+		padding-left: var(--ui-space-2);
+		background: var(--ui-field);
 		z-index: 1;
 	}
 
 	.attachment-confirm-label {
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 		white-space: nowrap;
 	}
 
@@ -290,12 +290,12 @@
 		display: flex;
 		align-items: center;
 		justify-content: flex-end;
-		width: var(--control-h);
-		height: var(--control-h);
+		width: var(--ui-control-h-md);
+		height: var(--ui-control-h-md);
 	}
 
 	.attachment-actions.is-wide {
-		width: calc(var(--control-h) * 2);
+		width: calc(var(--ui-control-h-md) * 2);
 	}
 
 	.attachment-size.is-hidden {

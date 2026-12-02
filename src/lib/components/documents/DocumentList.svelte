@@ -26,16 +26,16 @@
 		min-height: 0;
 		overflow: auto;
 		margin: 0;
-		padding: 0 var(--space-2) var(--space-6) var(--edge-pad);
+		padding: 0 var(--ui-space-2) var(--ui-space-5) var(--app-edge-pad);
 		list-style: none;
-		border-right: 1px solid var(--border);
+		border-right: 1px solid var(--ui-line);
 	}
 
 	@media (max-width: 48rem) {
 		.document-list {
 			max-height: 16rem;
 			border-right: 0;
-			border-bottom: 1px solid var(--border);
+			border-bottom: 1px solid var(--ui-line);
 		}
 	}
 </style>

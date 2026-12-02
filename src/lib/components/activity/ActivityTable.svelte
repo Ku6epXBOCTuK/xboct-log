@@ -39,15 +39,15 @@
 		position: sticky;
 		top: 0;
 		z-index: 1;
-		background: var(--surface);
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		background: var(--ui-bg-muted);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		font-weight: 600;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		text-align: left;
-		padding: var(--space-2) var(--space-3);
-		border-bottom: 1px solid var(--border);
+		padding: var(--ui-space-2) var(--ui-space-3);
+		border-bottom: 1px solid var(--ui-line);
 		white-space: nowrap;
 	}
 

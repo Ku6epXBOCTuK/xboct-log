@@ -26,19 +26,19 @@
 
 <style>
 	.brand {
-		padding: var(--space-1) var(--space-3) var(--space-6);
+		padding: var(--ui-space-1) var(--ui-space-3) var(--ui-space-5);
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		font-size: var(--text-brand);
+		gap: var(--ui-space-2);
+		font-size: var(--ui-fs-xl);
 		line-height: 1;
 		font-weight: 700;
 		letter-spacing: -0.04em;
-		color: var(--foreground);
+		color: var(--ui-fg);
 	}
 
 	.brand.compact {
-		padding-bottom: var(--space-2);
+		padding-bottom: var(--ui-space-2);
 	}
 
 	.brand-mark {
@@ -49,10 +49,10 @@
 	}
 
 	.brand-mark-accent {
-		fill: var(--accent);
+		fill: var(--ui-accent);
 	}
 
 	.brand-word-accent {
-		color: var(--accent);
+		color: var(--ui-accent);
 	}
 </style>

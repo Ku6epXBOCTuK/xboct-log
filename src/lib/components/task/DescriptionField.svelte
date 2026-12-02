@@ -83,22 +83,22 @@
 
 <style>
 	.description {
-		color: var(--text-secondary);
-		font-size: var(--text-md);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-md);
 	}
 
 	.comments-count {
 		margin-left: auto;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-		padding: 0 var(--space-2);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-chip);
+		padding: 0 var(--ui-space-2);
 		min-height: 1.5rem;
-		font-size: var(--text-xs);
-		color: var(--text-muted);
+		font-size: var(--ui-fs-xs);
+		color: var(--ui-fg-muted);
 	}
 
 	.comments-count:hover:not(:disabled) {
-		border-color: var(--border-strong);
-		color: var(--foreground);
+		border-color: var(--ui-line-strong);
+		color: var(--ui-fg);
 	}
 </style>

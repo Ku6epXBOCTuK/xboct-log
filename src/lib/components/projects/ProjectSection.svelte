@@ -126,41 +126,41 @@
 
 	.projects-heading {
 		flex: none;
-		margin-top: var(--space-5);
+		margin-top: var(--ui-space-5);
 		display: flex;
 		align-items: center;
-		background: var(--panel-strong);
-		border-radius: var(--radius);
-		padding-right: var(--space-1);
+		background: var(--ui-panel);
+		border-radius: var(--ui-r-control);
+		padding-right: var(--ui-space-1);
 	}
 
 	.projects-heading > span {
 		margin-left: auto;
-		font-size: var(--text-xs);
-		color: var(--text-muted);
+		font-size: var(--ui-fs-xs);
+		color: var(--ui-fg-muted);
 		font-variant-numeric: tabular-nums;
-		padding-left: var(--space-2);
+		padding-left: var(--ui-space-2);
 	}
 
 	.section-toggle {
 		border: 0;
 		background: transparent;
-		color: var(--foreground);
+		color: var(--ui-fg);
 		text-align: left;
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		padding: var(--space-2) var(--space-3);
-		border-radius: var(--radius);
-		font-size: var(--text-md);
+		gap: var(--ui-space-2);
+		padding: var(--ui-space-2) var(--ui-space-3);
+		border-radius: var(--ui-r-control);
+		font-size: var(--ui-fs-md);
 		font-weight: 600;
 		flex: 1 1 auto;
 		min-width: 0;
 	}
 
 	.section-toggle:hover {
-		background: var(--hover);
-		color: var(--foreground);
+		background: var(--ui-hover);
+		color: var(--ui-fg);
 	}
 
 	.section-toggle :global(svg) {
@@ -174,26 +174,26 @@
 		flex: 1 1 auto;
 		min-height: 0;
 		overflow-y: auto;
-		padding: var(--space-2) 0 0;
+		padding: var(--ui-space-2) 0 0;
 	}
 
 	.project-hint {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		line-height: 1.5;
-		margin: 0 0 var(--space-3) var(--space-2);
+		margin: 0 0 var(--ui-space-3) var(--ui-space-2);
 	}
 
 	.project-archived-toggle {
 		border: 0;
 		background: transparent;
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		text-align: left;
-		padding: var(--space-2) 0;
+		padding: var(--ui-space-2) 0;
 	}
 
 	.project-archived-toggle:hover {
-		color: var(--foreground);
+		color: var(--ui-fg);
 	}
 </style>

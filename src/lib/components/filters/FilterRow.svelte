@@ -49,13 +49,13 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-5);
-		margin-top: var(--space-4);
+		gap: var(--ui-space-5);
+		margin-top: var(--ui-space-4);
 	}
 
 	@media (max-width: 820px) {
 		.filter-row {
-			gap: var(--space-3);
+			gap: var(--ui-space-3);
 		}
 	}
 </style>

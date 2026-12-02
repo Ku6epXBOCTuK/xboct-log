@@ -106,41 +106,41 @@
 
 <style>
 	.comment {
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		padding: var(--space-3);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
+		padding: var(--ui-space-3);
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		min-width: 0;
 	}
 
 	.comment-meta {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		padding-bottom: var(--space-2);
-		border-bottom: 1px solid var(--border);
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
+		gap: var(--ui-space-2);
+		padding-bottom: var(--ui-space-2);
+		border-bottom: 1px solid var(--ui-line);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.comment-tools {
 		margin-left: auto;
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 	}
 
 	.confirm-label {
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 	}
 
 	.edited {
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-		padding: 0 var(--space-2);
-		font-size: var(--text-xs);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-chip);
+		padding: 0 var(--ui-space-2);
+		font-size: var(--ui-fs-xs);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 	}
@@ -151,10 +151,10 @@
 
 	.comment-raw {
 		margin: 0;
-		font-family: var(--font-mono);
-		font-size: var(--text-sm);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-sm);
 		line-height: 1.55;
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}

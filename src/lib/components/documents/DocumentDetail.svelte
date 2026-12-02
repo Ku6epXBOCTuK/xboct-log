@@ -58,40 +58,40 @@
 	.detail {
 		min-height: 0;
 		overflow: auto;
-		padding: 0 var(--edge-pad) var(--space-6);
+		padding: 0 var(--app-edge-pad) var(--ui-space-5);
 	}
 
 	.detail-head {
 		display: flex;
 		align-items: baseline;
-		gap: var(--space-3);
-		margin-bottom: var(--space-3);
+		gap: var(--ui-space-3);
+		margin-bottom: var(--ui-space-3);
 	}
 
 	.detail-head h2 {
 		margin: 0;
-		font-size: var(--text-xl);
+		font-size: var(--ui-fs-xl);
 	}
 
 	.detail-head button {
 		margin-left: auto;
-		border: 1px solid var(--border);
-		background: var(--surface);
-		color: var(--text-secondary);
-		border-radius: var(--radius);
-		font-size: var(--text-xs);
+		border: 1px solid var(--ui-line);
+		background: var(--ui-bg-muted);
+		color: var(--ui-fg-secondary);
+		border-radius: var(--ui-r-control);
+		font-size: var(--ui-fs-xs);
 		cursor: pointer;
 	}
 
 	.save-row {
 		display: flex;
 		justify-content: flex-end;
-		margin-top: var(--space-2);
+		margin-top: var(--ui-space-2);
 	}
 
 	.empty {
-		padding: var(--space-4) var(--edge-pad);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		padding: var(--ui-space-4) var(--app-edge-pad);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 </style>

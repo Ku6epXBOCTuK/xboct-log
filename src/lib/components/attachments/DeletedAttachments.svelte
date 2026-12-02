@@ -260,7 +260,7 @@
 	.list {
 		list-style: none;
 		margin: 0;
-		padding: 0 var(--edge-pad);
+		padding: 0 var(--app-edge-pad);
 		flex: 1 1 auto;
 		min-height: 0;
 		overflow-y: auto;
@@ -271,10 +271,10 @@
 	.row {
 		display: flex;
 		align-items: center;
-		gap: var(--space-3);
-		padding: var(--space-2) 0;
-		border-bottom: 1px solid var(--border);
-		font-size: var(--text-md);
+		gap: var(--ui-space-3);
+		padding: var(--ui-space-2) 0;
+		border-bottom: 1px solid var(--ui-line);
+		font-size: var(--ui-fs-md);
 	}
 
 	.thumb {
@@ -286,15 +286,15 @@
 		flex: none;
 		padding: 0;
 		border: 0;
-		border-radius: var(--radius-sm);
-		background: var(--field);
-		color: var(--text-muted);
+		border-radius: var(--ui-r-chip);
+		background: var(--ui-field);
+		color: var(--ui-fg-muted);
 		cursor: pointer;
 		overflow: hidden;
 	}
 
 	.thumb.is-missing {
-		border: 1px dashed var(--border);
+		border: 1px dashed var(--ui-line);
 		background: transparent;
 		cursor: default;
 	}
@@ -320,7 +320,7 @@
 	}
 
 	.name {
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -328,9 +328,9 @@
 
 	.meta {
 		display: flex;
-		gap: var(--space-1);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		gap: var(--ui-space-1);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 		overflow: hidden;
@@ -338,7 +338,7 @@
 
 	.meta .task {
 		flex: 0 0 auto;
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 	}
 
 	.meta .sep {
@@ -352,7 +352,7 @@
 	}
 
 	.meta .gone {
-		color: var(--accent-ink);
+		color: var(--ui-accent-ink);
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
@@ -362,9 +362,9 @@
 	}
 
 	.state {
-		color: var(--text-muted);
-		font-size: var(--text-sm);
-		padding: 0 var(--space-2);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
+		padding: 0 var(--ui-space-2);
 	}
 
 	.thumb:disabled {
@@ -374,17 +374,17 @@
 	.actions {
 		display: flex;
 		flex: none;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 	}
 
 	.error-wrap {
-		margin: 0 var(--edge-pad) var(--space-3);
+		margin: 0 var(--app-edge-pad) var(--ui-space-3);
 	}
 
 	.empty {
 		margin: 0;
-		padding: var(--space-8) var(--edge-pad);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		padding: var(--ui-space-6) var(--app-edge-pad);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 </style>

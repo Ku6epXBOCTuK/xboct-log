@@ -70,18 +70,18 @@
 
 <style>
 	label {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		font-weight: 600;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		min-width: 0;
 	}
 
 	.modal-hint {
-		margin: 0 0 var(--space-4);
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
+		margin: 0 0 var(--ui-space-4);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 	}
 </style>

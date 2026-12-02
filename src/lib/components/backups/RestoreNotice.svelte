@@ -20,16 +20,16 @@
 
 <style>
 	.result {
-		margin: 0 var(--edge-pad) var(--space-3);
-		padding: var(--space-3);
+		margin: 0 var(--app-edge-pad) var(--ui-space-3);
+		padding: var(--ui-space-3);
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-1);
-		border: 1px solid var(--green);
-		border-radius: var(--radius);
-		background: var(--green-surface);
-		color: var(--green-ink);
-		font-size: var(--text-sm);
+		gap: var(--ui-space-1);
+		border: 1px solid var(--app-green);
+		border-radius: var(--ui-r-control);
+		background: var(--app-green-surface);
+		color: var(--app-green-ink);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.result p {
@@ -37,19 +37,19 @@
 	}
 
 	.result .path {
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-xs);
 		overflow-wrap: anywhere;
 	}
 
 	.result button {
 		align-self: flex-start;
-		margin-top: var(--space-1);
+		margin-top: var(--ui-space-1);
 		border: 1px solid currentColor;
-		border-radius: var(--radius);
+		border-radius: var(--ui-r-control);
 		background: transparent;
 		color: inherit;
-		padding: var(--space-1) var(--space-3);
+		padding: var(--ui-space-1) var(--ui-space-3);
 		font: inherit;
 		cursor: pointer;
 	}

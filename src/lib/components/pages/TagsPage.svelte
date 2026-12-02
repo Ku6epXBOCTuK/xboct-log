@@ -85,16 +85,16 @@
 		flex-direction: column;
 		height: 100%;
 		overflow: auto;
-		background: var(--background);
-		--page-max: 48rem;
+		background: var(--ui-bg);
+		--_page-max: 48rem;
 	}
 
 	.toolbar {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--space-3);
-		max-width: var(--page-max);
-		padding: 0 var(--edge-pad) var(--space-2);
+		gap: var(--ui-space-3);
+		max-width: var(--_page-max);
+		padding: 0 var(--app-edge-pad) var(--ui-space-2);
 	}
 
 	:global(.tag-filter) {
@@ -104,49 +104,49 @@
 
 	.hint {
 		margin: 0;
-		max-width: var(--page-max);
-		padding: 0 var(--edge-pad) var(--space-4);
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		max-width: var(--_page-max);
+		padding: 0 var(--app-edge-pad) var(--ui-space-4);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		line-height: 1.5;
 	}
 
 	.error-wrap {
-		max-width: var(--page-max);
-		margin: 0 var(--edge-pad) var(--space-3);
+		max-width: var(--_page-max);
+		margin: 0 var(--app-edge-pad) var(--ui-space-3);
 	}
 
 	.lists {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-6);
+		gap: var(--ui-space-5);
 		width: 100%;
-		max-width: var(--page-max);
-		padding: 0 var(--edge-pad) var(--space-6);
+		max-width: var(--_page-max);
+		padding: 0 var(--app-edge-pad) var(--ui-space-5);
 	}
 
 	.empty {
 		margin: 0;
-		padding: var(--space-4) var(--space-2);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		padding: var(--ui-space-4) var(--ui-space-2);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.refresh {
 		align-self: flex-start;
-		max-width: var(--page-max);
-		margin: 0 var(--edge-pad) var(--space-6);
-		border: 1px solid var(--border);
-		background: var(--surface);
-		color: var(--text-secondary);
-		border-radius: var(--radius);
-		padding: var(--space-1) var(--space-3);
-		font-size: var(--text-xs);
+		max-width: var(--_page-max);
+		margin: 0 var(--app-edge-pad) var(--ui-space-5);
+		border: 1px solid var(--ui-line);
+		background: var(--ui-bg-muted);
+		color: var(--ui-fg-secondary);
+		border-radius: var(--ui-r-control);
+		padding: var(--ui-space-1) var(--ui-space-3);
+		font-size: var(--ui-fs-xs);
 		cursor: pointer;
 	}
 
 	.refresh:hover {
-		color: var(--foreground);
-		background: var(--hover);
+		color: var(--ui-fg);
+		background: var(--ui-hover);
 	}
 </style>

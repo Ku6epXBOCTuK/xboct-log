@@ -50,7 +50,7 @@
 <style>
 	.create {
 		display: flex;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		margin-left: auto;
 	}
 

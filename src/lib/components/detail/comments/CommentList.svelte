@@ -56,8 +56,8 @@
 <style>
 	.comments-empty {
 		margin: 0;
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.comment-list {
@@ -66,6 +66,6 @@
 		padding: 0;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-3);
+		gap: var(--ui-space-3);
 	}
 </style>

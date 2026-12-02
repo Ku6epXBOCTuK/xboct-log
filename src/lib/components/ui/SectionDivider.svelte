@@ -58,14 +58,14 @@
 	.section-divider {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		margin-bottom: var(--space-3);
+		gap: var(--ui-space-2);
+		margin-bottom: var(--ui-space-3);
 	}
 
 	.section-title {
 		flex: none;
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		font-weight: 600;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
@@ -76,7 +76,7 @@
 		flex: 1 1 auto;
 		height: 2px;
 		border-radius: 1px;
-		background: var(--border);
+		background: var(--ui-line);
 	}
 
 	.chevron {

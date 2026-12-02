@@ -24,36 +24,36 @@
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-1);
-		padding: var(--space-2) var(--space-3);
+		gap: var(--ui-space-1);
+		padding: var(--ui-space-2) var(--ui-space-3);
 		border: 0;
-		border-radius: var(--radius);
+		border-radius: var(--ui-r-control);
 		background: transparent;
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 		text-align: left;
 		cursor: pointer;
 	}
 
 	.document-link:hover {
-		background: var(--hover);
+		background: var(--ui-hover);
 	}
 
 	.document-link.active {
-		background: var(--selected);
-		color: var(--foreground);
+		background: var(--ui-selected);
+		color: var(--ui-fg);
 	}
 
 	.document-key {
-		font-family: var(--font-mono);
-		font-size: var(--text-sm);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.document-title {
-		font-size: var(--text-md);
+		font-size: var(--ui-fs-md);
 	}
 
 	.document-meta {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 	}
 </style>

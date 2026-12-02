@@ -168,7 +168,7 @@
 	.move {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-3);
+		gap: var(--ui-space-3);
 	}
 
 	.file {
@@ -176,14 +176,14 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.hint {
 		margin: 0;
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 	}
 
 	.results {
@@ -192,16 +192,16 @@
 		padding: 0;
 		max-height: 14rem;
 		overflow-y: auto;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-chip);
 	}
 
 	.result {
 		display: flex;
 		align-items: baseline;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		width: 100%;
-		padding: var(--space-2) var(--space-3);
+		padding: var(--ui-space-2) var(--ui-space-3);
 		border: 0;
 		background: transparent;
 		color: inherit;
@@ -212,17 +212,17 @@
 
 	.result:hover,
 	.result:focus-visible {
-		background: var(--hover);
+		background: var(--ui-hover);
 	}
 
 	.result.is-picked {
-		background: color-mix(in oklch, var(--accent) 18%, transparent);
+		background: color-mix(in oklch, var(--ui-accent) 18%, transparent);
 	}
 
 	.result-key {
 		flex: none;
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -231,22 +231,22 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.keep {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
+		gap: var(--ui-space-2);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 		cursor: pointer;
 	}
 
 	.actions {
 		display: flex;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 
 	:global(.actions .ui-button) {

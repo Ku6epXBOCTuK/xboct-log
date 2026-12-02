@@ -79,22 +79,22 @@
 		display: flex;
 		flex-direction: column;
 		height: 100%;
-		background: var(--background);
+		background: var(--ui-bg);
 	}
 
 	.toolbar {
 		flex: none;
-		padding: 0 var(--edge-pad) var(--space-3);
+		padding: 0 var(--app-edge-pad) var(--ui-space-3);
 	}
 
 	.error-wrap {
-		margin: 0 var(--edge-pad) var(--space-3);
+		margin: 0 var(--app-edge-pad) var(--ui-space-3);
 	}
 
 	.empty {
-		padding: var(--space-4) var(--edge-pad);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		padding: var(--ui-space-4) var(--app-edge-pad);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.columns {

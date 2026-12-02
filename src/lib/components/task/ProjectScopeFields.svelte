@@ -94,6 +94,6 @@
 	.scope-row {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 </style>

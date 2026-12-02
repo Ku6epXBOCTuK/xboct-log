@@ -90,7 +90,7 @@
 		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-2);
-		margin-left: var(--space-1);
+		gap: var(--ui-space-2);
+		margin-left: var(--ui-space-1);
 	}
 </style>

@@ -74,29 +74,29 @@
 <style>
 	.detail-head {
 		flex: none;
-		padding: var(--edge-pad) var(--edge-pad) 0;
+		padding: var(--app-edge-pad) var(--app-edge-pad) 0;
 	}
 
 	.detail-top {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 
 	.detail-id {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		min-width: 0;
 	}
 
 	.detail-id-badge {
 		display: inline-flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 		flex: none;
-		margin-right: var(--space-2);
+		margin-right: var(--ui-space-2);
 	}
 
 	.detail-id-badge :global(.epic-badge) {
@@ -106,12 +106,12 @@
 	.detail-actions {
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 		flex: none;
 	}
 
 	.muted {
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 		font-variant-numeric: tabular-nums;
 	}
 </style>

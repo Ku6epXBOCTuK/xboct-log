@@ -93,34 +93,34 @@
 	.search-icon {
 		display: inline-flex;
 		width: 1rem;
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 		pointer-events: none;
 	}
 
 	.search-wrap kbd {
-		border: 1px solid var(--border);
-		color: var(--text-muted);
-		border-radius: var(--radius-sm);
-		padding: 0 var(--space-1);
-		font-size: var(--text-xs);
+		border: 1px solid var(--ui-line);
+		color: var(--ui-fg-muted);
+		border-radius: var(--ui-r-chip);
+		padding: 0 var(--ui-space-1);
+		font-size: var(--ui-fs-xs);
 		line-height: 1.35rem;
 	}
 
 	.clear-button {
 		display: grid;
 		place-items: center;
-		width: var(--control-h-sm);
-		height: var(--control-h-sm);
+		width: var(--ui-control-h-sm);
+		height: var(--ui-control-h-sm);
 		border: 0;
 		background: transparent;
-		color: var(--text-muted);
-		border-radius: var(--radius-sm);
+		color: var(--ui-fg-muted);
+		border-radius: var(--ui-r-chip);
 		cursor: pointer;
 	}
 
 	.clear-button:hover {
-		color: var(--foreground);
-		background: var(--hover);
+		color: var(--ui-fg);
+		background: var(--ui-hover);
 	}
 
 	.clear-button :global(svg) {

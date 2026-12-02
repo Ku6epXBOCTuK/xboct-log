@@ -97,8 +97,8 @@
 <style>
 	.detail-actions {
 		flex: none;
-		padding: var(--space-4) var(--edge-pad) var(--edge-pad);
-		border-top: 1px solid var(--border);
+		padding: var(--ui-space-4) var(--app-edge-pad) var(--app-edge-pad);
+		border-top: 1px solid var(--ui-line);
 	}
 
 	.close-reason {
@@ -107,7 +107,7 @@
 	}
 
 	.close-warning {
-		margin: 0 0 var(--space-2);
-		color: var(--warning);
+		margin: 0 0 var(--ui-space-2);
+		color: var(--ui-warning);
 	}
 </style>

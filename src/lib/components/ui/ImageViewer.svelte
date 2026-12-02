@@ -45,9 +45,9 @@
 		display: block;
 		width: auto;
 		height: auto;
-		max-width: calc(100dvw - 2 * var(--edge-pad) - 2 * var(--space-3));
+		max-width: calc(100dvw - 2 * var(--app-edge-pad) - 2 * var(--ui-space-3));
 		max-height: calc(100dvh - 7rem);
 		object-fit: contain;
-		border-radius: var(--radius-sm);
+		border-radius: var(--ui-r-chip);
 	}
 </style>

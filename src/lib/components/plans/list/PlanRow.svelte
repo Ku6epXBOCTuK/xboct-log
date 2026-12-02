@@ -34,22 +34,22 @@
 
 <style>
 	.plan-row {
-		--row-fg: var(--ui-fg-secondary);
+		--_row-fg: var(--ui-fg-secondary);
 		display: flex;
 		align-items: flex-start;
 		gap: var(--ui-space-2);
 		padding: var(--ui-space-2);
 		border-radius: var(--ui-r-control);
-		color: var(--row-fg);
+		color: var(--_row-fg);
 	}
 
 	.plan-row:hover {
-		--row-fg: var(--ui-fg);
+		--_row-fg: var(--ui-fg);
 		background: var(--ui-hover);
 	}
 
 	.plan-row.active {
-		--row-fg: var(--ui-fg);
+		--_row-fg: var(--ui-fg);
 		background: var(--ui-selected);
 	}
 
@@ -69,7 +69,7 @@
 	}
 
 	.plan-key {
-		color: var(--row-fg);
+		color: var(--_row-fg);
 		font-family: var(--ui-font-mono);
 		font-size: var(--ui-fs-xs);
 	}
@@ -87,7 +87,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--ui-space-1);
-		color: var(--row-fg);
+		color: var(--_row-fg);
 		font-size: var(--ui-fs-xs);
 		white-space: nowrap;
 	}

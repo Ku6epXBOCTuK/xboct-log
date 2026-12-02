@@ -69,64 +69,64 @@
 
 	.revisions-empty {
 		margin: 0;
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.revision-list {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 
 	.revision {
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--field);
-		padding: var(--space-2) var(--space-3);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
+		background: var(--ui-field);
+		padding: var(--ui-space-2) var(--ui-space-3);
 	}
 
 	.revision summary {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		cursor: pointer;
-		font-size: var(--text-sm);
-		color: var(--text-secondary);
+		font-size: var(--ui-fs-sm);
+		color: var(--ui-fg-secondary);
 	}
 
 	.field {
-		border: 1px solid var(--border);
-		border-radius: var(--radius-sm);
-		padding: 0 var(--space-2);
-		font-size: var(--text-xs);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-chip);
+		padding: 0 var(--ui-space-2);
+		font-size: var(--ui-fs-xs);
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 	}
 
 	.when {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		font-variant-numeric: tabular-nums;
 	}
 
 	.revision pre {
-		margin: var(--space-2) 0 0;
-		padding: var(--space-2);
-		border-radius: var(--radius-sm);
-		background: var(--surface);
-		font-family: var(--font-mono);
-		font-size: var(--text-xs);
+		margin: var(--ui-space-2) 0 0;
+		padding: var(--ui-space-2);
+		border-radius: var(--ui-r-chip);
+		background: var(--ui-bg-muted);
+		font-family: var(--ui-font-mono);
+		font-size: var(--ui-fs-xs);
 		line-height: 1.5;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
 
 	.revisions-note {
-		margin: var(--space-2) 0 0;
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		margin: var(--ui-space-2) 0 0;
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 	}
 </style>

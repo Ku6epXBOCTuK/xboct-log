@@ -100,8 +100,8 @@
 <style>
 	.task-trigger {
 		flex-wrap: wrap;
-		gap: var(--space-1);
-		padding: var(--space-1) var(--space-2);
+		gap: var(--ui-space-1);
+		padding: var(--ui-space-1) var(--ui-space-2);
 		cursor: default;
 	}
 
@@ -111,16 +111,16 @@
 		justify-content: center;
 		width: 1.5rem;
 		height: 1.5rem;
-		border: 1px dashed var(--border-strong);
-		border-radius: var(--radius-sm);
+		border: 1px dashed var(--ui-line-strong);
+		border-radius: var(--ui-r-chip);
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 		cursor: pointer;
 	}
 
 	.task-add:hover {
-		color: var(--foreground);
-		border-color: var(--accent);
+		color: var(--ui-fg);
+		border-color: var(--ui-accent);
 	}
 
 	.task-add :global(svg) {

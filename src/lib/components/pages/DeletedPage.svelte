@@ -186,57 +186,57 @@
 		display: flex;
 		flex-direction: column;
 		height: 100%;
-		background: var(--background);
+		background: var(--ui-bg);
 	}
 
 	.tabs {
 		flex: none;
 		display: flex;
-		gap: var(--space-1);
-		padding: 0 var(--edge-pad) var(--space-3);
+		gap: var(--ui-space-1);
+		padding: 0 var(--app-edge-pad) var(--ui-space-3);
 	}
 
 	.tabs button {
 		border: 1px solid transparent;
-		border-radius: var(--radius-sm);
+		border-radius: var(--ui-r-chip);
 		background: none;
-		color: var(--text-muted);
-		padding: var(--space-1) var(--space-3);
-		font-size: var(--text-sm);
+		color: var(--ui-fg-muted);
+		padding: var(--ui-space-1) var(--ui-space-3);
+		font-size: var(--ui-fs-sm);
 		cursor: pointer;
 	}
 
 	.tabs button:hover {
-		color: var(--foreground);
-		background: var(--hover);
+		color: var(--ui-fg);
+		background: var(--ui-hover);
 	}
 
 	.tabs button.active {
-		color: var(--foreground);
-		border-color: var(--border);
-		background: var(--surface);
+		color: var(--ui-fg);
+		border-color: var(--ui-line);
+		background: var(--ui-bg-muted);
 	}
 
 	.filters {
 		flex: none;
-		padding: 0 var(--edge-pad) var(--space-4);
+		padding: 0 var(--app-edge-pad) var(--ui-space-4);
 	}
 
 	.error-wrap {
-		margin: 0 var(--edge-pad) var(--space-3);
+		margin: 0 var(--app-edge-pad) var(--ui-space-3);
 	}
 
 	.deleted-at {
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}
 
 	.empty {
 		margin: 0;
-		padding: var(--space-8) var(--edge-pad);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
+		padding: var(--ui-space-6) var(--app-edge-pad);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-sm);
 	}
 </style>

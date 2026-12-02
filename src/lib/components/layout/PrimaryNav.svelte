@@ -66,12 +66,12 @@
 	.primary-nav {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-1);
+		gap: var(--ui-space-1);
 	}
 
 	.nav-row {
-		--nav-count-w: 1.75rem;
-		--nav-pin-w: 2.25rem;
+		--_nav-count-w: 1.75rem;
+		--_nav-pin-w: 2.25rem;
 		position: relative;
 		display: flex;
 		align-items: center;
@@ -79,7 +79,7 @@
 	}
 
 	.nav-row.no-count {
-		--nav-count-w: 0rem;
+		--_nav-count-w: 0rem;
 	}
 
 	.nav-item {
@@ -87,21 +87,21 @@
 		min-width: 0;
 		border: 0;
 		background: transparent;
-		color: var(--text-secondary);
+		color: var(--ui-fg-secondary);
 		text-align: left;
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		padding: var(--space-2) var(--space-3);
-		border-radius: var(--radius);
-		font-size: var(--text-md);
+		gap: var(--ui-space-2);
+		padding: var(--ui-space-2) var(--ui-space-3);
+		border-radius: var(--ui-r-control);
+		font-size: var(--ui-fs-md);
 		font-weight: 500;
 		text-decoration: none;
 	}
 
 	.nav-item:hover {
-		background: var(--hover);
-		color: var(--foreground);
+		background: var(--ui-hover);
+		color: var(--ui-fg);
 	}
 
 	.nav-item :global(svg) {
@@ -111,8 +111,8 @@
 	}
 
 	.nav-item.active {
-		color: var(--foreground);
-		background: var(--selected);
+		color: var(--ui-fg);
+		background: var(--ui-selected);
 	}
 
 	.primary-nav.collapsed .nav-row:not(.pinned):not(.active) {
@@ -122,7 +122,7 @@
 	.nav-row :global(.pin-toggle) {
 		position: absolute;
 		top: 50%;
-		right: calc(var(--nav-count-w) + var(--space-3));
+		right: calc(var(--_nav-count-w) + var(--ui-space-3));
 		transform: translateY(-50%);
 		opacity: 0;
 		transition: opacity 0.12s ease-out;
@@ -140,7 +140,7 @@
 
 	.nav-row:hover :global(.pin-toggle[data-active]),
 	.nav-row:focus-within :global(.pin-toggle[data-active]) {
-		background: var(--hover);
+		background: var(--ui-hover);
 	}
 
 	@media (hover: none) {
@@ -150,20 +150,20 @@
 	}
 
 	.nav-label {
-		padding-right: calc(var(--nav-pin-w) + var(--space-2));
+		padding-right: calc(var(--_nav-pin-w) + var(--ui-space-2));
 	}
 
 	.nav-count {
 		margin-left: auto;
-		min-width: var(--nav-count-w);
-		color: var(--text-muted);
-		font-size: var(--text-xs);
+		min-width: var(--_nav-count-w);
+		color: var(--ui-fg-muted);
+		font-size: var(--ui-fs-xs);
 		font-variant-numeric: tabular-nums;
 		text-align: right;
 	}
 
 	.nav-item:hover .nav-count,
 	.nav-item.active .nav-count {
-		color: var(--foreground);
+		color: var(--ui-fg);
 	}
 </style>

@@ -83,47 +83,47 @@
 		margin-top: auto;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 
 	.backup-status {
 		margin: 0;
 		height: 1rem;
 		line-height: 1rem;
-		font-size: var(--text-xs);
+		font-size: var(--ui-fs-xs);
 		font-weight: 600;
-		color: var(--text-muted);
+		color: var(--ui-fg-muted);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 
 	.backup-status.done {
-		color: var(--green-ink);
+		color: var(--app-green-ink);
 	}
 
 	.backup-status.error {
-		color: var(--accent-ink);
+		color: var(--ui-accent-ink);
 	}
 
 	.backup-button {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 		width: 100%;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--panel);
-		color: var(--text-secondary);
-		padding: var(--space-2) var(--space-3);
-		min-height: var(--control-h);
-		font-size: var(--text-sm);
+		border: 1px solid var(--ui-line);
+		border-radius: var(--ui-r-control);
+		background: var(--ui-surface);
+		color: var(--ui-fg-secondary);
+		padding: var(--ui-space-2) var(--ui-space-3);
+		min-height: var(--ui-control-h-md);
+		font-size: var(--ui-fs-sm);
 		font-weight: 500;
 	}
 
 	.backup-button:hover:not(:disabled) {
-		color: var(--foreground);
-		background: var(--hover);
+		color: var(--ui-fg);
+		background: var(--ui-hover);
 	}
 
 	.backup-button:disabled {
@@ -136,15 +136,15 @@
 	}
 
 	.backup-button.done {
-		border-color: var(--green);
-		background: var(--green-surface);
-		color: var(--green-ink);
+		border-color: var(--app-green);
+		background: var(--app-green-surface);
+		color: var(--app-green-ink);
 	}
 
 	.backup-button.error {
-		border-color: var(--accent);
-		background: var(--danger-surface);
-		color: var(--accent-ink);
+		border-color: var(--ui-accent);
+		background: var(--ui-danger-surface);
+		color: var(--ui-accent-ink);
 	}
 
 	.backup-button.done:disabled,

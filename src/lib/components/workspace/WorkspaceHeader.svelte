@@ -34,13 +34,13 @@
 <style>
 	.workspace-header {
 		flex: none;
-		padding: var(--edge-pad) var(--edge-pad) var(--space-5);
-		border-bottom: 1px solid var(--border);
+		padding: var(--app-edge-pad) var(--app-edge-pad) var(--ui-space-5);
+		border-bottom: 1px solid var(--ui-line);
 	}
 
 	@media (max-width: 560px) {
 		.workspace-header {
-			padding: var(--edge-pad) var(--edge-pad) var(--space-4);
+			padding: var(--app-edge-pad) var(--app-edge-pad) var(--ui-space-4);
 		}
 	}
 </style>

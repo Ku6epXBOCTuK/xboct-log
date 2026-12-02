@@ -26,9 +26,9 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: var(--space-3);
-		padding: var(--space-12) var(--space-6);
-		color: var(--text-muted);
+		gap: var(--ui-space-3);
+		padding: var(--ui-space-7) var(--ui-space-5);
+		color: var(--ui-fg-muted);
 		text-align: center;
 	}
 
@@ -39,21 +39,21 @@
 
 	.empty-state button {
 		background: transparent;
-		border: 1px solid var(--border-strong);
-		color: var(--text-secondary);
-		padding: 0 var(--space-3);
-		min-height: var(--control-h);
-		border-radius: var(--radius);
-		font-size: var(--text-sm);
+		border: 1px solid var(--ui-line-strong);
+		color: var(--ui-fg-secondary);
+		padding: 0 var(--ui-space-3);
+		min-height: var(--ui-control-h-md);
+		border-radius: var(--ui-r-control);
+		font-size: var(--ui-fs-sm);
 	}
 
 	.empty-state button:hover {
-		background: var(--hover);
-		color: var(--foreground);
+		background: var(--ui-hover);
+		color: var(--ui-fg);
 	}
 
 	.empty-actions {
 		display: flex;
-		gap: var(--space-2);
+		gap: var(--ui-space-2);
 	}
 </style>
