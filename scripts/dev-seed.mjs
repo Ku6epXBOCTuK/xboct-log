@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { backup, DatabaseSync } from "node:sqlite";
+import { backupSeed, newestSeed } from "./e2e/lib/seed.mjs";
 
 const root = join(import.meta.dirname, "..", ".dev");
 const seedDir = join(root, "seed");
@@ -15,31 +15,17 @@ if (!existsSync(seedDir)) {
 	fail(`seed directory not found: ${seedDir}`);
 }
 
-const candidates = readdirSync(seedDir)
-	.filter((name) => name.endsWith(".db"))
-	.map((name) => {
-		const path = join(seedDir, name);
-		return { path, mtime: statSync(path).mtimeMs };
-	})
-	.sort((a, b) => b.mtime - a.mtime);
-
-if (candidates.length === 0) {
+const source = newestSeed();
+if (!source) {
 	fail(`no .db snapshots in ${seedDir}`);
 }
 
-const source = candidates[0];
-const stat = statSync(source.path);
+const stat = statSync(source);
 
-mkdirSync(join(root), { recursive: true });
-const db = new DatabaseSync(source.path, { readOnly: true });
-try {
-	await backup(db, target);
-} finally {
-	db.close();
-}
+await backupSeed(source, target);
 
-console.log(`seeded ${source.path} -> ${target}`);
-console.log(`snapshot mtime: ${new Date(source.mtime).toISOString()}`);
+console.log(`seeded ${source} -> ${target}`);
+console.log(`snapshot mtime: ${new Date(stat.mtimeMs).toISOString()}`);
 console.log(`snapshot size:  ${stat.size} bytes`);
 console.log(
 	"restart the dev server: a running server keeps its own file handle and keeps showing the old data",
