@@ -98,14 +98,15 @@
 		}
 	},
 	"scripts": {
-		"compile": "tsc -p .",
-		"watch": "tsc -p . -w",
-		"package": "vsce package"
+		"compile": "node scripts/build.mjs",
+		"compile:debug": "node scripts/build.mjs --debug",
+		"watch": "node scripts/build.mjs --watch"
 	},
 	"devDependencies": {
 		"@types/node": "^24",
 		"@types/vscode": "^1.90.0",
 		"@vscode/vsce": "^4",
+		"esbuild": "^0.28.2",
 		"typescript": "^6.0.3"
 	}
 }

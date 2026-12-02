@@ -108,10 +108,7 @@ jobs:
       - name: Build extension
         run: |
           npm --prefix vscode-extension install --no-audit --no-fund --no-package-lock
-          npm --prefix vscode-extension run compile
-          Push-Location vscode-extension
-          npx vsce package --no-dependencies --out "../dist/xboct-log-vscode-${{ steps.version.outputs.version }}.vsix"
-          Pop-Location
+          pnpm build:ext --out dist/xboct-log-vscode-${{ steps.version.outputs.version }}.vsix
 
       - name: Create GitHub Release
         shell: pwsh

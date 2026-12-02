@@ -65,10 +65,14 @@ VS Code выдаёт clipboard-разрешения только своим фр
 - Пока идёт копирование, кнопка показывает спиннер и не реагирует на повторные
   клики.
 
-## Сборка
+## Build
 
 ```sh
 npm install
 npm run compile
-npm run package
 ```
+
+`npm run compile` checks types and writes `out/` with esbuild. The build injects
+`DEBUG_LOGS`; it does not change source files. Use `npm run compile:debug` to
+enable debug logs. Run `pnpm build:ext` or `pnpm build:ext:debug` from the
+repository root to create a VSIX.

@@ -72,6 +72,7 @@ export default defineConfig(() => {
 					},
 				},
 				{
+					define: { __DEBUG_LOGS__: false },
 					test: {
 						name: "extension",
 						environment: "node",
