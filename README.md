@@ -161,32 +161,33 @@ cannot restore anything: it only reports which snapshots exist.
 
 ## Deployment
 
-The service runs `xboct-log.exe` directly. `pnpm deploy:rust <name>` reads the
-rest from a per-instance file kept outside this repository;
-`scripts/instance.example` shows the only key, `SERVICE`. Set
-`XBOCT_LOG_INSTANCE_DIR` once to the folder that holds the `<name>.env` files.
-Nothing in the repository names a production port, path or service: the app
-folder, the data folder and the port are read from the service itself.
+The services run `xboct-log.exe` directly. `pnpm depl` deploys both `pet` and
+`work` in one run. It reads `pet.env` and `work.env` kept outside this
+repository; `scripts/instance.example` shows the only key, `SERVICE`. Set
+`XBOCT_LOG_INSTANCE_DIR` once to the folder that holds these files. Nothing in
+the repository names a production port, path or service: the app folder, the
+data folder and the port are read from the service itself.
 
-Replacing the binary means stopping the service, which a regular user may not
-do, so the deploy builds and backs up as usual and then runs one elevated step
-through UAC: stop, replace, start, health check. `-DryRun` needs no elevation.
+Replacing the binary means stopping the services, which a regular user may not
+do, so the deploy backups both databases, builds once, then runs one elevated
+step through UAC: stop, replace, start and health check each service.
 
 ## Scripts
 
-| Command                | Description                                         |
-| ---------------------- | --------------------------------------------------- |
-| `pnpm dev`             | Dev server on an isolated database                  |
-| `pnpm dev:seed`        | Seed `./.dev/xboct-log.db` from the newest snapshot |
-| `pnpm build`           | Build the static SPA served by the binary           |
-| `pnpm package:win`     | Build the Windows zip (add `-Installer` for setup)  |
-| `pnpm preview`         | Preview the production build                        |
-| `pnpm run deploy:rust` | Deploy a named instance (see Deployment)            |
-| `pnpm build:ext`       | Compile and package the VS Code extension           |
-| `pnpm check`           | Type-check with `svelte-check`                      |
-| `pnpm lint`            | Biome check and ESLint                              |
-| `pnpm format`          | Format with Biome                                   |
-| `pnpm test`            | Run unit tests with Vitest                          |
+| Command            | Description                                             |
+| ------------------ | ------------------------------------------------------- |
+| `pnpm dev`         | Dev server on an isolated database                      |
+| `pnpm dev:seed`    | Seed `./.dev/xboct-log.db` from the newest snapshot     |
+| `pnpm build`       | Build the static SPA served by the binary               |
+| `pnpm package:win` | Build the Windows zip (add `-Installer` for setup)      |
+| `pnpm preview`     | Preview the production build                            |
+| `pnpm depl`        | Deploy `pet` and `work` (see Deployment)                |
+| `pnpm depl:ext`    | Build and install the VS Code extension in both VS Code |
+| `pnpm build:ext`   | Compile and package the VS Code extension               |
+| `pnpm check`       | Type-check with `svelte-check`                          |
+| `pnpm lint`        | Biome check and ESLint                                  |
+| `pnpm format`      | Format with Biome                                       |
+| `pnpm test`        | Run unit tests with Vitest                              |
 
 ## MCP
 
@@ -202,8 +203,10 @@ started.
 ## VS Code extension
 
 `vscode-extension/` is a client that opens the board in an editor tab and starts
-the local server when it is not running. Build it with `pnpm build:ext`, then
-install the generated `.vsix`. Settings: `xboctLog.autoStart`,
+the local server when it is not running. `pnpm depl:ext` builds the extension
+and installs it in both the installed and the portable VS Code. Put `vscode.env`
+next to `pet.env` and `work.env`: `scripts/vscode.example` lists its two keys,
+`INSTALLED_CODE_CMD` and `PORTABLE_CODE_CMD`. Settings: `xboctLog.autoStart`,
 `xboctLog.serverPath`, `xboctLog.dataDir`, `xboctLog.serverUrl`. See
 `vscode-extension/README.md`.
 

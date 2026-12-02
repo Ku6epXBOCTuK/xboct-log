@@ -24,7 +24,7 @@ function Read-InstanceConfig {
 		$path = $env:XBOCT_LOG_INSTANCE
 	}
 	else {
-		throw "name an instance, for example: pnpm deploy:rust <name> (XBOCT_LOG_INSTANCE_DIR), or pass -Config <file>"
+		throw "name an instance (XBOCT_LOG_INSTANCE_DIR), or pass -Config <file>"
 	}
 
 	if (-not (Test-Path $path)) {

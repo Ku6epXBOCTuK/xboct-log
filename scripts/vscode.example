@@ -1,0 +1,5 @@
+# Keep this file next to pet.env and work.env in XBOCT_LOG_INSTANCE_DIR.
+# Both commands are required: depl:ext replaces the extension in both VS Code.
+# Use a full path when the command is not on PATH.
+INSTALLED_CODE_CMD=code
+PORTABLE_CODE_CMD=
