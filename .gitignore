@@ -4,6 +4,9 @@ node_modules
 /src/lib/api/schema.d.ts
 /src/lib/api/enums.ts
 
+# Generated product config
+/installer/product.config.generated.iss
+
 # Rust
 /target
 

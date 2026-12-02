@@ -17,6 +17,7 @@ if (-not $Version) {
 $stageRoot = Join-Path $root ".dev\package"
 $stage = Join-Path $stageRoot "xboct-log-$Version-win-x64"
 $dist = Join-Path $root "dist"
+$productConfig = Get-Content -Raw (Join-Path $root "product.config.json") | ConvertFrom-Json
 
 Write-Host "packaging xboct-log $Version for win-x64"
 
@@ -51,7 +52,7 @@ Copy-Item $web (Join-Path $stage "build") -Recurse
 $portable = @(
 	'@echo off',
 	'setlocal',
-	'"%~dp0xboct-log.exe" --portable --port 45881 %*'
+	"`"%~dp0xboct-log.exe`" --portable --port $($productConfig.productPort) %*"
 ) -join "`r`n"
 Set-Content (Join-Path $stage "xboct-log-portable.cmd") ($portable + "`r`n") -Encoding ascii
 
@@ -60,7 +61,7 @@ $readme = @(
 	'',
 	'Start: double-click xboct-log-portable.cmd',
 	'Your data stays in the data folder next to this file.',
-	'The app listens on port 45881; pass another port as the first argument if it is taken.',
+	"The app listens on port $($productConfig.productPort); pass another port as the first argument if it is taken.",
 	'',
 	'Backups, media and the database live in the data folder, and are kept when the app is updated.'
 ) -join "`r`n"

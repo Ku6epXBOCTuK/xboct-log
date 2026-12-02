@@ -3,9 +3,13 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
-const port = process.env.XBOCT_LOG_DEV_PORT ?? "45883";
+const productConfig = JSON.parse(
+	readFileSync(join(root, "product.config.json"), "utf8"),
+);
+const port = process.env.XBOCT_LOG_DEV_PORT ?? String(productConfig.devPort);
+const vitePort = String(productConfig.vitePort);
 const dataDir = resolve(process.env.XBOCT_LOG_DEV_DATA ?? join(root, ".dev"));
-const base = `http://127.0.0.1:${port}`;
+const base = `http://${productConfig.host}:${port}`;
 
 function fail(message) {
 	console.error(message);
@@ -110,7 +114,7 @@ if (running) {
 
 const vite = spawn(
 	"pnpm",
-	["exec", "vite", "dev", "--port", "5173", "--host", "127.0.0.1"],
+	["exec", "vite", "dev", "--port", vitePort, "--host", productConfig.host],
 	{
 		cwd: root,
 		stdio: "inherit",

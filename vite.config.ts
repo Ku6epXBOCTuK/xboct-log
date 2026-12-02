@@ -1,14 +1,26 @@
 import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import adapterStatic from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vitest/config";
 
+const productConfig = JSON.parse(
+	readFileSync(join(process.cwd(), "product.config.json"), "utf8"),
+) as {
+	host: string;
+	devPort: number;
+	vitePort: number;
+	productPort: number;
+	productUrl: string;
+	productDataDirName: string;
+};
+
 // NOTE: svelte-check loads this config in development mode too, so the target
 // cannot throw when XBOCT_LOG_DEV_PORT is unset; the proxy only matters under
 // pnpm dev, which sets the port of the server it starts.
-const RUST_DEV_SERVER = `http://127.0.0.1:${process.env.XBOCT_LOG_DEV_PORT ?? "45883"}`;
+const RUST_DEV_SERVER = `http://${productConfig.host}:${process.env.XBOCT_LOG_DEV_PORT ?? String(productConfig.devPort)}`;
 
 function buildVersion(): string {
 	try {
@@ -72,7 +84,13 @@ export default defineConfig(() => {
 					},
 				},
 				{
-					define: { __DEBUG_LOGS__: false },
+					define: {
+						__DEBUG_LOGS__: false,
+						__PRODUCT_DEFAULT_SERVER_URL__: JSON.stringify(
+							productConfig.productUrl,
+						),
+						__PRODUCT_PORT__: JSON.stringify(String(productConfig.productPort)),
+					},
 					test: {
 						name: "extension",
 						environment: "node",

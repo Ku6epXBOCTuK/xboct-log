@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
 	ensureBinary,
@@ -11,7 +11,10 @@ import { databaseArg, seedData } from "./lib/seed.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const E2E = join(ROOT, ".dev", "e2e");
-const PORT = Number(process.env.E2E_PORT ?? 5173);
+const productConfig = JSON.parse(
+	readFileSync(join(ROOT, "product.config.json"), "utf8"),
+);
+const PORT = Number(process.env.E2E_PORT ?? productConfig.vitePort);
 const BUILD = join(ROOT, "build");
 
 mkdirSync(E2E, { recursive: true });

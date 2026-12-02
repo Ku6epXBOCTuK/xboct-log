@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 
 export const VIEW_TYPE = "xboctLog";
 export const APP_NAME = "xboct-log";
-export const DEFAULT_SERVER_URL = "http://127.0.0.1:45881";
+export const DEFAULT_SERVER_URL = __PRODUCT_DEFAULT_SERVER_URL__;
 
 export function configuration(): vscode.WorkspaceConfiguration {
 	return vscode.workspace.getConfiguration(VIEW_TYPE);
@@ -19,9 +19,9 @@ export function serverUrl(): string {
 
 export function portFromUrl(): string {
 	try {
-		return new URL(serverUrl()).port || "45881";
+		return new URL(serverUrl()).port || __PRODUCT_PORT__;
 	} catch {
-		return "45881";
+		return __PRODUCT_PORT__;
 	}
 }
 

@@ -3,6 +3,8 @@
 #define AppUrl "https://github.com/Ku6epXBOCTuK/xboct-log"
 #define AppExe "xboct-log.exe"
 
+#include "product.config.generated.iss"
+
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
@@ -44,12 +46,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "--port 45881 --data ""{localappdata}\Xboct Log"""
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "{#ProductLaunchArgs}"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "--port 45881 --data ""{localappdata}\Xboct Log"""; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "{#ProductLaunchArgs}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExe}"; Parameters: "--port 45881 --data ""{localappdata}\Xboct Log"""; Description: "Открыть {#AppName}"; Flags: postinstall nowait skipifsilent shellexec
+Filename: "{app}\{#AppExe}"; Parameters: "{#ProductLaunchArgs}"; Description: "Открыть {#AppName}"; Flags: postinstall nowait skipifsilent shellexec
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

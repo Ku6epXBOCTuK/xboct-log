@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { context } from "esbuild";
@@ -7,6 +7,9 @@ import { context } from "esbuild";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const debug = process.argv.includes("--debug");
 const watch = process.argv.includes("--watch");
+const productConfig = JSON.parse(
+	readFileSync(join(root, "..", "product.config.json"), "utf8"),
+);
 
 execFileSync(
 	process.execPath,
@@ -40,7 +43,11 @@ const ctx = await context({
 	platform: "node",
 	target: "es2022",
 	sourcemap: true,
-	define: { __DEBUG_LOGS__: JSON.stringify(debug) },
+	define: {
+		__DEBUG_LOGS__: JSON.stringify(debug),
+		__PRODUCT_DEFAULT_SERVER_URL__: JSON.stringify(productConfig.productUrl),
+		__PRODUCT_PORT__: JSON.stringify(String(productConfig.productPort)),
+	},
 });
 
 if (watch) {
