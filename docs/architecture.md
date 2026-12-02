@@ -48,7 +48,7 @@ crates/cli      лаунчер и админ-команды
 | Поверхность                          | Что именно                                                                                                                                                 |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/mcp`                               | инструменты и ресурсы, описания, input/output JSON Schema, инструкции сервера, `isError` + `structuredContent.error`, уведомления `resources/list_changed` |
-| `/api/health`                        | `{ok, app, version, data?}`                                                                                                                                |
+| `/api/health`                        | `{ok, app, version, instanceId}` — идентификатор инстанса из `<data>/instance.id`                                                                          |
 | `/api/events`                        | SSE: `sync`, `change`, `reset`, heartbeat, заголовки против буферизации                                                                                    |
 | `/api/backup`                        | `{ok, path}` / `500 {ok:false, error}`                                                                                                                     |
 | `/media/{id}`, `/deleted/media/{id}` | байты вложения, коды ответов                                                                                                                               |

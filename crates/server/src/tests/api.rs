@@ -19,7 +19,7 @@ async fn passes_the_operation_result_through_unchanged() {
 }
 
 #[tokio::test]
-async fn health_reports_the_app_and_the_data_folder() {
+async fn health_reports_the_app_and_the_instance_id() {
     let app = test_app().await;
     let (status, headers, body) = app.get("/api/health").await;
 
@@ -31,10 +31,8 @@ async fn health_reports_the_app_and_the_data_folder() {
     assert_eq!(value["ok"], true);
     assert_eq!(value["app"], "xboct-log");
     assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(
-        value["data"],
-        data_fingerprint(std::path::Path::new(&app.state.config.db_path))
-    );
+    assert_eq!(value["instanceId"], TEST_INSTANCE_ID);
+    assert!(value.get("data").is_none());
 
     app.stop().await;
 }

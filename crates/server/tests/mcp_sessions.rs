@@ -86,6 +86,7 @@ async fn router(dir: &Path) -> Router {
         config,
         events: Arc::new(Events::new()),
         tags_hint: String::new(),
+        instance_id: "test-instance".to_owned(),
     })
 }
 

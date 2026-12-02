@@ -8,6 +8,8 @@ use xboct_log_core::BackupConfig;
 
 use super::*;
 
+pub const TEST_INSTANCE_ID: &str = "019b5f6a-7c8d-7e12-8abc-9def01234567";
+
 struct TestApp {
     dir: PathBuf,
     state: AppState,
@@ -76,6 +78,7 @@ async fn test_app_with_events(events: Events) -> TestApp {
         config: Arc::new(config),
         events: Arc::new(events),
         tags_hint: String::new(),
+        instance_id: TEST_INSTANCE_ID.to_owned(),
     };
     let router = app(state.clone());
 

@@ -24,8 +24,7 @@ use tracing_subscriber::{
     util::SubscriberInitExt,
 };
 use xboct_log_core::{
-    Config, Db, Events, ensure_inbox, fingerprint_path, prune_activity, prune_request_log,
-    start_scheduler,
+    Config, Db, Events, ensure_inbox, prune_activity, prune_request_log, start_scheduler,
 };
 use xboct_log_server::{AppState, active_tags_hint, app};
 
@@ -94,21 +93,20 @@ async fn run(options: Options) -> Result<(), String> {
     let log_file = data_dir.join("logs").join(format!("{APP_NAME}.log"));
     let media_dir = data_dir.join("media");
     let backup_dir = data_dir.join("backups");
-    let data_id = fingerprint_path(&data_dir);
+    let instance_id = instance::InstanceId::read_or_create(&data_dir)?;
 
     if let Some(running) = health::check(options.port).await {
-        let expected = format!("{} ({data_id})", data_dir.display());
-        match running.data {
-            Some(running_data) if running_data == data_id => {}
-            Some(running_data) => {
+        match running.instance_id {
+            Some(running_id) if running_id == instance_id => {}
+            Some(running_id) => {
                 return Err(format!(
-                    "port {} on {} is used by another {APP_NAME} with the data fingerprint {running_data}; this instance expects {expected}; stop it or pick another port with --port <n>",
+                    "port {} on {} is used by another {APP_NAME} with the instance id {running_id}; this instance expects {instance_id}; stop it or pick another port with --port <n>",
                     options.port, options.host
                 ));
             }
             None => {
                 return Err(format!(
-                    "port {} on {} answers but does not report its data folder, so this instance cannot confirm it is {expected}; stop it or pick another port with --port <n>",
+                    "port {} on {} answers but does not report its instance id, so this instance cannot confirm it is {instance_id}; stop it or pick another port with --port <n>",
                     options.port, options.host
                 ));
             }
@@ -189,6 +187,7 @@ async fn run(options: Options) -> Result<(), String> {
         config: Arc::new(config),
         events: Arc::new(Events::new()),
         tags_hint,
+        instance_id,
     };
 
     let display_host = if options.host == "0.0.0.0" {

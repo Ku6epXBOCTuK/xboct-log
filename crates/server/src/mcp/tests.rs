@@ -391,6 +391,7 @@ async fn rest_and_mcp_validate_arguments_identically() {
         config: backlog.config.clone(),
         events: backlog.events.clone(),
         tags_hint: String::new(),
+        instance_id: "test-instance".to_owned(),
     };
     let args = json!({
         "project_id": "e2e",

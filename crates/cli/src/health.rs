@@ -9,7 +9,7 @@ const TIMEOUT: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Health {
-    pub data: Option<String>,
+    pub instance_id: Option<String>,
 }
 
 pub async fn check(port: u16) -> Option<Health> {
@@ -45,8 +45,8 @@ fn parse(response: &[u8]) -> Option<Health> {
         return None;
     }
     Some(Health {
-        data: document
-            .get("data")
+        instance_id: document
+            .get("instanceId")
             .and_then(serde_json::Value::as_str)
             .map(str::to_string),
     })
@@ -68,16 +68,16 @@ mod tests {
     fn reads_the_health_payload() {
         let health = parse(&response(
             "200 OK",
-            r#"{"ok":true,"app":"xboct-log","version":"0.9.0","data":"abc"}"#,
+            r#"{"ok":true,"app":"xboct-log","version":"0.9.0","instanceId":"abc"}"#,
         ))
         .unwrap();
-        assert_eq!(health.data.as_deref(), Some("abc"));
+        assert_eq!(health.instance_id.as_deref(), Some("abc"));
     }
 
     #[test]
-    fn accepts_a_health_without_a_fingerprint() {
+    fn accepts_a_health_without_an_instance_id() {
         let health = parse(&response("200 OK", r#"{"ok":true,"app":"xboct-log"}"#)).unwrap();
-        assert_eq!(health.data, None);
+        assert_eq!(health.instance_id, None);
     }
 
     #[test]

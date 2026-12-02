@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -27,14 +26,17 @@ const env = {
 	XBOCT_LOG_BACKUP_DISABLED: "1",
 };
 
-function fingerprint(path) {
-	const absolute = resolve(path).replace(/\\/g, "/");
-	const normalized =
-		process.platform === "win32" ? absolute.toLowerCase() : absolute;
-	return createHash("sha256").update(normalized).digest("hex").slice(0, 16);
+function expectedInstanceId() {
+	const path = join(dataDir, "instance.id");
+	let id;
+	try {
+		id = readFileSync(path, "utf8").trim();
+	} catch {
+		fail(`cannot read ${path}; start the server once to create it`);
+	}
+	if (!id) fail(`${path} is empty`);
+	return id;
 }
-
-const dataId = fingerprint(dataDir);
 
 async function inspect() {
 	try {
@@ -63,9 +65,10 @@ function killTree(child) {
 let rust;
 const running = await inspect();
 if (running) {
-	if (running.data !== dataId) {
+	const expected = expectedInstanceId();
+	if (running.instanceId !== expected) {
 		fail(
-			`port ${port} belongs to another instance with the data fingerprint ${running.data ?? "unknown"}; the dev instance expects ${dataDir} (${dataId}); stop it or run with another XBOCT_LOG_DEV_PORT`,
+			`port ${port} belongs to another instance with the instance id ${running.instanceId ?? "unknown"}; the dev instance expects ${expected}; stop it or run with another XBOCT_LOG_DEV_PORT`,
 		);
 	}
 	console.log(`rust server already running at ${base}`);

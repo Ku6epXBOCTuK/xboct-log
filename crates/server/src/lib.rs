@@ -23,8 +23,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
     AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db, Events, attachment_format,
-    data_fingerprint, media::AttachmentKind as Kind, read_attachment_file,
-    read_deleted_attachment_file, run_backup,
+    media::AttachmentKind as Kind, read_attachment_file, read_deleted_attachment_file, run_backup,
 };
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
@@ -44,6 +43,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub events: Arc<Events>,
     pub tags_hint: String,
+    pub instance_id: String,
 }
 
 pub fn app(state: AppState) -> Router {
@@ -209,8 +209,8 @@ struct Health {
     ok: bool,
     app: &'static str,
     version: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    data: Option<String>,
+    #[serde(rename = "instanceId")]
+    instance_id: String,
 }
 
 async fn openapi_document() -> Json<serde_json::Value> {
@@ -224,7 +224,7 @@ async fn health(State(state): State<AppState>) -> Response {
             ok: true,
             app: APP_NAME,
             version: env!("CARGO_PKG_VERSION"),
-            data: Some(data_fingerprint(&state.config.db_path)),
+            instance_id: state.instance_id.clone(),
         }),
     )
         .into_response()

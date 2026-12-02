@@ -89,16 +89,18 @@ without `--port <port>` and `--data <dir>` (or `XBOCT_LOG_PORT` /
 `XBOCT_LOG_DATA`), and `--portable` is the only way to derive the folder — it
 uses `data` next to the executable. One data folder holds everything:
 
-| Item     | Path                        |
-| -------- | --------------------------- |
-| database | `<data>/xboct-log.db`       |
-| media    | `<data>/media`              |
-| backups  | `<data>/backups`            |
-| logs     | `<data>/logs/xboct-log.log` |
-| instance | `<data>/instance.json`      |
+| Item        | Path                        |
+| ----------- | --------------------------- |
+| database    | `<data>/xboct-log.db`       |
+| media       | `<data>/media`              |
+| backups     | `<data>/backups`            |
+| logs        | `<data>/logs/xboct-log.log` |
+| instance id | `<data>/instance.id`        |
+| instance    | `<data>/instance.json`      |
 
-Each running instance reports a fingerprint of its data folder in `/api/health`;
-a server that finds a different fingerprint on its port stops with an error
+Each running instance reports its `instanceId` from `<data>/instance.id` in
+`/api/health`. The id is created once and stays stable when the data folder
+moves. A server that finds a different id on its port stops with an error
 instead of attaching to someone else's data.
 
 Database migrations are built into the binary and run on startup.

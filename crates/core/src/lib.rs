@@ -46,7 +46,6 @@ pub use common::fetch;
 pub use common::ids;
 pub use common::op_name;
 pub use common::pagination;
-pub use common::paths;
 pub use common::query;
 pub use config::{BackupConfig, Config, ConfigError};
 pub use db::{Db, Tx};
@@ -70,7 +69,6 @@ pub use media::{
 };
 pub use op_name::OpName;
 pub use pagination::{DEFAULT_LIMIT, Limit, MAX_LIMIT, Offset, validate_limit, validate_offset};
-pub use paths::{data_fingerprint, fingerprint_path};
 pub use plans::items::{
     PlanItem, PlanNote, add_plan_item, add_plan_note, delete_plan_note, edit_plan_note,
     list_deleted_plan_notes, list_plan_items, list_plan_note_revisions, list_plan_notes,

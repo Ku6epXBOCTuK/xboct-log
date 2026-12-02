@@ -1,7 +1,6 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import * as vscode from "vscode";
 import {
 	APP_NAME,
@@ -17,7 +16,7 @@ const POLL_INTERVAL_MS = 500;
 
 let serverProcess: ChildProcess | undefined;
 let serverFailure: string | undefined;
-let dataMismatch = false;
+let instanceMismatch: string | undefined;
 
 export async function isServerUp(): Promise<boolean> {
 	try {
@@ -28,35 +27,39 @@ export async function isServerUp(): Promise<boolean> {
 		if (!response.ok) return false;
 		const body = (await response.json()) as {
 			app?: unknown;
-			data?: unknown;
+			instanceId?: unknown;
 		};
 		if (body?.app !== APP_NAME) return false;
 
-		const expected = configuredDataId();
-		dataMismatch =
-			expected !== undefined &&
-			typeof body.data === "string" &&
-			body.data !== expected;
-		return !dataMismatch;
+		instanceMismatch = undefined;
+		const local = localInstance();
+		if (local !== undefined) {
+			if (local.error !== undefined) {
+				instanceMismatch = local.error;
+			} else if (body.instanceId !== local.id) {
+				instanceMismatch = `instance id ${
+					typeof body.instanceId === "string" ? body.instanceId : "unknown"
+				} does not match ${local.id}`;
+			}
+		}
+		return instanceMismatch === undefined;
 	} catch {
-		dataMismatch = false;
+		instanceMismatch = undefined;
 		return false;
 	}
 }
 
-function configuredDataId(): string | undefined {
+function localInstance(): { id?: string; error?: string } | undefined {
 	const dataDir = configuration().get<string>("dataDir", "").trim();
 	if (dataDir === "" || !isAbsolute(dataDir)) return undefined;
 
-	return fingerprintPath(dataDir);
-}
-
-function fingerprintPath(path: string): string {
-	const absolute = resolve(path).replace(/\\/g, "/");
-	const normalized =
-		process.platform === "win32" ? absolute.toLowerCase() : absolute;
-
-	return createHash("sha256").update(normalized).digest("hex").slice(0, 16);
+	const path = join(dataDir, "instance.id");
+	try {
+		const id = readFileSync(path, "utf8").trim();
+		return id === "" ? { error: `${path} is empty` } : { id };
+	} catch {
+		return { error: `cannot read ${path}` };
+	}
 }
 
 export function ensureStarted(): Thenable<boolean> {
@@ -163,8 +166,8 @@ export function failureReason(started: boolean): string {
 	if (started) return "Сервис не ответил вовремя.";
 	if (serverFailure !== undefined)
 		return `Сервис не запустился: ${serverFailure}`;
-	if (dataMismatch)
-		return `Порт ${portFromUrl()} занят другим Xboct Log с другой папкой данных.`;
+	if (instanceMismatch !== undefined)
+		return `Порт ${portFromUrl()} занят другим Xboct Log: ${instanceMismatch}.`;
 	return "Не удалось запустить сервис.";
 }
 

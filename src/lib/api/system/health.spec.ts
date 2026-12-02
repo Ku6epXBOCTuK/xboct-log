@@ -15,7 +15,12 @@ function stub(response: Response | Error) {
 	}) as unknown as typeof globalThis.fetch;
 }
 
-const report = { ok: true, app: "xboct-log", version: "0.10.0" };
+const report = {
+	ok: true,
+	app: "xboct-log",
+	version: "0.10.0",
+	instanceId: "019b5f6a7c8d7e128abc9def01234567",
+};
 
 describe("getHealth", () => {
 	it("accepts the report of the backend", async () => {
@@ -43,6 +48,14 @@ describe("getHealth", () => {
 		await expect(
 			getHealth(stub(answer(200, { ok: false, app: "xboct-log" }))),
 		).rejects.toThrow();
+	});
+
+	it("rejects a report without an instance id", async () => {
+		await expect(
+			getHealth(
+				stub(answer(200, { ok: true, app: "xboct-log", version: "0.10.0" })),
+			),
+		).rejects.toThrow("xboct-log");
 	});
 
 	it("rejects a page instead of a report", async () => {

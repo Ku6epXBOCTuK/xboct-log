@@ -6,7 +6,7 @@ export interface Health {
 	ok: boolean;
 	app: string;
 	version: string;
-	data?: string;
+	instanceId: string;
 }
 
 export async function getHealth(
@@ -21,7 +21,11 @@ export async function getHealth(
 		throw new Error(`the backend answered ${response.status}`);
 	}
 	const health = (await response.json()) as Partial<Health>;
-	if (health.ok !== true || health.app !== APP_NAME) {
+	if (
+		health.ok !== true ||
+		health.app !== APP_NAME ||
+		typeof health.instanceId !== "string"
+	) {
 		throw new Error("the answer is not a health report of xboct-log");
 	}
 	return health as Health;
