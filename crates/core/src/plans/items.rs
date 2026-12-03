@@ -3,8 +3,10 @@ use serde::Serialize;
 use sqlx::{FromRow, Row};
 
 use crate::{
-    AppError, Db, PlanId, PlanNoteId, Result, TaskKey, TaskUuid, TextRevision, common::now_iso,
-    fetch::fetch_by_id, require_plan, resolve_task_id,
+    AppError, Db, PlanId, PlanNoteId, Result, TaskKey, TaskUuid, TextRevision,
+    common::{monotonic_now_iso, now_iso},
+    fetch::fetch_by_id,
+    require_plan, resolve_task_id,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -289,7 +291,7 @@ pub async fn edit_plan_note(
         )));
     }
     if current.body != body {
-        let now = now_iso();
+        let now = monotonic_now_iso(version);
         sqlx::query(
             "INSERT INTO text_revisions (entity, entity_id, field, body, created_at)
              VALUES ('plan_note', ?, 'body', ?, ?)",

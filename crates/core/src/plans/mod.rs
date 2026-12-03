@@ -318,7 +318,7 @@ pub async fn update_plan(
         None => current.description.clone(),
     };
     let status = patch.status.unwrap_or(current.status);
-    let now = crate::common::now_iso();
+    let now = crate::common::monotonic_now_iso(&current.updated_at);
     let closed_at = match status {
         PlanStatus::Done => Some(current.closed_at.unwrap_or_else(|| now.clone())),
         _ => None,

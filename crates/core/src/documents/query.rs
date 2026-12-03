@@ -315,7 +315,7 @@ pub async fn update_document(
         Some(value) => value.clone(),
         None => current.source_file.clone(),
     };
-    let now = crate::common::now_iso();
+    let now = crate::common::monotonic_now_iso(&current.updated_at);
     let closed_at = match status {
         DocumentStatus::Draft => None,
         _ => Some(current.closed_at.unwrap_or_else(|| now.clone())),
