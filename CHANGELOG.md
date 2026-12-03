@@ -2,6 +2,41 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.19.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/715b30cc55b8f50554bf5c471f08ee986b1cb8e7..v0.19.0) - 2026-12-03
+#### Features
+- (**ui**) migrate to ui-kit contract and add contract gate - ([e42b0fb](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e42b0fb474a01a726a185ec586844b2b60a789e9)) - Ku6epXBOCTuK
+- (**vscode-ext**) add native clipboard helper, add optional debug logs - ([715b30c](https://github.com/Ku6epXBOCTuK/xboct-log/commit/715b30cc55b8f50554bf5c471f08ee986b1cb8e7)) - Ku6epXBOCTuK
+#### Bug Fixes
+- (**core**) make optimistic-concurrency timestamps monotonic - ([404b9d5](https://github.com/Ku6epXBOCTuK/xboct-log/commit/404b9d51559efc427a6649ce77304a34e2cc3a8b)) - Ku6epXBOCTuK
+- (**core**) reject unknown tsk status and priority values - ([777308e](https://github.com/Ku6epXBOCTuK/xboct-log/commit/777308e9e1e4b6c2b29eb753b009608c1310f263)) - Ku6epXBOCTuK
+- (**core**) enfoce case-insensitive scope uniqueness in the database - ([d5d1952](https://github.com/Ku6epXBOCTuK/xboct-log/commit/d5d1952babfe772c94d7a4f63853ae1e41c35d8f)) - Ku6epXBOCTuK
+- (**core**) map SQLite busy and locked errors to conflict - ([3777cf4](https://github.com/Ku6epXBOCTuK/xboct-log/commit/3777cf4a9d3bf0091af9da7ca1053dae25bae4ce)) - Ku6epXBOCTuK
+- (**protocol**) align UI task lists with published contract - ([5079808](https://github.com/Ku6epXBOCTuK/xboct-log/commit/50798088cd819203fd4af5bc617dea10a3281ae4)) - Ku6epXBOCTuK
+- (**vscode-ext**) unify extension build and inject debug flag at build time - ([22fe500](https://github.com/Ku6epXBOCTuK/xboct-log/commit/22fe500be9121016835b21612c0451ef92a5c68c)) - Ku6epXBOCTuK
+#### Refactoring
+- (**api**) remove dead remote fetch patch and unify request policy - ([62643ae](https://github.com/Ku6epXBOCTuK/xboct-log/commit/62643aeca996bb5c221480f4a1ad70358ca67e87)) - Ku6epXBOCTuK
+- (**api**) derive SPA types and paths from generated contract - ([d33e864](https://github.com/Ku6epXBOCTuK/xboct-log/commit/d33e86464e52db15e3213a3f607c49a0cd78bdf3)) - Ku6epXBOCTuK
+- (**config**) centralize product and dev ports in verified config - ([876d3f2](https://github.com/Ku6epXBOCTuK/xboct-log/commit/876d3f249dfcb3ffc699764c17b60c2911761359)) - Ku6epXBOCTuK
+- (**contract**) derive status rules and constants from rust - ([ceb795b](https://github.com/Ku6epXBOCTuK/xboct-log/commit/ceb795b32e00869d699037dd4b1c66235fe0bc82)) - Ku6epXBOCTuK
+- (**core**) unify number allocation and drop legacy migrations - ([204b7e0](https://github.com/Ku6epXBOCTuK/xboct-log/commit/204b7e0351b8fd035d4961e5ec096f5a12bdffad)) - Ku6epXBOCTuK
+- (**core**) unify task closing through a single status transition - ([39dfe94](https://github.com/Ku6epXBOCTuK/xboct-log/commit/39dfe94fdbdab1d4bd28331486bb4101247cf682)) - Ku6epXBOCTuK
+- (**core**) unify task field validation create and update - ([2313414](https://github.com/Ku6epXBOCTuK/xboct-log/commit/23134149e7e2bd62a3df968e29298cb3cfb3174f)) - Ku6epXBOCTuK
+- (**core**) unify task id parsing and case folding - ([48fc9d6](https://github.com/Ku6epXBOCTuK/xboct-log/commit/48fc9d6231a54c214c2ca3317159d2d68554a455)) - Ku6epXBOCTuK
+- (**core**) propagate typed ids through models and tool boundaries - ([e618e50](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e618e50023e9761498fe6cda9c5c5e55d031fcef)) - Ku6epXBOCTuK
+- (**documents**) store documents in the data layer - ([972f3b4](https://github.com/Ku6epXBOCTuK/xboct-log/commit/972f3b401ab3fb3e4d95d18dbfc0b217e6d7d5c6)) - Ku6epXBOCTuK
+- (**instance**) identify instances by a stable instance id - ([ab2330f](https://github.com/Ku6epXBOCTuK/xboct-log/commit/ab2330f41460b12b0676193c4997595c71c009c9)) - Ku6epXBOCTuK
+- (**protocol**) unify argument validation REST and MCP - ([46ea93e](https://github.com/Ku6epXBOCTuK/xboct-log/commit/46ea93e79abab7dfe7a9bd75e031922296bb60ee)) - Ku6epXBOCTuK
+- (**protocol**) unify JSON schema handling across REST and MCP - ([3954fe3](https://github.com/Ku6epXBOCTuK/xboct-log/commit/3954fe3f07d0f4fd18d890b4fd6fca19218700dd)) - Ku6epXBOCTuK
+- (**scripts**) unify seed backup between dev and e2e - ([b9acf43](https://github.com/Ku6epXBOCTuK/xboct-log/commit/b9acf43ec2ece9bf84254f0b6975f82d61b81be8)) - Ku6epXBOCTuK
+- (**state**) give each board its own data layer - ([0938486](https://github.com/Ku6epXBOCTuK/xboct-log/commit/09384860bec868f380e3da84fd63f4df77799e21)) - Ku6epXBOCTuK
+- (**state**) make board the sole loader of workspace data - ([2451b33](https://github.com/Ku6epXBOCTuK/xboct-log/commit/2451b337f57eaa6878f54b96623c704237df327f)) - Ku6epXBOCTuK
+- (**tasks**) remove duplicate client-side task sorting - ([58cc7ce](https://github.com/Ku6epXBOCTuK/xboct-log/commit/58cc7cec205fb5c54da78452b25a8389099e1ddd)) - Ku6epXBOCTuK
+- (**ui**) unify design tokens under ui-kit contract - ([3461902](https://github.com/Ku6epXBOCTuK/xboct-log/commit/3461902c786f479f1b6f392a4bd8fe86c0353f00)) - Ku6epXBOCTuK
+- (**ui**) unify status dots and task picker state - ([f6cae6e](https://github.com/Ku6epXBOCTuK/xboct-log/commit/f6cae6e3cb4133472a7054235041d7437c62ed2c)) - Ku6epXBOCTuK
+- (**ui**) drop the no-op fetchFresh wrapper - ([29f025e](https://github.com/Ku6epXBOCTuK/xboct-log/commit/29f025eac8c01f01f1f9a4e9946f50482ba22d2a)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.18.4](https://github.com/Ku6epXBOCTuK/xboct-log/compare/a158496426136bf791187c5e68419b1b4d32a9a8..v0.18.4) - 2026-11-27
 #### Bug Fixes
 - (**tasks**) restore blocked reason and hide empty epic badge in task list - ([a158496](https://github.com/Ku6epXBOCTuK/xboct-log/commit/a158496426136bf791187c5e68419b1b4d32a9a8)) - Ku6epXBOCTuK
