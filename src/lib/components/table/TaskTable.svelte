@@ -201,7 +201,7 @@
 	}
 
 	.id-col {
-		width: 120px;
+		width: 136px;
 		padding-left: var(--app-edge-pad);
 	}
 
