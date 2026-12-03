@@ -37,7 +37,6 @@ thiserror = "2.0.21"
 async-trait = "0.1.92"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "fs", "time", "net", "signal"] }
 axum = "0.8.9"
-tower-http = "0.7.1"
 tower = "0.5.3"
 mime_guess = "2"
 arboard = "3.7"

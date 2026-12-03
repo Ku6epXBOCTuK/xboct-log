@@ -10,7 +10,6 @@ xboct-log-core = { workspace = true }
 xboct-log-ops = { workspace = true }
 axum.workspace = true
 tokio.workspace = true
-tower-http.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true
