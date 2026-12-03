@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.19.2](https://github.com/Ku6epXBOCTuK/xboct-log/compare/c9412060c0c5453f77c06f8e232851f5eb4f2f5d..v0.19.2) - 2026-12-03
+#### Bug Fixes
+- (**ops**) clarify plan count semantics in plan tools - ([f70adf7](https://github.com/Ku6epXBOCTuK/xboct-log/commit/f70adf722c1f4b8f620ba60abc204e329ae7a35b)) - Ku6epXBOCTuK
+- (**ui**) hide archived project tasks in all-projects view - ([ff1f546](https://github.com/Ku6epXBOCTuK/xboct-log/commit/ff1f5467a545fc8b843a58d7f84933058277bb55)) - Ku6epXBOCTuK
+- (**ui**) replace dialog button globals with data-ui overrides - ([c941206](https://github.com/Ku6epXBOCTuK/xboct-log/commit/c9412060c0c5453f77c06f8e232851f5eb4f2f5d)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.19.1](https://github.com/Ku6epXBOCTuK/xboct-log/compare/4846d2fe407e48e94de23516d66d49ba9069be1a..v0.19.1) - 2026-12-03
 #### Bug Fixes
 - (**ui**) keep task id numbers visible in task table - ([df00600](https://github.com/Ku6epXBOCTuK/xboct-log/commit/df006005a1d4a97f948021617f2796e8503a99ad)) - Ku6epXBOCTuK
