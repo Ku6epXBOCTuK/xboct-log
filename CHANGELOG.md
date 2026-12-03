@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.19.1](https://github.com/Ku6epXBOCTuK/xboct-log/compare/4846d2fe407e48e94de23516d66d49ba9069be1a..v0.19.1) - 2026-12-03
+#### Bug Fixes
+- (**ui**) keep task id numbers visible in task table - ([df00600](https://github.com/Ku6epXBOCTuK/xboct-log/commit/df006005a1d4a97f948021617f2796e8503a99ad)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.19.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/715b30cc55b8f50554bf5c471f08ee986b1cb8e7..v0.19.0) - 2026-12-03
 #### Features
 - (**ui**) migrate to ui-kit contract and add contract gate - ([e42b0fb](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e42b0fb474a01a726a185ec586844b2b60a789e9)) - Ku6epXBOCTuK
