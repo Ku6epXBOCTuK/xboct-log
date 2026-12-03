@@ -36,6 +36,13 @@ describe("task query", () => {
 		);
 	});
 
+	it("hides tasks from archived projects in the all-projects view", () => {
+		expect(buildTaskQuery(filters()).project_archived).toBe(false);
+		expect(
+			buildTaskQuery(filters({ activeProject: "spa" })).project_archived,
+		).toBeUndefined();
+	});
+
 	it("splits the search into text, number and id terms", () => {
 		const query = buildTaskQuery(filters({ query: 'login "=29" =LOG-42' }));
 
@@ -70,6 +77,7 @@ describe("task query", () => {
 		expect(query.id_exact).toEqual(["SPA-29", "SPA-30"]);
 		expect(query.number_exact).toBeUndefined();
 		expect(query.project_id).toBeUndefined();
+		expect(query.project_archived).toBeUndefined();
 		expect(query.status).toBeUndefined();
 		expect(query.priority).toBeUndefined();
 		expect(query.epic_id).toBeUndefined();

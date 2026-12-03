@@ -5,6 +5,7 @@ import type { Priority, Status } from "#lib/types.ts";
 
 export interface TaskQueryArgs {
 	project_id?: string;
+	project_archived?: boolean;
 	status?: Status[];
 	priority?: Priority[];
 	tag?: string[];
@@ -66,6 +67,8 @@ export function buildTaskQuery(
 	if (!exactOnly) {
 		if (filters.activeProject !== null) {
 			args.project_id = filters.activeProject;
+		} else {
+			args.project_archived = false;
 		}
 
 		args.status = [...filters.statuses];
