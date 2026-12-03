@@ -49,6 +49,14 @@ for (const file of await svelteFiles(src)) {
 				`LOCAL CONTRACT VIOLATION: ${relative(root, file)}:${index + 1} uses :global(.ui-*). Move the rule to src/styles/ui-kit-overrides.css and key it by data-ui, data-part or a state attribute.`,
 			);
 		}
+		if (
+			line.includes(":global(") &&
+			(line.includes("[data-ui") || line.includes("[data-part"))
+		) {
+			failures.push(
+				`LOCAL CONTRACT VIOLATION: ${relative(root, file)}:${index + 1} styles kit DOM via :global([data-ui/data-part]). Move the rule to src/styles/ui-kit-overrides.css.`,
+			);
+		}
 	}
 	for (const match of text.matchAll(/data-part\s*=\s*"([^"]+)"/g)) {
 		used.add(match[1]);
@@ -59,6 +67,13 @@ const overrides = await readFile(
 	join(src, "styles/ui-kit-overrides.css"),
 	"utf8",
 );
+for (const [index, line] of overrides.split(/\r?\n/).entries()) {
+	if (/\.ui-[a-z]/.test(line)) {
+		failures.push(
+			`LOCAL CONTRACT VIOLATION: src/styles/ui-kit-overrides.css:${index + 1} keys by .ui-* class. Use data-ui, data-part or a state attribute instead.`,
+		);
+	}
+}
 for (const match of overrides.matchAll(/data-part\s*=\s*"([^"]+)"/g)) {
 	used.add(match[1]);
 }

@@ -72,7 +72,7 @@
 
 		<ErrorNote message={failure} />
 
-		<div class="actions">
+		<div class="actions" data-bar="dialog-actions">
 			<Button variant="primary" type="submit" disabled={saving}>
 				{saving ? "creating…" : "Create"}
 			</Button>
@@ -99,10 +99,5 @@
 		display: flex;
 		gap: var(--ui-space-2);
 		margin-top: var(--ui-space-2);
-	}
-
-	:global(.actions .ui-button) {
-		flex: 1;
-		justify-content: center;
 	}
 </style>

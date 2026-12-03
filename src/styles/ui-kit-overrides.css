@@ -149,6 +149,11 @@
 	background: var(--ui-danger-surface);
 }
 
+[data-bar="dialog-actions"] [data-ui="button"] {
+	flex: 1;
+	justify-content: center;
+}
+
 [data-state="fresh"] [data-ui="icon-button"][data-role="attach"] {
 	background: color-mix(in oklch, var(--ui-accent) 22%, transparent);
 	color: var(--ui-accent-ink);
