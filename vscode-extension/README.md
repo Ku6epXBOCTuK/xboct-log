@@ -1,78 +1,21 @@
-# Xboct Log для VS Code
+# Xboct Log for VS Code
 
-Открывает борд `xboct-log` во вкладке области редактора и сам запускает
-локальный сервер, если он не отвечает.
+The extension opens the xboct-log board in an editor tab. It starts the local
+server when the server does not answer.
 
-## Установка сервера
+Install the server from the
+[releases](https://github.com/Ku6epXBOCTuK/xboct-log/releases) page or with
+`npm install -g xboct-log`. Commands and settings are declared in
+`package.json`.
 
-Нужен один из вариантов:
+`xboctLog.dataDir` is required. Without it, the extension does not start the
+server. If `xboctLog.serverUrl` uses a busy port or another Xboct Log instance
+with a different `instanceId`, the board shows an error and a Settings button.
+The extension reads `<dataDir>/instance.id` locally; the server does not pass
+the data folder path.
 
-- установщик `xboct-log-<version>-win-x64-setup.exe` из
-  [релизов](https://github.com/Ku6epXBOCTuK/xboct-log/releases);
-- `npm install -g xboct-log`.
-
-Расширение ищет `xboct-log` по пути из настройки `xboctLog.serverPath`, затем в
-`%LOCALAPPDATA%\Programs\Xboct Log`, затем в `PATH`.
-
-## Команды
-
-- `Xboct Log: Open Board`
-- `Xboct Log: Start Server`
-- `Xboct Log: Reload`
-
-## Настройки
-
-- `xboctLog.serverUrl` — адрес приложения, по умолчанию
-  `http://127.0.0.1:45881`.
-- `xboctLog.autoStart` — запускать сервер при открытии борда, по умолчанию
-  включено.
-- `xboctLog.serverPath` — путь к `xboct-log.cmd` или команда запуска.
-- `xboctLog.dataDir` — папка данных для запускаемого сервера, обязательна: без
-  неё расширение не запускает сервер и показывает ошибку.
-
-Если занят порт из `xboctLog.serverUrl`, сервер не стартует, а борд показывает
-ошибку с занятым портом и кнопкой «Настройки»: поменяйте адрес на свободный или
-остановите процесс, который держит порт. То же происходит, когда порт занят
-другим Xboct Log с другим `instanceId`: борд такого инстанса не открывается.
-Расширение читает `<dataDir>/instance.id` локально; сервер не передаёт путь к
-каталогу данных.
-
-## Копирование картинок
-
-Кнопка копирования есть у превью вложения в списке и в окне просмотра. Работает
-она через системный буфер, а не через браузерный `navigator.clipboard`: вебвью
-VS Code выдаёт clipboard-разрешения только своим фреймам, а борд открыт из
-`http://127.0.0.1`, поэтому запись изображения из страницы недоступна, а
-копирование выделенного `<img>` кладёт в буфер только HTML без самой картинки.
-Поэтому картинку в PNG готовит страница, а в буфер её кладёт extension host.
-
-Что это значит на практике:
-
-- **Windows** — при активации расширения поднимается один фоновый
-  `xboct-log-clipboard.exe` из папки `bin/win32-<arch>` расширения. Это
-  небольшой Rust-бинарь: он читает PNG в base64 из stdin и кладёт картинку в
-  буфер через `arboard`. Процесс живёт до закрытия окна или деактивации; если он
-  упадёт, следующий клик поднимет новый. Если бинарь не найден, используется
-  разовый запуск PowerShell.
-- **macOS и Linux** — на каждое копирование запускается `osascript` либо
-  `wl-copy`/`xclip`, это дольше. На Linux нужен `wl-clipboard` (Wayland) или
-  `xclip` (X11) в `PATH`.
-- Если ни один способ не сработал, кнопка показывает крестик и открывает
-  картинку во внешнем браузере — там работает обычный правый клик «Копировать
-  изображение».
-- Копия всегда в PNG: прозрачность сохраняется, анимированный GIF становится
-  статичным кадром.
-- Пока идёт копирование, кнопка показывает спиннер и не реагирует на повторные
-  клики.
-
-## Build
-
-```sh
-npm install
-npm run compile
-```
-
-`npm run compile` checks types and writes `out/` with esbuild. The build injects
-`DEBUG_LOGS`; it does not change source files. Use `npm run compile:debug` to
-enable debug logs. Run `pnpm build:ext` or `pnpm build:ext:debug` from the
-repository root to create a VSIX.
+The copy button on attachment previews uses the OS clipboard, not
+`navigator.clipboard`. VS Code gives clipboard permissions only to its own
+frames, and the board runs from `http://127.0.0.1`. A page cannot write an image
+to the clipboard there. The page prepares the PNG, and the extension host writes
+it to the clipboard.

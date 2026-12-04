@@ -14,8 +14,7 @@
 			"!**/*.yaml",
 			"!**/*.yml",
 			"!target",
-			"!CHANGELOG.md",
-			"!vscode-extension/CHANGELOG.md"
+			"!CHANGELOG.md"
 		]
 	},
 	"formatter": {
