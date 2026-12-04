@@ -7,7 +7,7 @@ use regex::Regex;
 use serde::Serialize;
 use sqlx::{FromRow, Row, SqliteConnection, sqlite::SqliteRow};
 
-use crate::common::{Status, count_by_status, now_iso};
+use crate::common::{SqliteWriteResult, Status, count_by_status, now_iso};
 use crate::fetch::fetch_by_id;
 use crate::ids::{Prefix, ProjectId, ScopeId};
 use crate::{AppError, Db, Result};
@@ -324,17 +324,6 @@ pub async fn create_project(db: &Db, input: NewProject) -> Result<Project> {
     let repo = normalize_repo(&raw_repo);
 
     let mut connection = db.pool().acquire().await?;
-    let clash: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM projects WHERE id = ? OR prefix = ? COLLATE NOCASE LIMIT 1",
-    )
-    .bind(&id)
-    .bind(&prefix)
-    .fetch_optional(&mut *connection)
-    .await?;
-    if clash.is_some() {
-        return Err(AppError::conflict("project id or prefix already exists"));
-    }
-
     sqlx::query("INSERT INTO projects (id, name, prefix, repo, created_at) VALUES (?, ?, ?, ?, ?)")
         .bind(&id)
         .bind(&name)
@@ -342,7 +331,8 @@ pub async fn create_project(db: &Db, input: NewProject) -> Result<Project> {
         .bind(&repo)
         .bind(now_iso())
         .execute(&mut *connection)
-        .await?;
+        .await
+        .conflict_with("project id or prefix already exists")?;
 
     project_by_id(&mut connection, &id)
         .await?

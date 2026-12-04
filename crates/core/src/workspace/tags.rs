@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
-use crate::common::{Status, now_iso};
+use crate::common::{SqliteWriteResult, Status, now_iso};
 use crate::fetch::fetch_by_id;
 use crate::ids::{ProjectId, TagName};
 use crate::{AppError, Db, Result};
@@ -199,16 +199,28 @@ pub async fn ensure_tag(db: &Db, raw: &str) -> Result<TagRecord> {
         });
     }
     let created_at = now_iso();
-    sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES (?, 0, ?)")
+    let insert = sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES (?, 0, ?)")
         .bind(&name)
         .bind(&created_at)
         .execute(db.pool())
-        .await?;
-    Ok(TagRecord {
-        name: TagName::new(name),
-        archived: false,
-        created_at,
-    })
+        .await;
+    match insert {
+        Ok(_) => Ok(TagRecord {
+            name: TagName::new(name),
+            archived: false,
+            created_at,
+        }),
+        Err(error)
+            if error
+                .as_database_error()
+                .is_some_and(|db| db.is_unique_violation()) =>
+        {
+            get_tag(db, &name).await?.ok_or_else(|| {
+                AppError::unexpected(format!("tag {name} disappeared during insert"))
+            })
+        }
+        Err(error) => Err(AppError::from(error)),
+    }
 }
 
 pub async fn set_tag_archived(db: &Db, raw: &str, archived: bool) -> Result<TagRecord> {
@@ -241,16 +253,13 @@ pub async fn rename_tag(db: &Db, raw: &str, raw_next: &str) -> Result<TagRecord>
     if let Some(message) = tag_name_error(&next) {
         return Err(AppError::validation(message));
     }
-    if get_tag(db, &next).await?.is_some() {
-        return Err(AppError::conflict(format!("tag {next} already exists")));
-    }
-
     let mut tx = db.begin().await?;
     sqlx::query("UPDATE tags SET name = ? WHERE name = ?")
         .bind(&next)
         .bind(&name)
         .execute(&mut *tx)
-        .await?;
+        .await
+        .conflict_with(format!("tag {next} already exists"))?;
     tx.commit().await?;
 
     Ok(TagRecord {

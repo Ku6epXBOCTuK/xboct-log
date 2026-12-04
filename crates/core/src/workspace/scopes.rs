@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
-use crate::common::{Status, now_iso};
+use crate::common::{SqliteWriteResult, Status, now_iso};
 use crate::fetch::fetch_by_id;
 use crate::ids::{ProjectId, ScopeId, TaskKey};
 use crate::{AppError, Db, Result};
@@ -156,17 +156,6 @@ pub async fn count_tasks_by_scope(
     Ok(counts)
 }
 
-fn scope_write_error(name: &str, error: sqlx::Error) -> AppError {
-    if error
-        .as_database_error()
-        .is_some_and(|database| database.is_unique_violation())
-    {
-        AppError::conflict(format!("scope \"{name}\" already exists"))
-    } else {
-        error.into()
-    }
-}
-
 async fn canonical_project_id(db: &Db, id: &ProjectId) -> Result<Option<ProjectId>> {
     let row: Option<String> =
         sqlx::query_scalar("SELECT id FROM projects WHERE id = ? COLLATE NOCASE")
@@ -192,7 +181,7 @@ pub async fn create_scope(db: &Db, project_id: &ProjectId, name: &str) -> Result
         .bind(now_iso())
         .execute(db.pool())
         .await
-        .map_err(|error| scope_write_error(&name, error))?;
+        .conflict_with(format!("scope \"{name}\" already exists"))?;
 
     get_scope(db, ScopeId::new(result.last_insert_rowid()))
         .await?
@@ -216,7 +205,7 @@ pub async fn update_scope(db: &Db, id: ScopeId, name: Option<&str>) -> Result<Sc
         .bind(id.get())
         .execute(db.pool())
         .await
-        .map_err(|error| scope_write_error(&name, error))?;
+        .conflict_with(format!("scope \"{name}\" already exists"))?;
 
     get_scope(db, id)
         .await?

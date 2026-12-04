@@ -1,4 +1,4 @@
-use libsqlite3_sys::{SQLITE_BUSY, SQLITE_LOCKED};
+use libsqlite3_sys::{SQLITE_BUSY, SQLITE_CONSTRAINT_TRIGGER, SQLITE_LOCKED};
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
@@ -60,10 +60,23 @@ impl AppError {
     }
 }
 
-// NOTE: sqlx reports SQLite's extended result code, so mask it down to the
-// primary code before comparing (BUSY_SNAPSHOT is 0x205, not 5).
 fn is_sqlite_lock_code(code: i32) -> bool {
     matches!(code & 0xff, SQLITE_BUSY | SQLITE_LOCKED)
+}
+
+fn is_sqlite_unique_violation(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .is_some_and(|database| database.is_unique_violation())
+}
+
+fn is_sqlite_project_prefix_conflict(error: &sqlx::Error) -> bool {
+    error.as_database_error().is_some_and(|database| {
+        database.code().and_then(|code| code.parse::<i32>().ok()) == Some(SQLITE_CONSTRAINT_TRIGGER)
+            && database
+                .message()
+                .contains("project prefix conflicts with an existing prefix")
+    })
 }
 
 impl From<sqlx::Error> for AppError {
@@ -73,13 +86,31 @@ impl From<sqlx::Error> for AppError {
             .as_database_error()
             .and_then(|database| database.code())
             .and_then(|code| code.parse::<i32>().ok())
-            .is_some_and(is_sqlite_lock_code);
+            .is_some_and(is_sqlite_lock_code)
+            || is_sqlite_unique_violation(&error)
+            || is_sqlite_project_prefix_conflict(&error);
 
         if conflict {
             Self::Conflict(message)
         } else {
             Self::Unexpected(message)
         }
+    }
+}
+
+pub(crate) trait SqliteWriteResult<T> {
+    fn conflict_with(self, message: impl Into<String>) -> Result<T>;
+}
+
+impl<T> SqliteWriteResult<T> for std::result::Result<T, sqlx::Error> {
+    fn conflict_with(self, message: impl Into<String>) -> Result<T> {
+        self.map_err(|error| {
+            if is_sqlite_unique_violation(&error) || is_sqlite_project_prefix_conflict(&error) {
+                AppError::Conflict(message.into())
+            } else {
+                AppError::from(error)
+            }
+        })
     }
 }
 
@@ -152,6 +183,48 @@ mod tests {
     fn wraps_a_sqlx_error_as_unexpected() {
         let error = AppError::from(sqlx::Error::RowNotFound);
         assert_eq!(error.kind(), AppErrorKind::Unexpected);
+    }
+
+    #[tokio::test]
+    async fn classifies_sqlite_unique_violations_as_conflicts() {
+        let db = crate::Db::open(":memory:").await.expect("open");
+        db.migrate().await.expect("migrate");
+
+        sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES ('rust', 0, '2026-01-01T00:00:00.000Z')")
+            .execute(db.pool())
+            .await
+            .expect("first insert");
+
+        let duplicate = sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES ('rust', 0, '2026-01-01T00:00:00.000Z')")
+            .execute(db.pool())
+            .await
+            .expect_err("duplicate insert");
+        assert_eq!(AppError::from(duplicate).kind(), AppErrorKind::Conflict);
+
+        let tagged = sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES ('rust', 0, '2026-01-01T00:00:00.000Z')")
+            .execute(db.pool())
+            .await
+            .conflict_with("tag rust already exists")
+            .expect_err("duplicate via conflict_with");
+        assert_eq!(tagged.kind(), AppErrorKind::Conflict);
+        assert_eq!(tagged.message(), "tag rust already exists");
+    }
+
+    #[tokio::test]
+    async fn keeps_other_sqlite_errors_unexpected() {
+        let db = crate::Db::open(":memory:").await.expect("open");
+        db.migrate().await.expect("migrate");
+        sqlx::query("CREATE TRIGGER reject_tag BEFORE INSERT ON tags WHEN NEW.name = 'reject' BEGIN SELECT RAISE(ABORT, 'reject'); END")
+            .execute(db.pool())
+            .await
+            .expect("trigger");
+
+        let error = sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES ('reject', 0, '2026-01-01T00:00:00.000Z')")
+            .execute(db.pool())
+            .await
+            .expect_err("trigger rejection");
+        assert!(!is_sqlite_unique_violation(&error));
+        assert_eq!(AppError::from(error).kind(), AppErrorKind::Unexpected);
     }
 
     #[test]

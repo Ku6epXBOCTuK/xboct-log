@@ -1,8 +1,9 @@
 use serde_json::{Value, json};
 use xboct_log_core::{
-    ActivitySearch, Db, DocumentKind, DocumentQuery, NewTask, ProjectId, TagQuery, TaskFilters,
-    create_document, create_scope, create_task, ensure_tag, get_project, list_scopes, list_tags,
-    list_tasks, project_details, query_documents, search_activity,
+    ActivitySearch, AppErrorKind, Db, DocumentKind, DocumentQuery, NewTask, ProjectId, TagQuery,
+    TaskFilters, create_document, create_project, create_scope, create_task, ensure_tag,
+    get_project, list_scopes, list_tags, list_tasks, project_details, query_documents,
+    search_activity,
 };
 
 async fn database() -> Db {
@@ -201,6 +202,38 @@ async fn project_details_reports_scope_counts() {
     assert_eq!(details.scope_counts[1].name, "Empty");
     assert_eq!(details.scope_counts[1].tasks, 0);
     assert_eq!(details.scope_counts[1].epics, 0);
+}
+
+#[tokio::test]
+async fn a_concurrent_tag_creation_returns_the_existing_record() {
+    let db = database().await;
+    let created = ensure_tag(&db, "rust").await.expect("first create");
+    let raced = ensure_tag(&db, "rust").await.expect("concurrent create");
+    assert_eq!(created.name, raced.name);
+    assert!(!raced.archived);
+}
+
+#[tokio::test]
+async fn a_concurrent_project_insert_reports_a_conflict() {
+    let db = database().await;
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('raced', 'RAC', 'Raced', '2026-01-01T00:00:00.000Z')")
+        .execute(db.pool())
+        .await
+        .expect("the winning insert");
+
+    let error = create_project(
+        &db,
+        xboct_log_core::NewProject {
+            id: "raced".into(),
+            name: "Raced".into(),
+            prefix: "RAC".into(),
+            repo: None,
+        },
+    )
+    .await
+    .expect_err("the racing insert owns the id");
+    assert_eq!(error.kind(), AppErrorKind::Conflict);
+    assert_eq!(error.message(), "project id or prefix already exists");
 }
 
 #[tokio::test]
