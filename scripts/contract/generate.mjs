@@ -43,6 +43,28 @@ if (!constants || typeof constants !== "object") {
 	throw new Error("openapi.json: x-xboct-constants is missing");
 }
 
+const opNames = schemas.OpName?.enum;
+if (!Array.isArray(opNames)) {
+	throw new Error("openapi.json: components.schemas.OpName.enum is missing");
+}
+const opKind = {};
+for (const [path, item] of Object.entries(document.paths)) {
+	const name = path.startsWith("/api/") ? path.slice("/api/".length) : null;
+	const kind = item.post?.["x-xboct-kind"];
+	if (name === null || (kind !== "query" && kind !== "command")) {
+		throw new Error(`openapi.json: ${path} has no valid x-xboct-kind`);
+	}
+	opKind[name] = kind;
+}
+for (const name of opNames) {
+	if (!(name in opKind)) {
+		throw new Error(`openapi.json: ${name} has no operation kind`);
+	}
+}
+if (Object.keys(opKind).length !== opNames.length) {
+	throw new Error("openapi.json: operation kinds disagree with OpName");
+}
+
 const names = {
 	Status: "STATUSES",
 	Priority: "PRIORITIES",
@@ -123,7 +145,12 @@ if (
 	);
 }
 
+const opKindEntries = Object.entries(opKind)
+	.map(([name, kind]) => `${JSON.stringify(name)}: ${JSON.stringify(kind)}`)
+	.join(", ");
+
 lines.push(
+	`export const OP_KIND = {${opKindEntries}} as const;`,
 	`export const ACTIVE_STATUSES = ${list("activeStatuses")};`,
 	`export const CLOSED_STATUSES = ${list("closedStatuses")};`,
 	`export const DEFAULT_STATUSES = ${list("defaultStatuses")};`,

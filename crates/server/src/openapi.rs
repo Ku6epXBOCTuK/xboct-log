@@ -10,8 +10,9 @@ pub fn document() -> Value {
         let Some((_, input, output)) = operation_schema(info.name) else {
             continue;
         };
+        let path = format!("/api/{}", info.name);
         paths.insert(
-            format!("/api/{}", info.name),
+            path.clone(),
             json!({
                 "post": {
                     "operationId": info.name,
@@ -34,6 +35,7 @@ pub fn document() -> Value {
                 }
             }),
         );
+        paths[&path]["post"]["x-xboct-kind"] = json!(info.kind);
     }
 
     let mut schemas = Map::new();
@@ -90,6 +92,7 @@ fn first_line(description: &str) -> &str {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+    use xboct_log_ops::Kind;
 
     #[test]
     fn describes_every_operation_on_its_own_path() {
@@ -100,6 +103,12 @@ mod tests {
             let path = &paths[&format!("/api/{}", info.name)];
             let post = &path["post"];
             assert_eq!(post["operationId"], info.name);
+            let expected = if info.kind == Kind::Query {
+                "query"
+            } else {
+                "command"
+            };
+            assert_eq!(post["x-xboct-kind"].as_str(), Some(expected));
             let input = &post["requestBody"]["content"]["application/json"]["schema"];
             assert!(input["$schema"].is_null(), "{} keeps $schema", info.name);
             let output = &post["responses"]["200"]["content"]["application/json"]["schema"];

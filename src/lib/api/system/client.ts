@@ -1,4 +1,5 @@
 import createClient from "openapi-fetch";
+import { OP_KIND } from "#lib/api/enums.ts";
 import type { components, paths } from "#lib/api/schema.d.ts";
 import { CLIENT_ID } from "#lib/client/id.ts";
 import {
@@ -37,6 +38,7 @@ export interface TimedFetchOptions {
 	fetch?: typeof fetch;
 	timeoutMs?: number;
 	retryDelaysMs?: readonly number[];
+	retryWhen?: (request: Request) => boolean;
 }
 
 export function createTimedFetch(
@@ -45,6 +47,7 @@ export function createTimedFetch(
 	const base = options.fetch ?? globalThis.fetch;
 	const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
 	const retryDelaysMs = options.retryDelaysMs ?? RETRY_DELAYS_MS;
+	const retryWhen = options.retryWhen ?? (() => false);
 
 	return async (request) => {
 		const caller = request.signal;
@@ -58,7 +61,11 @@ export function createTimedFetch(
 				if (caller.aborted) {
 					throw error;
 				}
-				if (attempt >= retryDelaysMs.length || !retryable(error)) {
+				if (
+					attempt >= retryDelaysMs.length ||
+					!retryable(error) ||
+					!retryWhen(request)
+				) {
 					reportUnreachable();
 					throw error;
 				}
@@ -68,8 +75,15 @@ export function createTimedFetch(
 	};
 }
 
+const kinds: Readonly<Record<string, string | undefined>> = OP_KIND;
+
+export function canRetry(request: Request): boolean {
+	const op = new URL(request.url).pathname.slice("/api/".length);
+	return kinds[op] === "query";
+}
+
 export const client = createClient<paths>({
-	fetch: createTimedFetch(),
+	fetch: createTimedFetch({ retryWhen: canRetry }),
 	headers: { [CLIENT_HEADER]: CLIENT_ID },
 });
 

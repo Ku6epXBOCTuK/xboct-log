@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createTimedFetch } from "#lib/api/system/client.ts";
+import { canRetry, createTimedFetch } from "#lib/api/system/client.ts";
 import { watchReachability } from "#lib/client/reachability.ts";
 
 const URL = "http://localhost/api/tasks_list";
-const options = { timeoutMs: 20, retryDelaysMs: [1] };
+const options = { timeoutMs: 20, retryDelaysMs: [1], retryWhen: () => true };
 
 function hanging(signal?: AbortSignal | null): Promise<Response> {
 	if (signal?.aborted) {
@@ -88,5 +88,47 @@ describe("createTimedFetch", () => {
 		expect(response.status).toBe(404);
 		expect(base).toHaveBeenCalledTimes(1);
 		expect(events).toEqual([true]);
+	});
+
+	it("allows retries only for query operations", () => {
+		expect(canRetry(new Request(URL))).toBe(true);
+		expect(canRetry(new Request("http://localhost/api/tasks_create"))).toBe(
+			false,
+		);
+		expect(canRetry(new Request("http://localhost/api/unknown"))).toBe(false);
+	});
+
+	it("does not retry without a policy", async () => {
+		const base = vi.fn<typeof fetch>().mockImplementation((_input, init) => {
+			return hanging(init?.signal);
+		});
+		const fetchImpl = createTimedFetch({
+			timeoutMs: 20,
+			retryDelaysMs: [1],
+			fetch: base,
+		});
+
+		await expect(fetchImpl(new Request(URL))).rejects.toMatchObject({
+			name: "TimeoutError",
+		});
+		expect(base).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not retry a command with the client policy", async () => {
+		const base = vi.fn<typeof fetch>().mockImplementation((_input, init) => {
+			return hanging(init?.signal);
+		});
+		const fetchImpl = createTimedFetch({
+			...options,
+			fetch: base,
+			retryWhen: canRetry,
+		});
+		const events = watch();
+
+		await expect(
+			fetchImpl(new Request("http://localhost/api/tasks_create")),
+		).rejects.toMatchObject({ name: "TimeoutError" });
+		expect(base).toHaveBeenCalledTimes(1);
+		expect(events).toEqual([false]);
 	});
 });
