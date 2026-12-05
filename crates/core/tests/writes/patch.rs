@@ -1,0 +1,190 @@
+use super::*;
+use xboct_log_core::{AppErrorKind, ProjectId, create_scope};
+
+#[tokio::test]
+async fn an_explicit_null_clears_string_enum_and_date_fields() {
+    let db = open().await;
+    create_task(
+        &db,
+        new_task(json!({
+            "project_id": "log",
+            "title": "Task",
+            "assignee": "Ada",
+            "estimate": "M",
+            "due_at": "2026-12-01",
+            "source_file": "docs/task.md"
+        })),
+    )
+    .await
+    .expect("create");
+
+    let updated = update_task(
+        &db,
+        "LOG-1",
+        patch(json!({
+            "assignee": null,
+            "estimate": null,
+            "due_at": null,
+            "source_file": null
+        })),
+    )
+    .await
+    .expect("clear");
+
+    assert_eq!(updated.task.assignee, None);
+    assert_eq!(updated.task.estimate, None);
+    assert_eq!(updated.task.due_at, None);
+    assert_eq!(updated.task.source_file, None);
+    let fields = updated
+        .changes
+        .iter()
+        .map(|change| change.field.as_str())
+        .collect::<Vec<_>>();
+    assert!(fields.contains(&"assignee"), "{fields:?}");
+    assert!(fields.contains(&"estimate"), "{fields:?}");
+    assert!(fields.contains(&"due_at"), "{fields:?}");
+}
+
+#[tokio::test]
+async fn a_missing_field_keeps_its_value() {
+    let db = open().await;
+    create_task(
+        &db,
+        new_task(json!({
+            "project_id": "log",
+            "title": "Task",
+            "assignee": "Ada",
+            "estimate": "M"
+        })),
+    )
+    .await
+    .expect("create");
+
+    let updated = update_task(&db, "LOG-1", patch(json!({"title": "Renamed"})))
+        .await
+        .expect("rename");
+
+    assert_eq!(updated.task.title, "Renamed");
+    assert_eq!(updated.task.assignee.as_deref(), Some("Ada"));
+    assert!(updated.task.estimate.is_some());
+}
+
+#[tokio::test]
+async fn an_explicit_null_clears_scope_and_epic() {
+    let db = open().await;
+    let scope = create_scope(&db, &ProjectId::new("log"), "ui")
+        .await
+        .expect("scope");
+    create_task(
+        &db,
+        new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
+    )
+    .await
+    .expect("epic");
+    let child = create_task(
+        &db,
+        new_task(json!({
+            "project_id": "log",
+            "title": "Child",
+            "epic_id": "LOG-1",
+            "scope_id": scope.id.get()
+        })),
+    )
+    .await
+    .expect("child");
+    assert!(child.task.epic_id.is_some());
+    assert_eq!(child.task.scope_id, Some(scope.id));
+
+    let updated = update_task(&db, "LOG-2", patch(json!({"scope": null, "epic_id": null})))
+        .await
+        .expect("clear");
+
+    assert_eq!(updated.task.epic_id, None);
+    assert_eq!(updated.task.scope_id, None);
+}
+
+#[tokio::test]
+async fn an_explicit_null_clears_closed_and_blocked_reasons() {
+    let db = open().await;
+    for title in ["Closed", "Blocked"] {
+        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
+            .await
+            .expect("create");
+    }
+
+    let closed = update_task(&db, "LOG-1", patch(json!({"closed_reason": "fixed"})))
+        .await
+        .expect("close");
+    assert_eq!(closed.task.closed_reason.as_deref(), Some("fixed"));
+    let reopened = update_task(&db, "LOG-1", patch(json!({"closed_reason": null})))
+        .await
+        .expect("clear reason");
+    assert_eq!(reopened.task.closed_reason, None);
+    assert_eq!(reopened.task.status, Status::Done);
+
+    let blocked = update_task(
+        &db,
+        "LOG-2",
+        patch(json!({"status": "blocked", "blocked_reason": "waiting"})),
+    )
+    .await
+    .expect("block");
+    assert_eq!(blocked.task.blocked_reason.as_deref(), Some("waiting"));
+    let unblocked_reason = update_task(&db, "LOG-2", patch(json!({"blocked_reason": null})))
+        .await
+        .expect("clear reason");
+    assert_eq!(unblocked_reason.task.blocked_reason, None);
+}
+
+#[tokio::test]
+async fn a_null_scope_conflicts_with_an_explicit_scope_id() {
+    let db = open().await;
+    let scope = create_scope(&db, &ProjectId::new("log"), "ui")
+        .await
+        .expect("scope");
+    create_task(
+        &db,
+        new_task(json!({
+            "project_id": "log",
+            "title": "Task",
+            "scope_id": scope.id.get()
+        })),
+    )
+    .await
+    .expect("create");
+
+    let error = update_task(
+        &db,
+        "LOG-1",
+        patch(json!({"scope": null, "scope_id": scope.id.get()})),
+    )
+    .await
+    .expect_err("conflicting scope");
+    assert_eq!(error.kind(), AppErrorKind::Validation);
+    assert!(
+        error.message().contains("scope is null"),
+        "{}",
+        error.message()
+    );
+}
+
+#[tokio::test]
+async fn an_explicit_null_is_a_change_while_an_empty_patch_is_not() {
+    let db = open().await;
+    create_task(
+        &db,
+        new_task(json!({"project_id": "log", "title": "Task", "assignee": "Ada"})),
+    )
+    .await
+    .expect("create");
+
+    let error = update_task(&db, "LOG-1", patch(json!({})))
+        .await
+        .expect_err("empty patch");
+    assert!(error.message().contains("nothing to update"));
+
+    let updated = update_task(&db, "LOG-1", patch(json!({"assignee": null})))
+        .await
+        .expect("clear");
+    assert_eq!(updated.task.assignee, None);
+}

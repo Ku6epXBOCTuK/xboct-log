@@ -95,22 +95,34 @@ pub struct TaskPatch {
     #[schemars(
         description = "Epic id in the full 'PREFIX-NUMBER' form (e.g. 'LOG-5'); a bare number such as '5' is unique only inside a project. The epic belongs to the same project as the task. Epics are flat: only a non-epic task carries epic_id, and an epic itself never has one."
     )]
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "crate::common::patch::deserialize_patch_field"
+    )]
     pub epic_id: Option<Option<TaskKey>>,
     #[schemars(
         description = "Scope id; it must belong to the same project as the task. Prefer scope (the name) when you know it. null clears the scope."
     )]
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "crate::common::patch::deserialize_patch_field"
+    )]
     pub scope_id: Option<Option<ScopeId>>,
     #[schemars(
         description = "Scope name inside the task's project, e.g. 'ui'; matched case-insensitively. null clears the scope. Prefer it over scope_id when you know the name; passing both is allowed only when they name the same scope."
     )]
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "crate::common::patch::deserialize_patch_field"
+    )]
     pub scope: Option<Option<String>>,
     #[schemars(
         description = "File or document the task came from; provenance only, never verified, several tasks may share it."
     )]
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "crate::common::patch::deserialize_patch_field"
+    )]
     pub source_file: Option<Option<String>>,
     #[schemars(
         description = "Tags of the task, optional; an empty array clears them. Closed dictionary: the Active tags list in the tool description and tags_dictionary show every assignable name; create a genuinely new one with tags_create {name} first, then retry. Names are lowercased."
@@ -120,27 +132,42 @@ pub struct TaskPatch {
     #[schemars(
         description = "Size of the task. Allowed values are in the tool schema. null clears the estimate."
     )]
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "crate::common::patch::deserialize_patch_field"
+    )]
     pub estimate: Option<Option<Estimate>>,
     #[schemars(
         description = "Person responsible for the task, a free-form name. null clears the assignee."
     )]
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "crate::common::patch::deserialize_patch_field"
+    )]
     pub assignee: Option<Option<String>>,
     #[schemars(
         description = "Due date of the task as YYYY-MM-DD; a full ISO timestamp is accepted and cut to the day. null clears the due date."
     )]
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "crate::common::patch::deserialize_patch_field"
+    )]
     pub due_at: Option<Option<String>>,
     #[schemars(
         description = "Why the task is blocked, one line of free text. Use it when the blocker is outside the tracker (waiting for a release, an answer, an access). Only allowed on a task with status 'blocked'; null clears it."
     )]
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "crate::common::patch::deserialize_patch_field"
+    )]
     pub blocked_reason: Option<Option<String>>,
     #[schemars(
         description = "Reason for closing; maps to status 'done' ('fixed') or 'cancelled' (other reasons). It must match an explicit status; without a status it sets the closed status. null clears the reason."
     )]
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "crate::common::patch::deserialize_patch_field"
+    )]
     pub closed_reason: Option<Option<ClosedReason>>,
 }
 

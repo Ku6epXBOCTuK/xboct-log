@@ -466,6 +466,80 @@ async fn a_nested_blank_value_clears_a_flat_value() {
 }
 
 #[tokio::test]
+async fn an_explicit_null_clears_a_flat_field() {
+    let ctx = context().await;
+    let task = seeded_task(&ctx).await;
+    let id = task["id"].as_str().unwrap();
+    assert_eq!(task["assignee"], "Ada");
+
+    let updated = dispatch(
+        &ctx,
+        "tasks_update",
+        json!({"task_id": id, "assignee": null}),
+    )
+    .await
+    .expect("update");
+
+    assert_eq!(updated["assignee"], json!(null));
+}
+
+#[tokio::test]
+async fn an_explicit_null_in_a_nested_patch_clears_a_flat_value() {
+    let ctx = context().await;
+    let task = seeded_task(&ctx).await;
+    let id = task["id"].as_str().unwrap();
+
+    let updated = dispatch(
+        &ctx,
+        "tasks_update",
+        json!({"task_id": id, "assignee": "Grace", "patch": {"assignee": null}}),
+    )
+    .await
+    .expect("update");
+
+    assert_eq!(updated["assignee"], json!(null));
+}
+
+#[tokio::test]
+async fn an_explicit_null_clears_a_field_in_a_batch_item() {
+    let ctx = context().await;
+    let task = seeded_task(&ctx).await;
+    let id = task["id"].as_str().unwrap();
+
+    let updated = dispatch(
+        &ctx,
+        "tasks_update_many",
+        json!({"items": [{"task_id": id, "assignee": null}]}),
+    )
+    .await
+    .expect("update many");
+
+    assert_eq!(updated["items"][0]["task"]["assignee"], json!(null));
+}
+
+#[tokio::test]
+async fn an_explicit_null_is_a_change_but_an_empty_patch_is_not() {
+    let ctx = context().await;
+    let task = seeded_task(&ctx).await;
+    let id = task["id"].as_str().unwrap();
+
+    let error = dispatch(&ctx, "tasks_update", json!({"task_id": id, "patch": {}}))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Validation);
+    assert!(error.message().contains("nothing to update"));
+
+    let updated = dispatch(
+        &ctx,
+        "tasks_update",
+        json!({"task_id": id, "assignee": null}),
+    )
+    .await
+    .expect("update");
+    assert_eq!(updated["assignee"], json!(null));
+}
+
+#[tokio::test]
 async fn an_empty_nested_patch_keeps_flat_fields() {
     let ctx = context().await;
     let task = seeded_task(&ctx).await;
