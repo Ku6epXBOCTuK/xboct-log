@@ -1,10 +1,10 @@
 use schemars::JsonSchema;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    AppError, NewProject, OpName, Project, ProjectDetails, ProjectPatch, ProjectWithCounts, Result,
-    create_project, get_project, list_projects, normalize_repo, project_details,
-    project_with_counts, repo_error, update_project,
+    AppError, IdempotencyKey, NewProject, OpName, Project, ProjectDetails, ProjectPatch,
+    ProjectWithCounts, Result, create_project, get_project, list_projects, normalize_repo,
+    project_details, project_with_counts, repo_error, update_project,
 };
 
 use crate::{Ctx, Items, Kind, Op};
@@ -133,7 +133,7 @@ impl Op for ProjectsGet {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInput {
     pub project_id: String,
@@ -143,6 +143,11 @@ pub struct CreateInput {
         description = "Git repository as host/owner/name; a full URL or SSH form is normalized. Optional."
     )]
     pub repo: Option<Option<String>>,
+    #[schemars(
+        description = "Create a new record even when an identical one was created recently. Repeats within the idempotency window return the stored result by default."
+    )]
+    #[serde(default)]
+    pub force: bool,
 }
 
 impl From<CreateInput> for NewProject {
@@ -159,6 +164,14 @@ impl From<CreateInput> for NewProject {
 pub struct ProjectsCreate;
 
 impl Op for ProjectsCreate {
+    fn idempotency(
+        ctx: &Ctx,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        let _ = ctx;
+        crate::key_for_input::<Self, _>(input, input.force)
+    }
+
     const NAME: OpName = OpName::ProjectsCreate;
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;

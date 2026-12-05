@@ -1,9 +1,31 @@
+use serde::Serialize;
+
 use super::*;
 use crate::common::{NumberSequence, allocate_number_tx};
+use crate::{Seq, Tx};
 
-pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
-    let project = project_prefix(db, input.project_id.as_str()).await?;
-    let Some(prefix) = project else {
+#[derive(Debug, Clone, Serialize)]
+pub struct PreparedTask {
+    pub project_id: ProjectId,
+    pub prefix: String,
+    pub title: String,
+    pub description: String,
+    pub status: Status,
+    pub priority: Priority,
+    pub is_epic: bool,
+    pub epic_id: Option<TaskKey>,
+    pub scope_id: Option<i64>,
+    pub source_file: Option<String>,
+    pub tags: Vec<TagName>,
+    pub estimate: Option<Estimate>,
+    pub assignee: Option<String>,
+    pub due_at: Option<String>,
+    pub blocked_reason: Option<String>,
+    pub closed_at: Option<String>,
+}
+
+pub async fn prepare_task(db: &Db, input: NewTask) -> Result<PreparedTask> {
+    let Some(prefix) = project_prefix(db, input.project_id.as_str()).await? else {
         return Err(AppError::not_found(format!(
             "project {} not found",
             input.project_id
@@ -12,6 +34,7 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
 
     let status = input.status.unwrap_or(Status::Backlog);
     let priority = input.priority.unwrap_or(Priority::Medium);
+    let is_epic = input.is_epic == Some(true);
 
     let tags = normalize_tags(input.tags.as_deref());
     crate::tags::validate_tags(db, &tags).await?;
@@ -40,7 +63,7 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
                 .and_then(|value| value.as_deref()),
         ),
         status,
-        is_epic: input.is_epic == Some(true),
+        is_epic,
         epic_id: resolved_epic.as_ref(),
     })?;
 
@@ -56,46 +79,114 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
     .await?;
 
     let now = now_iso();
-    let closed_at = status.is_closed().then(|| now.clone());
-    let mut tx = db.begin().await?;
-    let number =
-        allocate_number_tx(&mut tx, NumberSequence::Task(input.project_id.as_str())).await?;
+    Ok(PreparedTask {
+        project_id: input.project_id,
+        prefix,
+        title: fields.title,
+        description: input.description.unwrap_or_default(),
+        status,
+        priority,
+        is_epic,
+        epic_id: resolved_epic,
+        scope_id,
+        source_file,
+        tags,
+        estimate,
+        assignee,
+        due_at: fields.due_at.flatten(),
+        blocked_reason: fields.blocked_reason.flatten(),
+        closed_at: status.is_closed().then_some(now),
+    })
+}
+
+async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<Created> {
+    let number = allocate_number_tx(tx, NumberSequence::Task(task.project_id.as_str())).await?;
     let id = TaskUuid::generate();
-    let key = format!("{prefix}-{number}");
+    let key = format!("{}-{}", task.prefix, number);
     sqlx::query(
         "INSERT INTO tasks (id, key, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, source_file, estimate, assignee, due_at, blocked_reason, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM tasks WHERE key = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id.as_str())
     .bind(&key)
-    .bind(input.project_id.as_str())
+    .bind(task.project_id.as_str())
     .bind(number)
-    .bind(fields.title.as_str())
-    .bind(input.description.clone().unwrap_or_default())
-    .bind(status.as_str())
-    .bind(priority.as_str())
-    .bind(i64::from(input.is_epic == Some(true)))
-    .bind(resolved_epic.as_ref().map(TaskKey::as_str))
-    .bind(scope_id)
-    .bind(source_file.as_deref())
-    .bind(estimate.as_ref().map(|value| value.as_str()))
-    .bind(assignee.as_deref())
-    .bind(fields.due_at.as_ref().and_then(Option::as_deref))
-    .bind(fields.blocked_reason.as_ref().and_then(Option::as_deref))
-    .bind(&now)
-    .bind(&now)
-    .bind(closed_at.as_deref())
-    .execute(&mut *tx)
+    .bind(task.title.as_str())
+    .bind(task.description.as_str())
+    .bind(task.status.as_str())
+    .bind(task.priority.as_str())
+    .bind(i64::from(task.is_epic))
+    .bind(task.epic_id.as_ref().map(TaskKey::as_str))
+    .bind(task.scope_id)
+    .bind(task.source_file.as_deref())
+    .bind(task.estimate.as_ref().map(|value| value.as_str()))
+    .bind(task.assignee.as_deref())
+    .bind(task.due_at.as_deref())
+    .bind(task.blocked_reason.as_deref())
+    .bind(now)
+    .bind(now)
+    .bind(task.closed_at.as_deref())
+    .execute(&mut **tx)
     .await?;
-    for tag in &tags {
+    for tag in &task.tags {
         sqlx::query("INSERT INTO task_tags (task_id, tag) VALUES (?, ?)")
             .bind(id.as_str())
             .bind(tag.as_str())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
     }
-    tx.commit().await?;
 
-    let task = read_task(db, &TaskKey::from(key)).await?;
-    let warnings = warnings_for(db, &task).await?;
-    Ok(Created { task, warnings })
+    let mut warnings = Vec::new();
+    if task.status == Status::Blocked && task.blocked_reason.is_none() {
+        warnings.push(
+            "task is blocked with no blocker task and no blocked_reason: say what or who it waits for, or add a blocker"
+                .to_string(),
+        );
+    }
+    Ok(Created {
+        task: Task {
+            id: TaskKey::from(key),
+            project_id: task.project_id.clone(),
+            number: Seq::from(number),
+            title: task.title.clone(),
+            description: Some(task.description.clone()),
+            status: task.status,
+            priority: task.priority,
+            is_epic: task.is_epic,
+            epic_id: task.epic_id.clone(),
+            scope_id: task.scope_id.map(ScopeId::from),
+            source_file: task.source_file.clone(),
+            tags: task.tags.clone(),
+            estimate: task.estimate,
+            assignee: task.assignee.clone(),
+            due_at: task.due_at.clone(),
+            attachments_count: 0,
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+            closed_at: task.closed_at.clone(),
+            closed_reason: None,
+            blocked_reason: task.blocked_reason.clone(),
+            deleted_at: None,
+            project_name: None,
+            scope_name: None,
+            short_description: None,
+            blocked_by: Vec::new(),
+            blocks: Vec::new(),
+            relates_to: Vec::new(),
+            duplicates: Vec::new(),
+            duplicated_by: Vec::new(),
+            children_counts: None,
+            plan_ids: Vec::new(),
+            plan_names: None,
+        },
+        warnings,
+    })
+}
+
+pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
+    let task = prepare_task(db, input).await?;
+    let now = now_iso();
+    let mut tx = db.begin().await?;
+    let created = insert_prepared(&mut tx, &task, &now).await?;
+    tx.commit().await?;
+    Ok(created)
 }

@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoteInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
@@ -8,11 +8,24 @@ pub struct NoteInput {
     #[schemars(description = "Full task id, e.g. 'LOG-42'.")]
     pub task_id: TaskKey,
     pub body: String,
+    #[schemars(
+        description = "Create a new record even when an identical one was created recently. Repeats within the idempotency window return the stored result by default."
+    )]
+    #[serde(default)]
+    pub force: bool,
 }
 
 pub struct PlansNotesAdd;
 
 impl Op for PlansNotesAdd {
+    fn idempotency(
+        ctx: &Ctx,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        let _ = ctx;
+        crate::key_for_input::<Self, _>(input, input.force)
+    }
+
     const NAME: OpName = OpName::PlansNotesAdd;
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;

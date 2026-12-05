@@ -1,13 +1,13 @@
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use xboct_log_core::{
-    AppError, OneOrList, OpName, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId, PlanPatch,
-    PlanStatus, PlanWithCounts, Result, TaskKey, TextRevision, add_plan_item, add_plan_note,
-    create_plan, delete_plan, delete_plan_note, edit_plan_note, list_deleted_plan_notes,
-    list_deleted_plans, list_plan_note_revisions, list_plan_notes, list_plans, plan_counts,
-    remove_plan_item, reorder_plan_items, require_plan, resolve_plan_id, restore_plan,
-    restore_plan_note, update_plan,
+    AppError, IdempotencyKey, OneOrList, OpName, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId,
+    PlanPatch, PlanStatus, PlanWithCounts, Result, TaskKey, TextRevision, add_plan_item,
+    add_plan_note, create_plan, delete_plan, delete_plan_note, edit_plan_note,
+    list_deleted_plan_notes, list_deleted_plans, list_plan_note_revisions, list_plan_notes,
+    list_plans, plan_counts, remove_plan_item, reorder_plan_items, require_plan, resolve_plan_id,
+    restore_plan, restore_plan_note, update_plan,
 };
 
 use crate::{Ctx, EmptyInput, Items, Kind, Op};
@@ -117,7 +117,7 @@ impl Op for PlansGet {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInput {
     pub name: String,
@@ -125,11 +125,24 @@ pub struct CreateInput {
     pub description: Option<String>,
     #[serde(default)]
     pub status: Option<PlanStatus>,
+    #[schemars(
+        description = "Create a new record even when an identical one was created recently. Repeats within the idempotency window return the stored result by default."
+    )]
+    #[serde(default)]
+    pub force: bool,
 }
 
 pub struct PlansCreate;
 
 impl Op for PlansCreate {
+    fn idempotency(
+        ctx: &Ctx,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        let _ = ctx;
+        crate::key_for_input::<Self, _>(input, input.force)
+    }
+
     const NAME: OpName = OpName::PlansCreate;
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::key_for_prepared;
 
 pub struct TasksCreateMany;
 
@@ -9,6 +10,11 @@ pub struct CreateManyInput {
         description = "At least one item; every item needs its own project_id and title, and epic_id is optional. A top-level project_id is not accepted. Example: {\"items\":[{\"project_id\":\"brul\",\"title\":\"...\",\"epic_id\":\"BRUL-276\"}]}"
     )]
     pub items: Vec<NewTask>,
+    #[schemars(
+        description = "Create a new task even when the same task was created recently. Repeats within the idempotency window return the stored result by default."
+    )]
+    #[serde(default)]
+    pub force: bool,
 }
 
 impl Op for TasksCreateMany {
@@ -22,6 +28,13 @@ impl Op for TasksCreateMany {
 
     fn description() -> &'static str {
         crate::descriptions::TASKS_CREATE_MANY
+    }
+
+    fn idempotency(
+        ctx: &Ctx,
+        input: &Self::Input,
+    ) -> impl Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        key_for_prepared::<Self>(ctx, &input.items, input.force)
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {

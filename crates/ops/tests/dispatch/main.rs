@@ -28,5 +28,6 @@ async fn media_context(media: &std::path::Path) -> Ctx {
 
 mod catalog;
 mod commands;
+mod idempotency;
 mod pagination;
 mod validation;

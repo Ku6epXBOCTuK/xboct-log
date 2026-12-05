@@ -1,9 +1,9 @@
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use xboct_log_core::{
     AppError, Document, DocumentIdRef, DocumentKind, DocumentList, DocumentPatch, DocumentQuery,
-    OpName, PlanIdRef, Result, TextRevision, create_document, delete_document,
+    IdempotencyKey, OpName, PlanIdRef, Result, TextRevision, create_document, delete_document,
     link_document_to_plan, list_deleted_documents, list_document_revisions, query_documents,
     require_document, resolve_document_id, resolve_plan_id, restore_document,
     unlink_document_from_plan, update_document,
@@ -59,7 +59,7 @@ impl Op for DocumentsGet {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInput {
     pub project_id: String,
@@ -70,11 +70,24 @@ pub struct CreateInput {
     #[schemars(description = "Path of the markdown file this document was imported from.")]
     #[serde(default)]
     pub source_file: Option<String>,
+    #[schemars(
+        description = "Create a new record even when an identical one was created recently. Repeats within the idempotency window return the stored result by default."
+    )]
+    #[serde(default)]
+    pub force: bool,
 }
 
 pub struct DocumentsCreate;
 
 impl Op for DocumentsCreate {
+    fn idempotency(
+        ctx: &Ctx,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        let _ = ctx;
+        crate::key_for_input::<Self, _>(input, input.force)
+    }
+
     const NAME: OpName = OpName::DocumentsCreate;
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;

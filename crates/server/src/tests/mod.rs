@@ -72,6 +72,7 @@ async fn test_app_with_events(events: Events) -> TestApp {
         },
         activity_keep_days: 365,
         request_log_keep_days: 30,
+        idempotency_window_secs: 300,
     };
     let state = AppState {
         db: Arc::new(db),

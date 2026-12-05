@@ -2,8 +2,8 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    Attachment, AttachmentCheck, AttachmentId, DeletedAttachment, MovedAttachment, OpName,
-    PurgedAttachment, TaskKey, add_attachment_from_base64, add_attachment_from_path,
+    Attachment, AttachmentCheck, AttachmentId, DeletedAttachment, IdempotencyKey, MovedAttachment,
+    OpName, PurgedAttachment, TaskKey, add_attachment_from_base64, add_attachment_from_path,
     copy_attachment, delete_attachment, list_attachments, list_deleted_attachments,
     move_attachment, purge_attachment, resolve_task_id, restore_attachment, verify_attachments,
 };
@@ -30,7 +30,7 @@ pub struct OptionalTaskInput {
     pub task_id: Option<TaskKey>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddInput {
     #[schemars(
@@ -47,6 +47,11 @@ pub struct AddInput {
     #[schemars(description = "The content of the file encoded as base64.")]
     #[serde(default)]
     pub content_base64: Option<String>,
+    #[schemars(
+        description = "Create a new record even when an identical one was created recently. Repeats within the idempotency window return the stored result by default."
+    )]
+    #[serde(default)]
+    pub force: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -137,6 +142,14 @@ impl Op for AttachmentsDeletedList {
 pub struct AttachmentsAdd;
 
 impl Op for AttachmentsAdd {
+    fn idempotency(
+        ctx: &Ctx,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        let _ = ctx;
+        crate::key_for_input::<Self, _>(input, input.force)
+    }
+
     const NAME: OpName = OpName::AttachmentsAdd;
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;

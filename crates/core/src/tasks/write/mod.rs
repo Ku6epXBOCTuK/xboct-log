@@ -19,7 +19,7 @@ use super::sql::{count_epic_children_by_status, task_by_key};
 pub use crate::BLOCKED_REASON_MAX_LENGTH;
 const REVISION_MERGE_MS: i64 = 30 * 60_000;
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewTask {
     pub project_id: ProjectId,
@@ -286,7 +286,7 @@ mod fields;
 mod lifecycle;
 mod status;
 mod update;
-pub use create::create_task;
+pub use create::{PreparedTask, create_task, prepare_task};
 pub(crate) use fields::{NormalizedTaskFields, TaskFieldValues};
 pub use lifecycle::{
     close_task, close_task_detailed, delete_task, move_task, restore_task, update_task,

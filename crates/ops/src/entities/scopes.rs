@@ -1,10 +1,10 @@
 use schemars::JsonSchema;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    AppError, OpName, ProjectId, Result, Scope, ScopeDeleteReport, ScopeId, ScopeWithCounts,
-    count_tasks_by_scope, create_scope, delete_scope_detailed, get_scope, list_scopes,
-    preview_scope_delete, scoped_project_ids, update_scope,
+    AppError, IdempotencyKey, OpName, ProjectId, Result, Scope, ScopeDeleteReport, ScopeId,
+    ScopeWithCounts, count_tasks_by_scope, create_scope, delete_scope_detailed, get_scope,
+    list_scopes, preview_scope_delete, scoped_project_ids, update_scope,
 };
 
 use crate::{Ctx, EmptyInput, Items, Kind, Op};
@@ -119,16 +119,29 @@ impl Op for ScopesProjectIds {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInput {
     pub project_id: String,
     pub name: String,
+    #[schemars(
+        description = "Create a new record even when an identical one was created recently. Repeats within the idempotency window return the stored result by default."
+    )]
+    #[serde(default)]
+    pub force: bool,
 }
 
 pub struct ScopesCreate;
 
 impl Op for ScopesCreate {
+    fn idempotency(
+        ctx: &Ctx,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        let _ = ctx;
+        crate::key_for_input::<Self, _>(input, input.force)
+    }
+
     const NAME: OpName = OpName::ScopesCreate;
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;

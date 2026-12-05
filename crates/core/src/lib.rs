@@ -6,6 +6,7 @@ pub mod backups;
 pub mod common;
 pub mod db;
 pub mod documents;
+pub mod idempotency;
 pub mod media;
 mod migrations;
 pub mod plans;
@@ -59,6 +60,7 @@ pub use documents::{
 };
 pub use error::{AppError, AppErrorKind, ErrorStatus, Result};
 pub use events::{ActivitySource, ChangeEvent, Entity, Events, entity_of};
+pub use idempotency::{IdempotencyKey, find_fresh, fingerprint, store};
 pub use ids::{
     AttachmentId, CommentId, DocumentId, DocumentIdRef, DocumentKey, PlanId, PlanIdRef, PlanKey,
     PlanNoteId, Prefix, ProjectId, ScopeId, Seq, TagName, TaskKey, TaskUuid,
@@ -115,9 +117,9 @@ pub use tasks::{
     TaskListEntry, TaskMany, TaskPatch, TaskStats, TaskView, UpdateOutcome, Updated, add_blocker,
     add_link, close_task, close_task_detailed, count_by_status, count_epic_children_by_status,
     create_task, delete_task, get_task, get_tasks_by_ids, link_changes, list_revisions, list_tasks,
-    move_task, now_iso, parse_search_query, remove_blocker, remove_link, resolve_task_id,
-    resolve_task_id_any, restore_task, task_options, task_stats, update_task, update_task_detailed,
-    warnings_for,
+    move_task, now_iso, parse_search_query, prepare_task, remove_blocker, remove_link,
+    resolve_task_id, resolve_task_id_any, restore_task, task_options, task_stats, update_task,
+    update_task_detailed, warnings_for,
 };
 pub use workspace::comments;
 pub use workspace::projects;

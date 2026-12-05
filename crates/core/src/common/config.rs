@@ -9,6 +9,7 @@ pub struct Config {
     pub backup: BackupConfig,
     pub activity_keep_days: i64,
     pub request_log_keep_days: i64,
+    pub idempotency_window_secs: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +59,7 @@ impl Config {
             },
             activity_keep_days: activity_keep_days(&read),
             request_log_keep_days: request_log_keep_days(&read),
+            idempotency_window_secs: idempotency_window_secs(&read),
         })
     }
 
@@ -100,6 +102,13 @@ fn request_log_keep_days(lookup: &impl Fn(&str) -> Option<String>) -> i64 {
         .and_then(|value| parse_int(&value))
         .unwrap_or(30);
     if days > 0 { days } else { 30 }
+}
+
+fn idempotency_window_secs(lookup: &impl Fn(&str) -> Option<String>) -> i64 {
+    let secs = lookup("XBOCT_LOG_IDEMPOTENCY_WINDOW_SECS")
+        .and_then(|value| parse_int(&value))
+        .unwrap_or(300);
+    if secs > 0 { secs } else { 300 }
 }
 
 fn parse_int(value: &str) -> Option<i64> {
@@ -175,6 +184,7 @@ mod tests {
         );
         assert_eq!(config.activity_keep_days, 365);
         assert_eq!(config.request_log_keep_days, 30);
+        assert_eq!(config.idempotency_window_secs, 300);
     }
 
     #[test]
@@ -193,6 +203,7 @@ mod tests {
             ("XBOCT_LOG_BACKUP_DISABLED", "yes"),
             ("XBOCT_LOG_ACTIVITY_KEEP_DAYS", "30"),
             ("XBOCT_LOG_REQUEST_LOG_KEEP_DAYS", "14"),
+            ("XBOCT_LOG_IDEMPOTENCY_WINDOW_SECS", "120"),
         ]))
         .unwrap();
 
@@ -208,6 +219,7 @@ mod tests {
         assert!(config.backup.disabled);
         assert_eq!(config.activity_keep_days, 30);
         assert_eq!(config.request_log_keep_days, 14);
+        assert_eq!(config.idempotency_window_secs, 120);
     }
 
     #[test]

@@ -5,9 +5,11 @@ use std::{future::Future, sync::Arc};
 use chrono::Local;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 use xboct_log_core::{
-    ActivityEntry, ActivitySource, AutoBackup, Config, Db, Entity, Events, OpName, Result,
-    maybe_auto_backup, record_activity,
+    ActivityEntry, ActivitySource, AppError, AutoBackup, Config, Db, Entity, Events,
+    IdempotencyKey, NewTask, OpName, Result, find_fresh, fingerprint, maybe_auto_backup,
+    prepare_task, record_activity, store,
 };
 
 mod descriptions;
@@ -31,6 +33,41 @@ pub use records::tags;
 
 pub fn schema_of<T: JsonSchema>() -> serde_json::Value {
     serde_json::to_value(schemars::schema_for!(T)).unwrap_or(serde_json::Value::Null)
+}
+
+pub async fn key_for<O: Op + ?Sized>(
+    canonical: Value,
+    force: bool,
+) -> Result<Option<IdempotencyKey>> {
+    Ok(Some(IdempotencyKey {
+        fingerprint: fingerprint(O::NAME.as_str(), &canonical),
+        force,
+    }))
+}
+
+pub async fn key_for_input<O, T>(input: &T, force: bool) -> Result<Option<IdempotencyKey>>
+where
+    O: Op + ?Sized,
+    T: Serialize,
+{
+    let canonical =
+        serde_json::to_value(input).map_err(|error| AppError::unexpected(error.to_string()))?;
+    key_for::<O>(canonical, force).await
+}
+
+pub async fn key_for_prepared<O: Op + ?Sized>(
+    ctx: &Ctx,
+    items: &[NewTask],
+    force: bool,
+) -> Result<Option<IdempotencyKey>> {
+    let mut prepared = Vec::with_capacity(items.len());
+    for item in items {
+        let Ok(task) = prepare_task(&ctx.db, item.clone()).await else {
+            return Ok(None);
+        };
+        prepared.push(task);
+    }
+    key_for::<O>(json!({ "items": prepared }), force).await
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema)]
@@ -132,6 +169,10 @@ where
     effects(future.await?)
 }
 
+pub async fn no_idempotency() -> Result<Option<IdempotencyKey>> {
+    Ok(None)
+}
+
 pub trait Op {
     const NAME: OpName;
     const KIND: Kind;
@@ -143,6 +184,14 @@ pub trait Op {
 
     fn description() -> &'static str;
 
+    fn idempotency(
+        ctx: &Ctx,
+        input: &Self::Input,
+    ) -> impl Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        let _ = (ctx, input);
+        no_idempotency()
+    }
+
     fn run(
         ctx: &Ctx,
         input: Self::Input,
@@ -150,6 +199,20 @@ pub trait Op {
 }
 
 async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<serde_json::Value> {
+    let idempotency = O::idempotency(ctx, &input).await?;
+    if O::KIND == Kind::Command
+        && let Some(key) = &idempotency
+        && let Some(response) = find_fresh(
+            &ctx.db,
+            O::NAME.as_str(),
+            key,
+            ctx.config.idempotency_window_secs,
+            Local::now(),
+        )
+        .await?
+    {
+        return Ok(response);
+    }
     if O::KIND == Kind::Command && ctx.source == ActivitySource::Mcp {
         maybe_auto_backup(
             &ctx.db,
@@ -181,6 +244,11 @@ async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<serde_json::Value>
             )
             .await?;
         }
+    }
+    if O::KIND == Kind::Command
+        && let Some(key) = &idempotency
+    {
+        store(&ctx.db, O::NAME.as_str(), key, Local::now(), &value).await?;
     }
     Ok(value)
 }

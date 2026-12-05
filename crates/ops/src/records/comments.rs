@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
-use xboct_log_core::{Comment, CommentId, OpName, Result, TaskKey};
+use xboct_log_core::{Comment, CommentId, IdempotencyKey, OpName, Result, TaskKey};
 
 use crate::{Ctx, Kind, Op};
 
@@ -45,7 +45,7 @@ impl Op for CommentsList {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddInput {
     pub task_id: TaskKey,
@@ -53,11 +53,24 @@ pub struct AddInput {
         description = "Comment text as Markdown for the human reader of the task: what changed and why, in a few sentences. Markdown is rendered, so format it; a short log, config or command output is welcome in a fenced code block when it carries the point. Keep source code in the repository - name the file and describe the algorithm. A raw dump goes to an attachment, and walls of text stay out."
     )]
     pub body: String,
+    #[schemars(
+        description = "Create a new record even when an identical one was created recently. Repeats within the idempotency window return the stored result by default."
+    )]
+    #[serde(default)]
+    pub force: bool,
 }
 
 pub struct CommentsAdd;
 
 impl Op for CommentsAdd {
+    fn idempotency(
+        ctx: &Ctx,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        let _ = ctx;
+        crate::key_for_input::<Self, _>(input, input.force)
+    }
+
     const NAME: OpName = OpName::TasksCommentsAdd;
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;

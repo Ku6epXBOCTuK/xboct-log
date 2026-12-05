@@ -23,7 +23,7 @@ pub use model::{
 pub use resolve::{resolve_task_id, resolve_task_id_any};
 pub use sql::{count_epic_children_by_status, get_task, list_tasks};
 pub use write::{
-    NewTask, TaskPatch, UpdateOutcome, close_task, close_task_detailed, create_task, delete_task,
-    move_task, now_iso, record_revision, restore_task, update_task, update_task_detailed,
-    warnings_for,
+    NewTask, PreparedTask, TaskPatch, UpdateOutcome, close_task, close_task_detailed, create_task,
+    delete_task, move_task, now_iso, prepare_task, record_revision, restore_task, update_task,
+    update_task_detailed, warnings_for,
 };

@@ -122,7 +122,7 @@ impl ClosedReason {
     }
 }
 
-#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Task {
     pub id: TaskKey,
     pub project_id: ProjectId,
@@ -311,7 +311,7 @@ pub struct ReleasedLink {
     pub changes: Vec<Change>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct Created {
     #[serde(flatten)]
     pub task: Task,

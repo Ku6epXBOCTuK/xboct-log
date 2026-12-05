@@ -55,6 +55,14 @@ impl Op for TasksGet {
 pub struct TasksCreate;
 
 impl Op for TasksCreate {
+    fn idempotency(
+        ctx: &Ctx,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        let _ = ctx;
+        crate::key_for_input::<Self, _>(input, false)
+    }
+
     const NAME: OpName = OpName::TasksCreate;
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
