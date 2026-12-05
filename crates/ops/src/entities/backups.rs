@@ -43,16 +43,19 @@ impl crate::Op for BackupCreate {
         descriptions::BACKUP_CREATE
     }
 
-    async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<BackupCreated> {
-        let path = run_backup(
-            &ctx.db,
-            &ctx.config.backup_dir,
-            &ctx.config.backup,
-            BackupKind::Manual,
-            Local::now(),
-        )
-        .await?;
-        Ok(BackupCreated { path })
+    async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let path = run_backup(
+                &ctx.db,
+                &ctx.config.backup_dir,
+                &ctx.config.backup,
+                BackupKind::Manual,
+                Local::now(),
+            )
+            .await?;
+            Ok(BackupCreated { path })
+        })
+        .await
     }
 }
 
@@ -71,10 +74,13 @@ impl crate::Op for BackupListOp {
         descriptions::BACKUP_LIST
     }
 
-    async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<BackupList> {
-        Ok(BackupList {
-            items: list_backups(&ctx.config.backup_dir),
+    async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            Ok(BackupList {
+                items: list_backups(&ctx.config.backup_dir),
+            })
         })
+        .await
     }
 }
 
@@ -93,9 +99,12 @@ impl crate::Op for BackupsInspect {
         descriptions::BACKUPS_INSPECT
     }
 
-    async fn run(ctx: &Ctx, input: TargetInput) -> Result<SnapshotInfo> {
-        let path = resolve_backup(&ctx.config.backup_dir, input.kind, &input.name)?;
-        inspect_snapshot(&path).await
+    async fn run(ctx: &Ctx, input: TargetInput) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let path = resolve_backup(&ctx.config.backup_dir, input.kind, &input.name)?;
+            inspect_snapshot(&path).await
+        })
+        .await
     }
 }
 
@@ -114,21 +123,24 @@ impl crate::Op for BackupsRestore {
         descriptions::BACKUPS_RESTORE
     }
 
-    async fn run(ctx: &Ctx, input: TargetInput) -> Result<RestoreOutcome> {
-        let outcome = restore_backup(
-            &ctx.db,
-            &ctx.config.db_path,
-            &ctx.config.backup_dir,
-            input.kind,
-            &input.name,
-            Local::now(),
-        )
-        .await?;
-        let events = ctx.events.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-            events.publish_reset();
-        });
-        Ok(outcome)
+    async fn run(ctx: &Ctx, input: TargetInput) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let outcome = restore_backup(
+                &ctx.db,
+                &ctx.config.db_path,
+                &ctx.config.backup_dir,
+                input.kind,
+                &input.name,
+                Local::now(),
+            )
+            .await?;
+            let events = ctx.events.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                events.publish_reset();
+            });
+            Ok(outcome)
+        })
+        .await
     }
 }

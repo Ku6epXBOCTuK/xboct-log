@@ -2,8 +2,8 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    Entity, OneOrList, OpName, ProjectId, Result, Status, TagCount, TagInventoryEntry, TagName,
-    TagQuery, TagRecord, ensure_tag, list_dictionary, list_tag_inventory, list_tags, rename_tag,
+    OneOrList, OpName, ProjectId, Result, Status, TagCount, TagInventoryEntry, TagName, TagQuery,
+    TagRecord, ensure_tag, list_dictionary, list_tag_inventory, list_tags, rename_tag,
     set_tag_archived,
 };
 
@@ -43,19 +43,22 @@ impl Op for TagsList {
         crate::descriptions::TAGS_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let query = TagQuery {
-            project_ids: input
-                .project_id
-                .map(OneOrList::into_vec)
-                .unwrap_or_default(),
-            statuses: input.status.map(OneOrList::into_vec).unwrap_or_default(),
-        };
-        let items = list_tags(&ctx.db, &query).await?;
-        Ok(TagListOutput {
-            total: items.len(),
-            items,
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let query = TagQuery {
+                project_ids: input
+                    .project_id
+                    .map(OneOrList::into_vec)
+                    .unwrap_or_default(),
+                statuses: input.status.map(OneOrList::into_vec).unwrap_or_default(),
+            };
+            let items = list_tags(&ctx.db, &query).await?;
+            Ok(TagListOutput {
+                total: items.len(),
+                items,
+            })
         })
+        .await
     }
 }
 
@@ -79,14 +82,17 @@ impl Op for TagsDictionary {
         crate::descriptions::TAGS_DICTIONARY
     }
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<Self::Output> {
-        let items = list_dictionary(&ctx.db)
-            .await?
-            .into_iter()
-            .filter(|tag| !tag.archived)
-            .map(|tag| tag.name)
-            .collect();
-        Ok(DictionaryOutput { items })
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let items = list_dictionary(&ctx.db)
+                .await?
+                .into_iter()
+                .filter(|tag| !tag.archived)
+                .map(|tag| tag.name)
+                .collect();
+            Ok(DictionaryOutput { items })
+        })
+        .await
     }
 }
 
@@ -111,12 +117,15 @@ impl Op for TagsInventory {
         crate::descriptions::TAGS_INVENTORY
     }
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<Self::Output> {
-        let items = list_tag_inventory(&ctx.db).await?;
-        Ok(InventoryOutput {
-            total: items.len(),
-            items,
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let items = list_tag_inventory(&ctx.db).await?;
+            Ok(InventoryOutput {
+                total: items.len(),
+                items,
+            })
         })
+        .await
     }
 }
 
@@ -141,12 +150,20 @@ impl Op for TagsCreate {
         crate::descriptions::TAGS_CREATE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tags)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        ensure_tag(&ctx.db, &input.name).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async { ensure_tag(&ctx.db, &input.name).await },
+            move |output| {
+                let __entries = vec![crate::effects::tag(
+                    &output.name,
+                    crate::effects::strings(&["name"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Tags];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -178,12 +195,20 @@ impl Op for TagsUpdate {
         crate::descriptions::TAGS_UPDATE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tags)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        set_tag_archived(&ctx.db, &input.name, input.patch.archived).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async { set_tag_archived(&ctx.db, &input.name, input.patch.archived).await },
+            move |output| {
+                let __entries = vec![crate::effects::tag(
+                    &output.name,
+                    crate::effects::strings(&["archived"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Tags];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -209,11 +234,27 @@ impl Op for TagsRename {
         crate::descriptions::TAGS_RENAME
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tags)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        rename_tag(&ctx.db, &input.name, &input.new_name).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        let from = input.name.as_str().to_string();
+        crate::change(
+            async { rename_tag(&ctx.db, &input.name, &input.new_name).await },
+            move |output| {
+                let activity = vec![crate::effects::tag(
+                    &output.name,
+                    crate::effects::strings(&["name"]),
+                    vec![serde_json::json!({
+                        "field": "name",
+                        "from": from,
+                        "to": output.name.as_str(),
+                    })],
+                )];
+                Ok(crate::Change::changed(
+                    output,
+                    activity,
+                    vec![xboct_log_core::Entity::Tags],
+                ))
+            },
+        )
+        .await
     }
 }

@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use xboct_log_core::{
     AppError, Document, DocumentIdRef, DocumentKind, DocumentList, DocumentPatch, DocumentQuery,
-    Entity, OpName, PlanIdRef, Result, TextRevision, create_document, delete_document,
+    OpName, PlanIdRef, Result, TextRevision, create_document, delete_document,
     link_document_to_plan, list_deleted_documents, list_document_revisions, query_documents,
     require_document, resolve_document_id, resolve_plan_id, restore_document,
     unlink_document_from_plan, update_document,
@@ -25,8 +25,8 @@ impl Op for DocumentsList {
         crate::descriptions::DOCUMENTS_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        query_documents(&ctx.db, None, &input).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async { query_documents(&ctx.db, None, &input).await }).await
     }
 }
 
@@ -50,9 +50,12 @@ impl Op for DocumentsGet {
         crate::descriptions::DOCUMENTS_GET
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-        require_document(&ctx.db, &document_id).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+            require_document(&ctx.db, &document_id).await
+        })
+        .await
     }
 }
 
@@ -84,18 +87,35 @@ impl Op for DocumentsCreate {
         crate::descriptions::DOCUMENTS_CREATE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Documents)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        create_document(
-            &ctx.db,
-            &input.project_id,
-            input.kind,
-            &input.title,
-            input.body.as_deref().unwrap_or(""),
-            input.source_file.as_deref(),
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        let mut fields = crate::effects::strings(&["project_id", "kind", "title"]);
+        if input.source_file.is_some() {
+            fields.push("source_file".to_string());
+        }
+        crate::change(
+            async {
+                create_document(
+                    &ctx.db,
+                    &input.project_id,
+                    input.kind,
+                    &input.title,
+                    input.body.as_deref().unwrap_or(""),
+                    input.source_file.as_deref(),
+                )
+                .await
+            },
+            move |output| {
+                let activity = vec![crate::effects::document(
+                    &DocumentIdRef::from(output.id.clone()),
+                    fields,
+                    Vec::new(),
+                )];
+                Ok(crate::Change::changed(
+                    output,
+                    activity,
+                    vec![xboct_log_core::Entity::Documents],
+                ))
+            },
         )
         .await
     }
@@ -127,22 +147,62 @@ impl Op for DocumentsUpdate {
         crate::descriptions::DOCUMENTS_UPDATE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Documents)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let patch: DocumentPatch = match input.patch {
-            Some(value) => serde_json::from_value(value)
-                .map_err(|error| AppError::validation(error.to_string()))?,
-            None => input.flat,
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        let keys = ["kind", "title", "body", "status", "source_file"];
+        let fields = match &input.patch {
+            Some(value) => keys
+                .iter()
+                .filter(|key| value.get(**key).is_some_and(|v| !v.is_null()))
+                .map(|key| (*key).to_string())
+                .collect(),
+            None => {
+                let mut fields = Vec::new();
+                if input.flat.kind.is_some() {
+                    fields.push("kind".to_string());
+                }
+                if input.flat.title.is_some() {
+                    fields.push("title".to_string());
+                }
+                if input.flat.body.is_some() {
+                    fields.push("body".to_string());
+                }
+                if input.flat.status.is_some() {
+                    fields.push("status".to_string());
+                }
+                if input.flat.source_file.is_some() {
+                    fields.push("source_file".to_string());
+                }
+                fields
+            }
         };
-        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-        update_document(
-            &ctx.db,
-            &document_id,
-            &patch,
-            input.expected_updated_at.as_deref(),
+        crate::change(
+            async {
+                let patch: DocumentPatch = match input.patch {
+                    Some(value) => serde_json::from_value(value)
+                        .map_err(|error| AppError::validation(error.to_string()))?,
+                    None => input.flat,
+                };
+                let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+                update_document(
+                    &ctx.db,
+                    &document_id,
+                    &patch,
+                    input.expected_updated_at.as_deref(),
+                )
+                .await
+            },
+            move |output| {
+                let activity = vec![crate::effects::document(
+                    &DocumentIdRef::from(output.id.clone()),
+                    fields,
+                    Vec::new(),
+                )];
+                Ok(crate::Change::changed(
+                    output,
+                    activity,
+                    vec![xboct_log_core::Entity::Documents],
+                ))
+            },
         )
         .await
     }
@@ -163,13 +223,23 @@ impl Op for DocumentsDelete {
         crate::descriptions::DOCUMENTS_DELETE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Documents)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-        delete_document(&ctx.db, &document_id).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async {
+                let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+                delete_document(&ctx.db, &document_id).await
+            },
+            move |output| {
+                let __entries = vec![crate::effects::document(
+                    &DocumentIdRef::from(output.id.clone()),
+                    crate::effects::strings(&["deleted_at"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Documents];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -188,13 +258,23 @@ impl Op for DocumentsRestore {
         crate::descriptions::DOCUMENTS_RESTORE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Documents)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-        restore_document(&ctx.db, &document_id).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async {
+                let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+                restore_document(&ctx.db, &document_id).await
+            },
+            move |output| {
+                let __entries = vec![crate::effects::document(
+                    &DocumentIdRef::from(output.id.clone()),
+                    crate::effects::strings(&["deleted_at"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Documents];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -213,10 +293,13 @@ impl Op for DocumentsDeletedList {
         crate::descriptions::DOCUMENTS_DELETED_LIST
     }
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<Self::Output> {
-        Ok(Items {
-            items: list_deleted_documents(&ctx.db).await?,
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            Ok(Items {
+                items: list_deleted_documents(&ctx.db).await?,
+            })
         })
+        .await
     }
 }
 
@@ -235,11 +318,14 @@ impl Op for DocumentsRevisionsList {
         crate::descriptions::DOCUMENTS_REVISIONS_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-        Ok(Items {
-            items: list_document_revisions(&ctx.db, &document_id).await?,
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+            Ok(Items {
+                items: list_document_revisions(&ctx.db, &document_id).await?,
+            })
         })
+        .await
     }
 }
 
@@ -265,9 +351,12 @@ impl Op for PlansDocumentsList {
         crate::descriptions::PLANS_DOCUMENTS_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-        query_documents(&ctx.db, Some(&plan_id), &input.query).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+            query_documents(&ctx.db, Some(&plan_id), &input.query).await
+        })
+        .await
     }
 }
 
@@ -294,15 +383,28 @@ impl Op for PlansDocumentsLink {
         crate::descriptions::PLANS_DOCUMENTS_LINK
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Plans)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-        link_document_to_plan(&ctx.db, &plan_id, &document_id).await?;
-        require_document(&ctx.db, &document_id).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        let plan_id = input.plan_id.clone();
+        crate::change(
+            async {
+                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+                let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+                link_document_to_plan(&ctx.db, &plan_id, &document_id).await?;
+                require_document(&ctx.db, &document_id).await
+            },
+            move |output| {
+                Ok(crate::Change::changed(
+                    output,
+                    vec![crate::effects::plan(
+                        &plan_id,
+                        crate::effects::strings(&["documents", "document_id"]),
+                        Vec::new(),
+                    )],
+                    vec![xboct_log_core::Entity::Plans],
+                ))
+            },
+        )
+        .await
     }
 }
 
@@ -321,14 +423,27 @@ impl Op for PlansDocumentsUnlink {
         crate::descriptions::PLANS_DOCUMENTS_UNLINK
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Plans)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-        let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-        unlink_document_from_plan(&ctx.db, &plan_id, &document_id).await?;
-        require_document(&ctx.db, &document_id).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        let plan_id = input.plan_id.clone();
+        crate::change(
+            async {
+                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+                let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+                unlink_document_from_plan(&ctx.db, &plan_id, &document_id).await?;
+                require_document(&ctx.db, &document_id).await
+            },
+            move |output| {
+                Ok(crate::Change::changed(
+                    output,
+                    vec![crate::effects::plan(
+                        &plan_id,
+                        crate::effects::strings(&["documents", "document_id"]),
+                        Vec::new(),
+                    )],
+                    vec![xboct_log_core::Entity::Plans],
+                ))
+            },
+        )
+        .await
     }
 }

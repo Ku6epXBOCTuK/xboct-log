@@ -24,13 +24,26 @@ impl Op for PlansNotesAdd {
         crate::descriptions::PLANS_NOTES_ADD
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Plans)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-        add_plan_note(&ctx.db, &plan_id, &input.task_id, &input.body).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        let plan_id = input.plan_id.clone();
+        crate::change(
+            async {
+                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+                add_plan_note(&ctx.db, &plan_id, &input.task_id, &input.body).await
+            },
+            move |output| {
+                Ok(crate::Change::changed(
+                    output,
+                    vec![crate::effects::plan(
+                        &plan_id,
+                        crate::effects::strings(&["notes"]),
+                        Vec::new(),
+                    )],
+                    vec![xboct_log_core::Entity::Plans],
+                ))
+            },
+        )
+        .await
     }
 }
 
@@ -59,16 +72,26 @@ impl Op for PlansNotesEdit {
         crate::descriptions::PLANS_NOTES_EDIT
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Plans)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        edit_plan_note(
-            &ctx.db,
-            &input.note_id,
-            &input.body,
-            input.expected_edited_at.as_deref(),
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async {
+                edit_plan_note(
+                    &ctx.db,
+                    &input.note_id,
+                    &input.body,
+                    input.expected_edited_at.as_deref(),
+                )
+                .await
+            },
+            move |output| {
+                let __entries = vec![crate::effects::plan(
+                    &PlanIdRef::from(output.plan_id.clone()),
+                    crate::effects::strings(&["notes"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Plans];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
         )
         .await
     }
@@ -95,12 +118,20 @@ impl Op for PlansNotesDelete {
         crate::descriptions::PLANS_NOTES_DELETE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Plans)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        delete_plan_note(&ctx.db, &input.note_id).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async { delete_plan_note(&ctx.db, &input.note_id).await },
+            move |output| {
+                let __entries = vec![crate::effects::plan(
+                    &PlanIdRef::from(output.plan_id.clone()),
+                    crate::effects::strings(&["notes"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Plans];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -119,12 +150,20 @@ impl Op for PlansNotesRestore {
         crate::descriptions::PLANS_NOTES_RESTORE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Plans)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        restore_plan_note(&ctx.db, &input.note_id).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async { restore_plan_note(&ctx.db, &input.note_id).await },
+            move |output| {
+                let __entries = vec![crate::effects::plan(
+                    &PlanIdRef::from(output.plan_id.clone()),
+                    crate::effects::strings(&["notes"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Plans];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -143,11 +182,14 @@ impl Op for PlansNotesDeletedList {
         crate::descriptions::PLANS_NOTES_DELETED_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-        Ok(Items {
-            items: list_deleted_plan_notes(&ctx.db, &plan_id).await?,
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+            Ok(Items {
+                items: list_deleted_plan_notes(&ctx.db, &plan_id).await?,
+            })
         })
+        .await
     }
 }
 
@@ -166,9 +208,12 @@ impl Op for PlansNotesRevisionsList {
         crate::descriptions::PLANS_NOTES_REVISIONS_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        Ok(Items {
-            items: list_plan_note_revisions(&ctx.db, &input.note_id).await?,
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            Ok(Items {
+                items: list_plan_note_revisions(&ctx.db, &input.note_id).await?,
+            })
         })
+        .await
     }
 }

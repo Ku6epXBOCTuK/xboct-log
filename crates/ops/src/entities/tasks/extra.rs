@@ -30,14 +30,17 @@ impl Op for TasksOptions {
         crate::descriptions::TASKS_OPTIONS
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        validate_limit(input.limit, 50, 5000)?;
-        xboct_log_core::task_options(
-            &ctx.db,
-            input.project_id.as_ref().map(ProjectId::as_str),
-            input.q.as_deref(),
-            input.limit,
-        )
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            validate_limit(input.limit, 50, 5000)?;
+            xboct_log_core::task_options(
+                &ctx.db,
+                input.project_id.as_ref().map(ProjectId::as_str),
+                input.q.as_deref(),
+                input.limit,
+            )
+            .await
+        })
         .await
     }
 }
@@ -60,8 +63,8 @@ impl Op for TasksStats {
         crate::descriptions::TASKS_STATS
     }
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<Self::Output> {
-        xboct_log_core::task_stats(&ctx.db).await
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async { xboct_log_core::task_stats(&ctx.db).await }).await
     }
 }
 
@@ -93,22 +96,25 @@ impl Op for TasksRevisionsList {
         crate::descriptions::TASKS_REVISIONS_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        if let Some(field) = &input.field
-            && field != "description"
-            && field != "comment"
-        {
-            return Err(AppError::validation(
-                "field must be 'description' or 'comment'",
-            ));
-        }
-        validate_limit(input.limit, 50, 200)?;
-        xboct_log_core::list_revisions(
-            &ctx.db,
-            input.task_id.as_str(),
-            input.field.as_deref(),
-            input.limit,
-        )
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            if let Some(field) = &input.field
+                && field != "description"
+                && field != "comment"
+            {
+                return Err(AppError::validation(
+                    "field must be 'description' or 'comment'",
+                ));
+            }
+            validate_limit(input.limit, 50, 200)?;
+            xboct_log_core::list_revisions(
+                &ctx.db,
+                input.task_id.as_str(),
+                input.field.as_deref(),
+                input.limit,
+            )
+            .await
+        })
         .await
     }
 }
@@ -147,28 +153,31 @@ impl Op for TasksDeletedList {
         crate::descriptions::TASKS_DELETED_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let limit = validate_limit(input.limit, 50, 200)?.get();
-        let offset = validate_offset(input.offset)?.get();
-        let mut query = json!({
-            "deleted_only": true,
-            "limit": limit,
-            "offset": offset
-        });
-        if let Some(fields) = input.fields {
-            query["fields"] = match fields {
-                FieldSelection::Csv(value) => json!(value),
-                FieldSelection::List(values) => json!(values),
-            };
-        }
-        if let Some(project_id) = &input.project_id {
-            query["project_id"] = json!(project_id);
-        }
-        if let Some(q) = &input.q {
-            query["q"] = json!(q);
-        }
-        let filters: xboct_log_core::TaskFilters = serde_json::from_value(query)?;
-        list_tasks(&ctx.db, &filters).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let limit = validate_limit(input.limit, 50, 200)?.get();
+            let offset = validate_offset(input.offset)?.get();
+            let mut query = json!({
+                "deleted_only": true,
+                "limit": limit,
+                "offset": offset
+            });
+            if let Some(fields) = input.fields {
+                query["fields"] = match fields {
+                    FieldSelection::Csv(value) => json!(value),
+                    FieldSelection::List(values) => json!(values),
+                };
+            }
+            if let Some(project_id) = &input.project_id {
+                query["project_id"] = json!(project_id);
+            }
+            if let Some(q) = &input.q {
+                query["q"] = json!(q);
+            }
+            let filters: xboct_log_core::TaskFilters = serde_json::from_value(query)?;
+            list_tasks(&ctx.db, &filters).await
+        })
+        .await
     }
 }
 
@@ -193,13 +202,16 @@ impl Op for TasksGetMany {
         crate::descriptions::TASKS_GET_MANY
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let ids: Vec<String> = input
-            .task_ids
-            .iter()
-            .map(|key| key.as_str().to_string())
-            .collect();
-        let many = xboct_log_core::get_tasks_by_ids(&ctx.db, &ids).await?;
-        Ok(many)
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let ids: Vec<String> = input
+                .task_ids
+                .iter()
+                .map(|key| key.as_str().to_string())
+                .collect();
+            let many = xboct_log_core::get_tasks_by_ids(&ctx.db, &ids).await?;
+            Ok(many)
+        })
+        .await
     }
 }

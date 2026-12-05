@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 
 use serde::Deserialize;
 use xboct_log_core::{
-    ActivityPage, ActivitySearch, Entity, HistoryPage, OpName, Result, TaskKey, list_activity,
+    ActivityPage, ActivitySearch, HistoryPage, OpName, Result, TaskKey, list_activity,
     resolve_task_id, search_activity, validate_activity_search,
 };
 
@@ -30,13 +30,12 @@ impl Op for TasksHistory {
         crate::descriptions::TASKS_HISTORY
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tasks)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let key = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
-        list_activity(&ctx.db, "task", key.as_str(), input.limit, None).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let key = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
+            list_activity(&ctx.db, "task", key.as_str(), input.limit, None).await
+        })
+        .await
     }
 }
 
@@ -54,8 +53,11 @@ impl Op for ActivitiesList {
         crate::descriptions::ACTIVITY_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        validate_activity_search(&input)?;
-        search_activity(&ctx.db, &input).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            validate_activity_search(&input)?;
+            search_activity(&ctx.db, &input).await
+        })
+        .await
     }
 }

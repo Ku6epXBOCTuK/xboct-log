@@ -24,30 +24,38 @@ impl Op for TasksCreateMany {
         crate::descriptions::TASKS_CREATE_MANY
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tasks)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        validate_items(input.items.len())?;
-        let mut items = Vec::with_capacity(input.items.len());
-        for (index, task) in input.items.into_iter().enumerate() {
-            match create_task(&ctx.db, task).await {
-                Ok(created) => items.push(BatchItem::Ok(Box::new(BatchOk {
-                    index,
-                    id: Some(created.task.id.to_string()),
-                    ok: true,
-                    task: created.task,
-                    changes: Vec::new(),
-                    released: Vec::new(),
-                    warnings: created.warnings,
-                    closed_epic: None,
-                    reopened_epic: None,
-                }))),
-                Err(error) => items.push(batch_error(index, None, &error)),
-            }
-        }
-        Ok(summary(items))
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async {
+                validate_items(input.items.len())?;
+                let mut items = Vec::with_capacity(input.items.len());
+                for (index, task) in input.items.into_iter().enumerate() {
+                    match create_task(&ctx.db, task).await {
+                        Ok(created) => items.push(BatchItem::Ok(Box::new(BatchOk {
+                            index,
+                            id: Some(created.task.id.to_string()),
+                            ok: true,
+                            task: created.task,
+                            changes: Vec::new(),
+                            released: Vec::new(),
+                            warnings: created.warnings,
+                            closed_epic: None,
+                            reopened_epic: None,
+                        }))),
+                        Err(error) => items.push(batch_error(index, None, &error)),
+                    }
+                }
+                Ok(summary(items))
+            },
+            move |output| {
+                let __entries = crate::effects::batch_entries(&output.items, |item| {
+                    crate::effects::creation_fields(&item.task)
+                });
+                let __entities = vec![xboct_log_core::Entity::Tasks];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -71,36 +79,48 @@ impl Op for TasksUpdateMany {
         crate::descriptions::TASKS_UPDATE_MANY
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tasks)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        validate_items(input.items.len())?;
-        let mut items = Vec::with_capacity(input.items.len());
-        for (index, item) in input.items.into_iter().enumerate() {
-            let id = item.task_id.to_string();
-            let patch = match item.patch {
-                Some(value) => serde_json::from_value::<TaskPatch>(value)
-                    .map_err(crate::validation::patch_error),
-                None => Ok(item.flat),
-            };
-            let result = match patch {
-                Ok(patch) => {
-                    xboct_log_core::update_task_detailed(&ctx.db, item.task_id.as_str(), patch)
-                        .await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async {
+                validate_items(input.items.len())?;
+                let mut items = Vec::with_capacity(input.items.len());
+                for (index, item) in input.items.into_iter().enumerate() {
+                    let id = item.task_id.to_string();
+                    let patch = match item.patch {
+                        Some(value) => serde_json::from_value::<TaskPatch>(value)
+                            .map_err(crate::validation::patch_error),
+                        None => Ok(item.flat),
+                    };
+                    let result = match patch {
+                        Ok(patch) => {
+                            xboct_log_core::update_task_detailed(
+                                &ctx.db,
+                                item.task_id.as_str(),
+                                patch,
+                            )
+                            .await
+                        }
+                        Err(error) => Err(error),
+                    };
+                    match result {
+                        Ok(outcome) => {
+                            let warnings = warnings_for(&ctx.db, &outcome.task).await?;
+                            items.push(update_item(index, &id, outcome, warnings));
+                        }
+                        Err(error) => items.push(batch_error(index, Some(&id), &error)),
+                    }
                 }
-                Err(error) => Err(error),
-            };
-            match result {
-                Ok(outcome) => {
-                    let warnings = warnings_for(&ctx.db, &outcome.task).await?;
-                    items.push(update_item(index, &id, outcome, warnings));
-                }
-                Err(error) => items.push(batch_error(index, Some(&id), &error)),
-            }
-        }
-        Ok(summary(items))
+                Ok(summary(items))
+            },
+            move |output| {
+                let __entries = crate::effects::batch_entries(&output.items, |item| {
+                    crate::effects::change_fields(&item.changes)
+                });
+                let __entities = vec![xboct_log_core::Entity::Tasks];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -125,24 +145,32 @@ impl Op for TasksCloseMany {
         crate::descriptions::TASKS_CLOSE_MANY
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tasks)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        validate_items(input.items.len())?;
-        let mut items = Vec::with_capacity(input.items.len());
-        for (index, item) in input.items.into_iter().enumerate() {
-            let id = item.task_id.to_string();
-            match close_task_detailed(&ctx.db, item.task_id.as_str(), item.reason).await {
-                Ok(outcome) => {
-                    let warnings = warnings_for(&ctx.db, &outcome.task).await?;
-                    items.push(update_item(index, &id, outcome, warnings));
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async {
+                validate_items(input.items.len())?;
+                let mut items = Vec::with_capacity(input.items.len());
+                for (index, item) in input.items.into_iter().enumerate() {
+                    let id = item.task_id.to_string();
+                    match close_task_detailed(&ctx.db, item.task_id.as_str(), item.reason).await {
+                        Ok(outcome) => {
+                            let warnings = warnings_for(&ctx.db, &outcome.task).await?;
+                            items.push(update_item(index, &id, outcome, warnings));
+                        }
+                        Err(error) => items.push(batch_error(index, Some(&id), &error)),
+                    }
                 }
-                Err(error) => items.push(batch_error(index, Some(&id), &error)),
-            }
-        }
-        Ok(summary(items))
+                Ok(summary(items))
+            },
+            move |output| {
+                let __entries = crate::effects::batch_entries(&output.items, |_| {
+                    crate::effects::strings(&["status", "closed_reason"])
+                });
+                let __entities = vec![xboct_log_core::Entity::Tasks];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 

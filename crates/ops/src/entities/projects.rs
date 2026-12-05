@@ -2,8 +2,8 @@ use schemars::JsonSchema;
 
 use serde::Deserialize;
 use xboct_log_core::{
-    AppError, Entity, NewProject, OpName, Project, ProjectDetails, ProjectPatch, ProjectWithCounts,
-    Result, create_project, get_project, list_projects, normalize_repo, project_details,
+    AppError, NewProject, OpName, Project, ProjectDetails, ProjectPatch, ProjectWithCounts, Result,
+    create_project, get_project, list_projects, normalize_repo, project_details,
     project_with_counts, repo_error, update_project,
 };
 
@@ -38,57 +38,62 @@ impl Op for ProjectsList {
         crate::descriptions::PROJECTS_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let repo = match input.repo {
-            None => None,
-            Some(raw) => {
-                if let Some(message) = repo_error(&raw) {
-                    return Err(AppError::validation(message));
-                }
-                match normalize_repo(&raw) {
-                    Some(normalized) => Some(normalized.to_lowercase()),
-                    None => {
-                        return Err(AppError::validation(
-                            "Repository must look like host/owner/name",
-                        ));
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let repo = match input.repo {
+                None => None,
+                Some(raw) => {
+                    if let Some(message) = repo_error(&raw) {
+                        return Err(AppError::validation(message));
+                    }
+                    match normalize_repo(&raw) {
+                        Some(normalized) => Some(normalized.to_lowercase()),
+                        None => {
+                            return Err(AppError::validation(
+                                "Repository must look like host/owner/name",
+                            ));
+                        }
                     }
                 }
-            }
-        };
-        let query = input
-            .q
-            .map(|value| value.trim().to_lowercase())
-            .filter(|value| !value.is_empty());
+            };
+            let query = input
+                .q
+                .map(|value| value.trim().to_lowercase())
+                .filter(|value| !value.is_empty());
 
-        let mut projects = Vec::new();
-        for project in list_projects(&ctx.db, input.include_archived.unwrap_or(false)).await? {
-            let matches_repo = match &repo {
-                None => true,
-                Some(repo) => project.repo.as_deref().unwrap_or_default().to_lowercase() == *repo,
-            };
-            if !matches_repo {
-                continue;
-            }
-            let matches_query = match &query {
-                None => true,
-                Some(query) => {
-                    project.id.as_str().to_lowercase().contains(query)
-                        || project.name.to_lowercase().contains(query)
-                        || project.prefix.as_str().to_lowercase().contains(query)
-                        || project
-                            .repo
-                            .as_deref()
-                            .unwrap_or_default()
-                            .to_lowercase()
-                            .contains(query)
+            let mut projects = Vec::new();
+            for project in list_projects(&ctx.db, input.include_archived.unwrap_or(false)).await? {
+                let matches_repo = match &repo {
+                    None => true,
+                    Some(repo) => {
+                        project.repo.as_deref().unwrap_or_default().to_lowercase() == *repo
+                    }
+                };
+                if !matches_repo {
+                    continue;
                 }
-            };
-            if !matches_query {
-                continue;
+                let matches_query = match &query {
+                    None => true,
+                    Some(query) => {
+                        project.id.as_str().to_lowercase().contains(query)
+                            || project.name.to_lowercase().contains(query)
+                            || project.prefix.as_str().to_lowercase().contains(query)
+                            || project
+                                .repo
+                                .as_deref()
+                                .unwrap_or_default()
+                                .to_lowercase()
+                                .contains(query)
+                    }
+                };
+                if !matches_query {
+                    continue;
+                }
+                projects.push(project_with_counts(&ctx.db, project).await?);
             }
-            projects.push(project_with_counts(&ctx.db, project).await?);
-        }
-        Ok(Items { items: projects })
+            Ok(Items { items: projects })
+        })
+        .await
     }
 }
 
@@ -113,15 +118,18 @@ impl Op for ProjectsGet {
         crate::descriptions::PROJECTS_GET
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let project_id = input.project_id.trim();
-        if project_id.is_empty() {
-            return Err(AppError::validation("project_id must not be empty"));
-        }
-        let project = get_project(&ctx.db, project_id)
-            .await?
-            .ok_or_else(|| AppError::not_found(format!("project {project_id} not found")))?;
-        project_details(&ctx.db, project).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let project_id = input.project_id.trim();
+            if project_id.is_empty() {
+                return Err(AppError::validation("project_id must not be empty"));
+            }
+            let project = get_project(&ctx.db, project_id)
+                .await?
+                .ok_or_else(|| AppError::not_found(format!("project {project_id} not found")))?;
+            project_details(&ctx.db, project).await
+        })
+        .await
     }
 }
 
@@ -163,12 +171,20 @@ impl Op for ProjectsCreate {
         crate::descriptions::PROJECTS_CREATE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Projects)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        create_project(&ctx.db, input.into()).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async { create_project(&ctx.db, input.into()).await },
+            move |output| {
+                let __entries = vec![crate::effects::project(
+                    output.id.clone(),
+                    crate::effects::strings(&["name", "repo"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Projects];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -218,11 +234,19 @@ impl Op for ProjectsUpdate {
         crate::descriptions::PROJECTS_UPDATE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Projects)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        update_project(&ctx.db, input.project_id.trim(), input.patch.into()).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async { update_project(&ctx.db, input.project_id.trim(), input.patch.into()).await },
+            move |output| {
+                let __entries = vec![crate::effects::project(
+                    output.id.clone(),
+                    crate::effects::strings(&["name", "archived", "repo"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Projects];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }

@@ -8,7 +8,6 @@ pub(crate) fn tool_catalog() -> Vec<OpInfo> {
         mcp: true,
         lazy: true,
         description: mcp_text::ATTACHMENTS_READ_DESCRIPTION,
-        entity: None,
     });
     infos
 }

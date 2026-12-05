@@ -136,9 +136,12 @@ impl Op for RequestLogList {
         crate::descriptions::REQUEST_LOG_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let (filter, limit, offset) = input.into_parts()?;
-        search_request_log(&ctx.db, &filter, limit, offset).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let (filter, limit, offset) = input.into_parts()?;
+            search_request_log(&ctx.db, &filter, limit, offset).await
+        })
+        .await
     }
 }
 
@@ -156,8 +159,11 @@ impl Op for RequestLogExport {
         crate::descriptions::REQUEST_LOG_EXPORT
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let (filter, limit, offset) = input.into_parts()?;
-        export_request_log(&ctx.db, &filter, limit, offset).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let (filter, limit, offset) = input.into_parts()?;
+            export_request_log(&ctx.db, &filter, limit, offset).await
+        })
+        .await
     }
 }

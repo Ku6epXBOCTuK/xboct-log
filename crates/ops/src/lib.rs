@@ -6,13 +6,13 @@ use chrono::Local;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use xboct_log_core::{
-    ActivitySource, AutoBackup, Config, Db, Entity, Events, OpName, Result, maybe_auto_backup,
-    record_activity,
+    ActivityEntry, ActivitySource, AutoBackup, Config, Db, Entity, Events, OpName, Result,
+    maybe_auto_backup, record_activity,
 };
 
 mod descriptions;
+mod effects;
 pub mod entities;
-mod entries;
 mod middleware;
 pub mod records;
 pub mod schema;
@@ -56,7 +56,31 @@ pub struct OpInfo {
     pub mcp: bool,
     pub lazy: bool,
     pub description: &'static str,
-    pub entity: Option<Entity>,
+}
+
+#[derive(Debug)]
+pub struct Change<T> {
+    pub value: T,
+    pub activity: Vec<ActivityEntry>,
+    pub entities: Vec<Entity>,
+}
+
+impl<T> Change<T> {
+    pub fn plain(value: T) -> Self {
+        Self {
+            value,
+            activity: Vec::new(),
+            entities: Vec::new(),
+        }
+    }
+
+    pub fn changed(value: T, activity: Vec<ActivityEntry>, entities: Vec<Entity>) -> Self {
+        Self {
+            value,
+            activity,
+            entities,
+        }
+    }
 }
 
 pub struct Ctx {
@@ -91,6 +115,23 @@ impl Ctx {
     }
 }
 
+pub async fn plain<F, T>(future: F) -> Result<Change<T>>
+where
+    F: Future<Output = Result<T>> + Send,
+    T: Send,
+{
+    Ok(Change::plain(future.await?))
+}
+
+pub async fn change<F, T, E>(future: F, effects: E) -> Result<Change<T>>
+where
+    F: Future<Output = Result<T>> + Send,
+    T: Send,
+    E: FnOnce(T) -> Result<Change<T>> + Send,
+{
+    effects(future.await?)
+}
+
 pub trait Op {
     const NAME: OpName;
     const KIND: Kind;
@@ -102,18 +143,13 @@ pub trait Op {
 
     fn description() -> &'static str;
 
-    fn entity() -> Option<Entity> {
-        None
-    }
-
-    fn run(ctx: &Ctx, input: Self::Input) -> impl Future<Output = Result<Self::Output>> + Send;
+    fn run(
+        ctx: &Ctx,
+        input: Self::Input,
+    ) -> impl Future<Output = Result<Change<Self::Output>>> + Send;
 }
 
-async fn execute<O: Op>(
-    ctx: &Ctx,
-    input: O::Input,
-    raw: serde_json::Value,
-) -> Result<serde_json::Value> {
+async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<serde_json::Value> {
     if O::KIND == Kind::Command && ctx.source == ActivitySource::Mcp {
         maybe_auto_backup(
             &ctx.db,
@@ -125,22 +161,21 @@ async fn execute<O: Op>(
         .await?;
     }
 
-    let output = O::run(ctx, input).await?;
-    let value = serde_json::to_value(output)
+    let change = O::run(ctx, input).await?;
+    let value = serde_json::to_value(&change.value)
         .map_err(|error| xboct_log_core::AppError::unexpected(error.to_string()))?;
 
     if O::KIND == Kind::Command {
-        if let Some(entity) = O::entity() {
+        for entity in change.entities {
             ctx.events
                 .publish_change(entity, O::NAME.as_str(), ctx.source, ctx.client.clone());
         }
-        let entries = entries::entries(O::NAME.as_str(), &raw, &value)?;
-        if !entries.is_empty() {
+        if !change.activity.is_empty() {
             record_activity(
                 &ctx.db,
                 ctx.source,
                 O::NAME.as_str(),
-                &entries,
+                &change.activity,
                 ctx.client.as_deref(),
                 Local::now(),
             )
@@ -161,7 +196,6 @@ macro_rules! ops {
 					mcp: <$op as $crate::Op>::MCP,
 					lazy: <$op as $crate::Op>::LAZY,
 					description: <$op as $crate::Op>::description(),
-					entity: <$op as $crate::Op>::entity(),
 				}),+
 			]
 		}
@@ -207,7 +241,7 @@ macro_rules! ops {
 			$(
 				if name == <$op as $crate::Op>::NAME.as_str() {
 					let parsed = $crate::validation::parse_input::<$op>(name, input.clone())?;
-					let mut value = $crate::execute::<$op>(ctx, parsed, input).await?;
+					let mut value = $crate::execute::<$op>(ctx, parsed).await?;
 					if ctx.source == ::xboct_log_core::ActivitySource::Mcp {
 						$crate::middleware::mcp_response(&mut value);
 					}
@@ -341,3 +375,103 @@ crate::ops![
     PlansDocumentsLink,
     PlansDocumentsUnlink,
 ];
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use xboct_log_core::{Config, ProjectId, list_activity};
+
+    use super::*;
+
+    struct PlainCommand;
+    struct ChangedCommand;
+
+    impl Op for PlainCommand {
+        const NAME: OpName = OpName::TagsCreate;
+        const KIND: Kind = Kind::Command;
+        const MCP: bool = false;
+
+        type Input = EmptyInput;
+        type Output = EmptyInput;
+
+        fn description() -> &'static str {
+            "test command without effects"
+        }
+
+        async fn run(_ctx: &Ctx, _input: Self::Input) -> Result<Change<Self::Output>> {
+            Ok(Change::plain(EmptyInput {}))
+        }
+    }
+
+    impl Op for ChangedCommand {
+        const NAME: OpName = OpName::TagsCreate;
+        const KIND: Kind = Kind::Command;
+        const MCP: bool = false;
+
+        type Input = EmptyInput;
+        type Output = EmptyInput;
+
+        fn description() -> &'static str {
+            "test command with effects"
+        }
+
+        async fn run(_ctx: &Ctx, _input: Self::Input) -> Result<Change<Self::Output>> {
+            Ok(Change::changed(
+                EmptyInput {},
+                vec![effects::project(
+                    ProjectId::new("test"),
+                    vec!["name".to_owned()],
+                    vec![json!("changed")],
+                )],
+                vec![Entity::Projects],
+            ))
+        }
+    }
+
+    async fn context() -> Ctx {
+        let db = Db::open(":memory:").await.unwrap();
+        db.migrate().await.unwrap();
+        let config =
+            Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| ":memory:".to_string()))
+                .expect("config");
+        Ctx::new(Arc::new(db), Arc::new(Events::new()), Arc::new(config))
+    }
+
+    #[tokio::test]
+    async fn empty_effects_are_not_recorded_or_published() {
+        let ctx = context().await;
+        let mut events = ctx.events.subscribe();
+
+        execute::<PlainCommand>(&ctx, EmptyInput {}).await.unwrap();
+
+        assert_eq!(
+            list_activity(&ctx.db, "project", "test", None, None)
+                .await
+                .unwrap()
+                .total,
+            0
+        );
+        assert!(events.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn typed_effects_are_recorded_and_published() {
+        let ctx = context().await;
+        let mut events = ctx.events.subscribe();
+
+        execute::<ChangedCommand>(&ctx, EmptyInput {})
+            .await
+            .unwrap();
+
+        assert_eq!(
+            list_activity(&ctx.db, "project", "test", None, None)
+                .await
+                .unwrap()
+                .total,
+            1
+        );
+        assert!(events.try_recv().is_ok());
+    }
+}

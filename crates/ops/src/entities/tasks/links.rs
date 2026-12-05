@@ -53,21 +53,45 @@ impl Op for TasksAddLink {
         crate::descriptions::TASKS_ADD_LINK
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tasks)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let before = get_task(&ctx.db, input.task_id.as_str()).await?;
-        let (kind, field) = match input.link_type {
-            LinkKindInput::RelatesTo => (xboct_log_core::LinkType::RelatesTo, "relates_to"),
-            LinkKindInput::Duplicates => (xboct_log_core::LinkType::Duplicates, "duplicates"),
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        let field = match input.link_type {
+            LinkKindInput::RelatesTo => "relates_to",
+            LinkKindInput::Duplicates => "duplicates",
         };
-        xboct_log_core::add_link(&ctx.db, kind, input.task_id.as_str(), input.target.as_str())
-            .await?;
-        let after = get_task(&ctx.db, input.task_id.as_str()).await?;
-        let changes = xboct_log_core::link_changes(&before, &after, field);
-        Ok(linked_output(after, changes, Vec::new()))
+        crate::change(
+            async {
+                let before = get_task(&ctx.db, input.task_id.as_str()).await?;
+                let (kind, field) = match input.link_type {
+                    LinkKindInput::RelatesTo => (xboct_log_core::LinkType::RelatesTo, "relates_to"),
+                    LinkKindInput::Duplicates => {
+                        (xboct_log_core::LinkType::Duplicates, "duplicates")
+                    }
+                };
+                xboct_log_core::add_link(
+                    &ctx.db,
+                    kind,
+                    input.task_id.as_str(),
+                    input.target.as_str(),
+                )
+                .await?;
+                let after = get_task(&ctx.db, input.task_id.as_str()).await?;
+                let changes = xboct_log_core::link_changes(&before, &after, field);
+                Ok(linked_output(after, changes, Vec::new()))
+            },
+            move |output| {
+                let activity = vec![crate::effects::task(
+                    output.task.id.clone(),
+                    crate::effects::strings(&[field]),
+                    crate::effects::values(&output.changes),
+                )];
+                Ok(crate::Change::changed(
+                    output,
+                    activity,
+                    vec![xboct_log_core::Entity::Tasks],
+                ))
+            },
+        )
+        .await
     }
 }
 
@@ -86,21 +110,45 @@ impl Op for TasksRemoveLink {
         crate::descriptions::TASKS_REMOVE_LINK
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tasks)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let before = get_task(&ctx.db, input.task_id.as_str()).await?;
-        let (kind, field) = match input.link_type {
-            LinkKindInput::RelatesTo => (xboct_log_core::LinkType::RelatesTo, "relates_to"),
-            LinkKindInput::Duplicates => (xboct_log_core::LinkType::Duplicates, "duplicates"),
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        let field = match input.link_type {
+            LinkKindInput::RelatesTo => "relates_to",
+            LinkKindInput::Duplicates => "duplicates",
         };
-        xboct_log_core::remove_link(&ctx.db, kind, input.task_id.as_str(), input.target.as_str())
-            .await?;
-        let after = get_task(&ctx.db, input.task_id.as_str()).await?;
-        let changes = xboct_log_core::link_changes(&before, &after, field);
-        Ok(linked_output(after, changes, Vec::new()))
+        crate::change(
+            async {
+                let before = get_task(&ctx.db, input.task_id.as_str()).await?;
+                let (kind, field) = match input.link_type {
+                    LinkKindInput::RelatesTo => (xboct_log_core::LinkType::RelatesTo, "relates_to"),
+                    LinkKindInput::Duplicates => {
+                        (xboct_log_core::LinkType::Duplicates, "duplicates")
+                    }
+                };
+                xboct_log_core::remove_link(
+                    &ctx.db,
+                    kind,
+                    input.task_id.as_str(),
+                    input.target.as_str(),
+                )
+                .await?;
+                let after = get_task(&ctx.db, input.task_id.as_str()).await?;
+                let changes = xboct_log_core::link_changes(&before, &after, field);
+                Ok(linked_output(after, changes, Vec::new()))
+            },
+            move |output| {
+                let activity = vec![crate::effects::task(
+                    output.task.id.clone(),
+                    crate::effects::strings(&[field]),
+                    crate::effects::values(&output.changes),
+                )];
+                Ok(crate::Change::changed(
+                    output,
+                    activity,
+                    vec![xboct_log_core::Entity::Tasks],
+                ))
+            },
+        )
+        .await
     }
 }
 
@@ -119,22 +167,39 @@ impl Op for TasksAddBlocker {
         crate::descriptions::TASKS_ADD_BLOCKER
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tasks)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let before = get_task(&ctx.db, input.task_id.as_str()).await?;
-        let released =
-            xboct_log_core::add_blocker(&ctx.db, input.task_id.as_str(), input.blocked_by.as_str())
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async {
+                let before = get_task(&ctx.db, input.task_id.as_str()).await?;
+                let released = xboct_log_core::add_blocker(
+                    &ctx.db,
+                    input.task_id.as_str(),
+                    input.blocked_by.as_str(),
+                )
                 .await?;
-        let after = get_task(&ctx.db, input.task_id.as_str()).await?;
-        let changes = xboct_log_core::link_changes(&before, &after, "blocked_by");
-        let released = released
-            .into_iter()
-            .filter(|link| link.task_id != input.task_id)
-            .collect();
-        Ok(linked_output(after, changes, released))
+                let after = get_task(&ctx.db, input.task_id.as_str()).await?;
+                let changes = xboct_log_core::link_changes(&before, &after, "blocked_by");
+                let released = released
+                    .into_iter()
+                    .filter(|link| link.task_id != input.task_id)
+                    .collect();
+                Ok(linked_output(after, changes, released))
+            },
+            move |output| {
+                let __entries = {
+                    let mut entries = vec![crate::effects::task(
+                        output.task.id.clone(),
+                        crate::effects::strings(&["blocked_by"]),
+                        crate::effects::values(&output.changes),
+                    )];
+                    entries.extend(crate::effects::released(&output.released));
+                    entries
+                };
+                let __entities = vec![xboct_log_core::Entity::Tasks];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -153,24 +218,38 @@ impl Op for TasksRemoveBlocker {
         crate::descriptions::TASKS_REMOVE_BLOCKER
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tasks)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let before = get_task(&ctx.db, input.task_id.as_str()).await?;
-        let released = xboct_log_core::remove_blocker(
-            &ctx.db,
-            input.task_id.as_str(),
-            input.blocked_by.as_str(),
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async {
+                let before = get_task(&ctx.db, input.task_id.as_str()).await?;
+                let released = xboct_log_core::remove_blocker(
+                    &ctx.db,
+                    input.task_id.as_str(),
+                    input.blocked_by.as_str(),
+                )
+                .await?;
+                let after = get_task(&ctx.db, input.task_id.as_str()).await?;
+                let changes = xboct_log_core::link_changes(&before, &after, "blocked_by");
+                let released = released
+                    .into_iter()
+                    .filter(|link| link.task_id != input.task_id)
+                    .collect();
+                Ok(linked_output(after, changes, released))
+            },
+            move |output| {
+                let __entries = {
+                    let mut entries = vec![crate::effects::task(
+                        output.task.id.clone(),
+                        crate::effects::strings(&["blocked_by"]),
+                        crate::effects::values(&output.changes),
+                    )];
+                    entries.extend(crate::effects::released(&output.released));
+                    entries
+                };
+                let __entities = vec![xboct_log_core::Entity::Tasks];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
         )
-        .await?;
-        let after = get_task(&ctx.db, input.task_id.as_str()).await?;
-        let changes = xboct_log_core::link_changes(&before, &after, "blocked_by");
-        let released = released
-            .into_iter()
-            .filter(|link| link.task_id != input.task_id)
-            .collect();
-        Ok(linked_output(after, changes, released))
+        .await
     }
 }

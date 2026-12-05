@@ -14,8 +14,8 @@ impl Op for TasksList {
         crate::descriptions::TASKS_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        list_tasks(&ctx.db, &input).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async { list_tasks(&ctx.db, &input).await }).await
     }
 }
 
@@ -39,17 +39,16 @@ impl Op for TasksGet {
         crate::descriptions::TASKS_GET
     }
 
-    fn entity() -> Option<Entity> {
-        None
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let mut task = get_task(&ctx.db, input.task_id.as_str()).await?;
-        if task.is_epic {
-            let counts = count_epic_children_by_status(&ctx.db, task.id.as_str()).await?;
-            task.children_counts = Some(counts);
-        }
-        Ok(task)
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let mut task = get_task(&ctx.db, input.task_id.as_str()).await?;
+            if task.is_epic {
+                let counts = count_epic_children_by_status(&ctx.db, task.id.as_str()).await?;
+                task.children_counts = Some(counts);
+            }
+            Ok(task)
+        })
+        .await
     }
 }
 
@@ -67,12 +66,17 @@ impl Op for TasksCreate {
         crate::descriptions::TASKS_CREATE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tasks)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        create_task(&ctx.db, input).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(async { create_task(&ctx.db, input).await }, move |output| {
+            let __entries = vec![crate::effects::task(
+                output.task.id.clone(),
+                crate::effects::creation_fields(&output.task),
+                Vec::new(),
+            )];
+            let __entities = vec![xboct_log_core::Entity::Tasks];
+            Ok(crate::Change::changed(output, __entries, __entities))
+        })
+        .await
     }
 }
 
@@ -103,15 +107,35 @@ impl Op for TasksUpdate {
         crate::descriptions::TASKS_UPDATE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Tasks)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let patch = match input.patch {
-            Some(value) => serde_json::from_value(value).map_err(crate::validation::patch_error)?,
-            None => input.flat,
-        };
-        update_task(&ctx.db, input.task_id.as_str(), patch).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async {
+                let patch = match input.patch {
+                    Some(value) => {
+                        serde_json::from_value(value).map_err(crate::validation::patch_error)?
+                    }
+                    None => input.flat,
+                };
+                update_task(&ctx.db, input.task_id.as_str(), patch).await
+            },
+            move |output| {
+                let __entries = {
+                    let mut entries = vec![crate::effects::task(
+                        output.task.id.clone(),
+                        crate::effects::change_fields(&output.changes),
+                        crate::effects::values(&output.changes),
+                    )];
+                    entries.extend(crate::effects::released(&output.released));
+                    entries.extend(crate::effects::epics(
+                        output.closed_epic.as_ref(),
+                        output.reopened_epic.as_ref(),
+                    ));
+                    entries
+                };
+                let __entities = vec![xboct_log_core::Entity::Tasks];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }

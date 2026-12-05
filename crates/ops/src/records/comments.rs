@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
-use xboct_log_core::{Comment, CommentId, Entity, OpName, Result, TaskKey};
+use xboct_log_core::{Comment, CommentId, OpName, Result, TaskKey};
 
 use crate::{Ctx, Kind, Op};
 
@@ -32,13 +32,16 @@ impl Op for CommentsList {
         crate::descriptions::COMMENTS_LIST
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        let task_id = xboct_log_core::resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
-        let items = xboct_log_core::list_comments(&ctx.db, &task_id).await?;
-        Ok(CommentList {
-            total: items.len(),
-            items,
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let task_id = xboct_log_core::resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
+            let items = xboct_log_core::list_comments(&ctx.db, &task_id).await?;
+            Ok(CommentList {
+                total: items.len(),
+                items,
+            })
         })
+        .await
     }
 }
 
@@ -67,12 +70,20 @@ impl Op for CommentsAdd {
         crate::descriptions::COMMENTS_ADD
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Comments)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        xboct_log_core::add_comment(&ctx.db, &input.task_id, &input.body).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async { xboct_log_core::add_comment(&ctx.db, &input.task_id, &input.body).await },
+            move |output| {
+                let __entries = vec![crate::effects::task(
+                    output.task_id.clone(),
+                    crate::effects::strings(&["comments"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Comments];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -102,12 +113,20 @@ impl Op for CommentsEdit {
         crate::descriptions::COMMENTS_EDIT
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Comments)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        xboct_log_core::edit_comment(&ctx.db, &input.comment_id, &input.body).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async { xboct_log_core::edit_comment(&ctx.db, &input.comment_id, &input.body).await },
+            move |output| {
+                let __entries = vec![crate::effects::task(
+                    output.task_id.clone(),
+                    crate::effects::strings(&["comments"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Comments];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }
 
@@ -133,11 +152,19 @@ impl Op for CommentsDelete {
         crate::descriptions::COMMENTS_DELETE
     }
 
-    fn entity() -> Option<Entity> {
-        Some(Entity::Comments)
-    }
-
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<Self::Output> {
-        xboct_log_core::delete_comment(&ctx.db, &input.comment_id).await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::change(
+            async { xboct_log_core::delete_comment(&ctx.db, &input.comment_id).await },
+            move |output| {
+                let __entries = vec![crate::effects::task(
+                    output.task_id.clone(),
+                    crate::effects::strings(&["comments"]),
+                    Vec::new(),
+                )];
+                let __entities = vec![xboct_log_core::Entity::Comments];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
+        .await
     }
 }

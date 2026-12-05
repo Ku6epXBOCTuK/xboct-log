@@ -208,10 +208,6 @@ fn lists_the_registered_operations() {
             .starts_with("Create a project")
     );
     assert!(find("scopes_list").description.starts_with("List scopes"));
-    assert_eq!(find("projects_list").entity, None);
-    assert_eq!(find("projects_create").entity, Some(Entity::Projects));
-    assert_eq!(find("scopes_create").entity, Some(Entity::Scopes));
-    assert_eq!(find("tasks_comments_add").entity, Some(Entity::Comments));
 
     let all: Vec<&str> = OpName::ALL.iter().map(|name| name.as_str()).collect();
     assert_eq!(all, names);
