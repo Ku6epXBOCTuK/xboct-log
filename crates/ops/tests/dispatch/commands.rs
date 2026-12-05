@@ -609,3 +609,49 @@ async fn merges_flat_fields_with_a_nested_patch_in_a_batch_item() {
     assert_eq!(updated["items"][0]["task"]["status"], "in-progress");
     assert_eq!(updated["items"][0]["task"]["title"], "Batched");
 }
+
+#[tokio::test]
+async fn records_the_epic_blocker_in_the_creation_activity() {
+    let ctx = context().await;
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    let epic = dispatch(
+        &ctx,
+        "tasks_create",
+        json!({"project_id": "log", "title": "Epic", "is_epic": true}),
+    )
+    .await
+    .unwrap();
+    let epic_id = epic["id"].as_str().unwrap();
+    dispatch(
+        &ctx,
+        "tasks_update",
+        json!({"task_id": epic_id, "status": "blocked", "blocked_reason": "later"}),
+    )
+    .await
+    .unwrap();
+
+    let child = dispatch(
+        &ctx,
+        "tasks_create",
+        json!({"project_id": "log", "title": "Child", "epic_id": epic_id}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(child["status"], "blocked");
+    assert_eq!(child["blocked_by"], json!([epic_id]));
+
+    let fields: String = sqlx::query_scalar(
+        "SELECT fields FROM activity WHERE op = 'tasks_create' AND entity_id = ?",
+    )
+    .bind(child["id"].as_str().unwrap())
+    .fetch_one(ctx.db.pool())
+    .await
+    .unwrap();
+    let fields: Vec<String> = serde_json::from_str(&fields).unwrap();
+    assert!(fields.contains(&"epic_id".to_string()));
+    assert!(fields.contains(&"status".to_string()));
+    assert!(fields.contains(&"blocked_by".to_string()));
+}

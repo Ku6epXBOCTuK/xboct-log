@@ -66,6 +66,9 @@ pub fn creation_fields(task: &Task) -> Vec<String> {
     if task.epic_id.is_some() {
         fields.push("epic_id".to_string());
     }
+    if !task.blocked_by.is_empty() {
+        fields.push("blocked_by".to_string());
+    }
     if task.scope_id.is_some() {
         fields.push("scope_id".to_string());
     }

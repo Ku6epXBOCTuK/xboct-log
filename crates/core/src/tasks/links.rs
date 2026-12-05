@@ -10,7 +10,7 @@ use crate::{AppError, Db, Result};
 use super::model::{Change, ReleasedLink, Task};
 use super::resolve::resolve_task_id;
 use super::sql::get_task;
-use super::write::{blocking_downstream, shifts_to_released, sync_blocking_status};
+use super::write::{StatusShift, blocking_downstream, shifts_to_released, sync_blocking_status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -127,6 +127,21 @@ async fn insert_link(
     Ok(())
 }
 
+pub(crate) async fn add_link_tx(
+    conn: &mut SqliteConnection,
+    link: LinkType,
+    source: &str,
+    target: &str,
+    target_key: &TaskKey,
+) -> Result<Vec<StatusShift>> {
+    insert_link(conn, link, source, target).await?;
+    if link != LinkType::Blocks {
+        return Ok(Vec::new());
+    }
+    let affected = blocking_downstream(conn, std::slice::from_ref(target_key)).await?;
+    sync_blocking_status(conn, &affected).await
+}
+
 pub async fn add_link(
     db: &Db,
     link: LinkType,
@@ -168,13 +183,14 @@ pub async fn add_link(
     if has_link(&mut tx, link, source_uuid.as_str(), target_uuid.as_str()).await? {
         return Ok(Vec::new());
     }
-    insert_link(&mut tx, link, source_uuid.as_str(), target_uuid.as_str()).await?;
-    if link != LinkType::Blocks {
-        tx.commit().await?;
-        return Ok(Vec::new());
-    }
-    let affected = blocking_downstream(&mut tx, std::slice::from_ref(&target)).await?;
-    let shifts = sync_blocking_status(&mut tx, &affected).await?;
+    let shifts = add_link_tx(
+        &mut tx,
+        link,
+        source_uuid.as_str(),
+        target_uuid.as_str(),
+        &target,
+    )
+    .await?;
     tx.commit().await?;
     Ok(shifts_to_released(shifts))
 }

@@ -2,6 +2,7 @@ use serde::Serialize;
 
 use super::*;
 use crate::common::{NumberSequence, allocate_number_tx};
+use crate::tasks::links::{LinkType, add_link_tx};
 use crate::{Seq, Tx};
 
 #[derive(Debug, Clone, Serialize)]
@@ -135,13 +136,6 @@ async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<
             .await?;
     }
 
-    let mut warnings = Vec::new();
-    if task.status == Status::Blocked && task.blocked_reason.is_none() {
-        warnings.push(
-            "task is blocked with no blocker task and no blocked_reason: say what or who it waits for, or add a blocker"
-                .to_string(),
-        );
-    }
     Ok(Created {
         task: Task {
             id: TaskKey::from(key),
@@ -178,7 +172,7 @@ async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<
             plan_ids: Vec::new(),
             plan_names: None,
         },
-        warnings,
+        warnings: Vec::new(),
     })
 }
 
@@ -186,7 +180,40 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
     let task = prepare_task(db, input).await?;
     let now = now_iso();
     let mut tx = db.begin().await?;
-    let created = insert_prepared(&mut tx, &task, &now).await?;
+    let mut created = insert_prepared(&mut tx, &task, &now).await?;
+
+    if let Some(epic) = task.epic_id.as_ref() {
+        let row: Option<(String, String)> =
+            sqlx::query_as("SELECT id, status FROM tasks WHERE key = ? AND deleted_at IS NULL")
+                .bind(epic.as_str())
+                .fetch_optional(&mut *tx)
+                .await?;
+        if let Some((epic_id, epic_status)) = row
+            && Status::parse_db(&epic_status, "epic")? == Status::Blocked
+        {
+            let child_id: String = sqlx::query_scalar("SELECT id FROM tasks WHERE key = ?")
+                .bind(created.task.id.as_str())
+                .fetch_one(&mut *tx)
+                .await?;
+            let shifts = add_link_tx(
+                &mut tx,
+                LinkType::Blocks,
+                epic_id.as_str(),
+                child_id.as_str(),
+                &created.task.id,
+            )
+            .await?;
+            if let Some(shift) = shifts
+                .into_iter()
+                .find(|shift| shift.task_id == created.task.id)
+            {
+                created.task.status = shift.to;
+            }
+            created.task.blocked_by = vec![epic.clone()];
+        }
+    }
+
     tx.commit().await?;
+    created.warnings = warnings_for(db, &created.task).await?;
     Ok(created)
 }

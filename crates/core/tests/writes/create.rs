@@ -374,3 +374,180 @@ async fn detaches_epic_children_on_delete() {
     let child = get_task(&db, "LOG-2").await.expect("read child");
     assert!(child.epic_id.is_none());
 }
+
+#[tokio::test]
+async fn blocks_a_child_created_in_an_epic_blocked_by_reason() {
+    let db = open().await;
+    create_task(
+        &db,
+        new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
+    )
+    .await
+    .expect("epic");
+    update_task(
+        &db,
+        "LOG-1",
+        patch(json!({"status": "blocked", "blocked_reason": "later"})),
+    )
+    .await
+    .expect("block epic");
+
+    let created = jsonv(
+        create_task(
+            &db,
+            new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-1"})),
+        )
+        .await
+        .expect("child"),
+    );
+    assert_eq!(created["status"], "blocked");
+    assert_eq!(created["blocked_by"], json!(["LOG-1"]));
+    assert_eq!(created["warnings"], json!([]));
+
+    let stored = jsonv(get_task(&db, "LOG-2").await.expect("read child"));
+    assert_eq!(stored["status"], "blocked");
+    assert_eq!(stored["blocked_by"], json!(["LOG-1"]));
+    assert!(stored["blocked_reason"].is_null());
+    let (blocked_from,): (Option<String>,) =
+        sqlx::query_as("SELECT blocked_from_status FROM tasks WHERE key = 'LOG-2'")
+            .fetch_one(db.pool())
+            .await
+            .expect("row");
+    assert_eq!(blocked_from.as_deref(), Some("backlog"));
+
+    update_task(&db, "LOG-1", patch(json!({"status": "open"})))
+        .await
+        .expect("unblock epic");
+    let released = jsonv(get_task(&db, "LOG-2").await.expect("read child"));
+    assert_eq!(released["status"], "backlog");
+    assert_eq!(released["blocked_by"], json!(["LOG-1"]));
+}
+
+#[tokio::test]
+async fn blocks_a_child_created_in_an_epic_blocked_by_a_task() {
+    let db = open().await;
+    create_task(
+        &db,
+        new_task(json!({"project_id": "log", "title": "Blocker"})),
+    )
+    .await
+    .expect("blocker");
+    create_task(
+        &db,
+        new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
+    )
+    .await
+    .expect("epic");
+    add_blocker(&db, "LOG-2", "LOG-1")
+        .await
+        .expect("block epic");
+    create_task(
+        &db,
+        new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-2"})),
+    )
+    .await
+    .expect("child");
+
+    let stored = jsonv(get_task(&db, "LOG-3").await.expect("read child"));
+    assert_eq!(stored["status"], "blocked");
+    assert_eq!(stored["blocked_by"], json!(["LOG-2"]));
+
+    close_task(&db, "LOG-1", ClosedReason::Fixed)
+        .await
+        .expect("close blocker");
+    let released = jsonv(get_task(&db, "LOG-3").await.expect("read child"));
+    assert_eq!(released["status"], "backlog");
+}
+
+#[tokio::test]
+async fn keeps_a_child_of_an_open_epic_in_backlog() {
+    let db = open().await;
+    create_task(
+        &db,
+        new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
+    )
+    .await
+    .expect("epic");
+    let created = jsonv(
+        create_task(
+            &db,
+            new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-1"})),
+        )
+        .await
+        .expect("child"),
+    );
+    assert_eq!(created["status"], "backlog");
+    assert_eq!(created["blocked_by"], json!([]));
+    assert_eq!(created["warnings"], json!([]));
+}
+
+#[tokio::test]
+async fn restores_the_requested_status_when_the_epic_unblocks() {
+    let db = open().await;
+    create_task(
+        &db,
+        new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
+    )
+    .await
+    .expect("epic");
+    update_task(
+        &db,
+        "LOG-1",
+        patch(json!({"status": "blocked", "blocked_reason": "later"})),
+    )
+    .await
+    .expect("block epic");
+    let created = jsonv(
+        create_task(
+            &db,
+            new_task(json!({
+                "project_id": "log", "title": "Child", "epic_id": "LOG-1", "status": "open"
+            })),
+        )
+        .await
+        .expect("child"),
+    );
+    assert_eq!(created["status"], "blocked");
+    let (blocked_from,): (Option<String>,) =
+        sqlx::query_as("SELECT blocked_from_status FROM tasks WHERE key = 'LOG-2'")
+            .fetch_one(db.pool())
+            .await
+            .expect("row");
+    assert_eq!(blocked_from.as_deref(), Some("open"));
+
+    update_task(&db, "LOG-1", patch(json!({"status": "open"})))
+        .await
+        .expect("unblock epic");
+    let released = jsonv(get_task(&db, "LOG-2").await.expect("read child"));
+    assert_eq!(released["status"], "open");
+}
+
+#[tokio::test]
+async fn does_not_warn_when_the_epic_is_the_blocker() {
+    let db = open().await;
+    create_task(
+        &db,
+        new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
+    )
+    .await
+    .expect("epic");
+    update_task(
+        &db,
+        "LOG-1",
+        patch(json!({"status": "blocked", "blocked_reason": "later"})),
+    )
+    .await
+    .expect("block epic");
+
+    let created = jsonv(
+        create_task(
+            &db,
+            new_task(json!({
+                "project_id": "log", "title": "Child", "epic_id": "LOG-1", "status": "blocked"
+            })),
+        )
+        .await
+        .expect("child"),
+    );
+    assert_eq!(created["warnings"], json!([]));
+}

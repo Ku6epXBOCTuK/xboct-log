@@ -69,8 +69,9 @@ pub(crate) async fn list_open_blocked_by(
 ) -> Result<Vec<TaskKey>> {
     let closed = Status::CLOSED.map(Status::as_str);
     let placeholders = closed.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
+    // NOTE: an epic blocks its own children only while it is blocked; the link stays as history after release.
     let sql = format!(
-        "SELECT tasks.key FROM task_links l JOIN tasks ON tasks.id = l.source_task_id WHERE l.link_type = 'blocks' AND l.target_task_id = (SELECT id FROM tasks target WHERE target.key = ?) AND tasks.deleted_at IS NULL AND tasks.status NOT IN ({placeholders}) ORDER BY tasks.key"
+        "SELECT source.key FROM task_links l JOIN tasks source ON source.id = l.source_task_id JOIN tasks target ON target.id = l.target_task_id WHERE l.link_type = 'blocks' AND l.target_task_id = (SELECT id FROM tasks WHERE key = ?) AND source.deleted_at IS NULL AND source.status NOT IN ({placeholders}) AND (source.is_epic = 0 OR target.epic_id IS NULL OR target.epic_id <> source.id OR source.status = 'blocked') ORDER BY source.key"
     );
     let mut query = sqlx::query_as::<_, (String,)>(sqlx::AssertSqlSafe(sql)).bind(key);
     for status in closed {
