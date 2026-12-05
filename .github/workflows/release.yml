@@ -18,7 +18,37 @@ permissions:
   contents: write
 
 jobs:
+  release-notes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref:
+            ${{ inputs.version && format('v{0}', inputs.version) || github.ref
+            }}
+
+      - name: Setup Cocogitto
+        uses: ./.github/actions/setup-cocogitto
+
+      - name: Generate release notes
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          version="${VERSION#v}"
+          cog changelog --at "v$version" > release-notes.md
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
   release:
+    needs: release-notes
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -104,12 +134,18 @@ jobs:
           npm --prefix vscode-extension install --no-audit --no-fund --no-package-lock
           pnpm build:ext --out dist/xboct-log-vscode-${{ steps.version.outputs.version }}.vsix
 
+      - name: Download release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: .
+
       - name: Create GitHub Release
         shell: pwsh
         run: |
           $version = "${{ steps.version.outputs.version }}"
           $files = Get-ChildItem dist -File | Where-Object { $_.Name -like "*$version*" } | Select-Object -ExpandProperty FullName
           if (-not $files) { throw "no release artifacts in dist" }
-          gh release create "v$version" --title "Xboct Log $version" --generate-notes @files
+          gh release create "v$version" --title "Xboct Log $version" --notes-file release-notes.md @files
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
