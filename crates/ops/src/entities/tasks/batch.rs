@@ -98,23 +98,11 @@ impl Op for TasksUpdateMany {
                 validate_items(input.items.len())?;
                 let mut items = Vec::with_capacity(input.items.len());
                 for (index, item) in input.items.into_iter().enumerate() {
-                    let id = item.task_id.to_string();
-                    let patch = match item.patch {
-                        Some(value) => serde_json::from_value::<TaskPatch>(value)
-                            .map_err(crate::validation::patch_error),
-                        None => Ok(item.flat),
-                    };
-                    let result = match patch {
-                        Ok(patch) => {
-                            xboct_log_core::update_task_detailed(
-                                &ctx.db,
-                                item.task_id.as_str(),
-                                patch,
-                            )
-                            .await
-                        }
-                        Err(error) => Err(error),
-                    };
+                    let (task_id, patch) = item.into_parts();
+                    let id = task_id.to_string();
+                    let result =
+                        xboct_log_core::update_task_detailed(&ctx.db, task_id.as_str(), patch)
+                            .await;
                     match result {
                         Ok(outcome) => {
                             let warnings = warnings_for(&ctx.db, &outcome.task).await?;

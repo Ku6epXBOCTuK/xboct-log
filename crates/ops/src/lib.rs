@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use xboct_log_core::{
     ActivityEntry, ActivitySource, AppError, AutoBackup, Config, Db, Entity, Events,
-    IdempotencyKey, NewTask, OpName, Result, find_fresh, fingerprint, maybe_auto_backup,
+    IdempotencyKey, NewTask, OpName, Overlay, Result, find_fresh, fingerprint, maybe_auto_backup,
     prepare_task, record_activity, store,
 };
 
@@ -171,6 +171,13 @@ where
 
 pub async fn no_idempotency() -> Result<Option<IdempotencyKey>> {
     Ok(None)
+}
+
+pub(crate) fn merge_patch<P: Overlay>(flat: P, patch: Option<P>) -> P {
+    match patch {
+        Some(top) => flat.overlay(top),
+        None => flat,
+    }
 }
 
 pub trait Op {

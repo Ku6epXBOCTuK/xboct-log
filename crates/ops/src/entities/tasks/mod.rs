@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use xboct_log_core::{
     AppError, Change, Closed, ClosedReason, Created, Deleted, FieldSelection, IdempotencyKey,
     Linked, NewTask, OpName, ProjectId, ReleasedLink, Result, RevisionsPage, Task, TaskKey,

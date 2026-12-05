@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
 use crate::{
-    AppError, Db, PlanId, PlanIdRef, PlanKey, Result, Status,
+    AppError, Db, Overlay, PlanId, PlanIdRef, PlanKey, Result, Status,
     common::{NumberSequence, allocate_number_tx, bump_number_tx},
     fetch::{fetch_by_id, unexpected},
 };
@@ -99,6 +99,17 @@ pub struct PlanPatch {
     pub description: Option<String>,
     #[serde(default)]
     pub status: Option<PlanStatus>,
+}
+
+impl Overlay for PlanPatch {
+    fn overlay(self, top: Self) -> Self {
+        Self {
+            key: top.key.or(self.key),
+            name: top.name.or(self.name),
+            description: top.description.or(self.description),
+            status: top.status.or(self.status),
+        }
+    }
 }
 
 impl<'r> FromRow<'r, SqliteRow> for Plan {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use xboct_log_core::{Config, Db, Events};
+use xboct_log_core::{AppErrorKind, Config, Db, Events};
 use xboct_log_ops::{Ctx, dispatch};
 
 async fn context() -> Ctx {
@@ -423,4 +423,59 @@ async fn document_activity_is_visible_with_a_project_filter() {
     )
     .await;
     assert_eq!(other["total"], 0);
+}
+
+#[tokio::test]
+async fn document_update_merges_flat_fields_with_a_nested_patch() {
+    let ctx = context().await;
+    let document = call(
+        &ctx,
+        "documents_create",
+        json!({"project_id": "log", "kind": "adr", "title": "Title", "body": "body"}),
+    )
+    .await;
+    let id = document["id"].as_str().unwrap();
+
+    let updated = call(
+        &ctx,
+        "documents_update",
+        json!({"document_id": id, "title": "Flat title", "patch": {"status": "accepted"}}),
+    )
+    .await;
+    assert_eq!(updated["title"], "Flat title");
+    assert_eq!(updated["status"], "accepted");
+
+    let conflict = call(
+        &ctx,
+        "documents_update",
+        json!({"document_id": id, "title": "Flat again", "patch": {"title": "Nested title"}}),
+    )
+    .await;
+    assert_eq!(conflict["title"], "Nested title");
+
+    let empty_patch = call(
+        &ctx,
+        "documents_update",
+        json!({"document_id": id, "body": "New body", "patch": {}}),
+    )
+    .await;
+    assert_eq!(empty_patch["body"], "New body");
+}
+
+#[tokio::test]
+async fn document_update_rejects_an_invalid_nested_patch_at_parse_time() {
+    let ctx = context().await;
+    let error = dispatch(
+        &ctx,
+        "documents_update",
+        json!({"document_id": "LOG-DOC-1", "patch": {"kind": "bogus"}}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Validation);
+    assert!(
+        error.message().contains("patch.kind"),
+        "{}",
+        error.message()
+    );
 }

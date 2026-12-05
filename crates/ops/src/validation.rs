@@ -22,18 +22,6 @@ pub fn parse_input<O: Op>(name: &str, value: Value) -> Result<O::Input, AppError
         .map_err(|error: Error<serde_json::Error>| AppError::validation(explain(name, &error)))
 }
 
-pub fn patch_error(error: serde_json::Error) -> AppError {
-    let message = error.to_string();
-    let schema = crate::schema_of::<xboct_log_core::TaskPatch>();
-    let allowed = properties(&schema);
-    let key = message_key(&message).map(str::to_string);
-    let enriched = match key {
-        Some(key) => enrich(message, &key, &allowed),
-        None => message,
-    };
-    AppError::validation(enriched)
-}
-
 fn explain(name: &str, error: &Error<serde_json::Error>) -> String {
     let message = error.to_string();
     let inner = error.inner().to_string();

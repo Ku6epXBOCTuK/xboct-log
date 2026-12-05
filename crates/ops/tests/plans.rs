@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use xboct_log_core::{Config, Db, Events, TaskUuid, delete_task, move_task};
+use xboct_log_core::{AppErrorKind, Config, Db, Events, TaskUuid, delete_task, move_task};
 use xboct_log_ops::{Ctx, dispatch};
 
 async fn context() -> Ctx {
@@ -359,4 +359,59 @@ async fn plan_note_history_and_restore_ops() {
             .is_empty()
     );
     call(&ctx, "plans_notes_restore", json!({"note_id": note_id})).await;
+}
+
+#[tokio::test]
+async fn plan_update_merges_flat_fields_with_a_nested_patch() {
+    let ctx = context().await;
+    let plan = call(
+        &ctx,
+        "plans_create",
+        json!({"name": "Plan", "description": "old"}),
+    )
+    .await;
+    let id = plan["id"].as_str().unwrap();
+
+    let updated = call(
+        &ctx,
+        "plans_update",
+        json!({"plan_id": id, "name": "Flat name", "patch": {"description": "Nested description"}}),
+    )
+    .await;
+    assert_eq!(updated["name"], "Flat name");
+    assert_eq!(updated["description"], "Nested description");
+
+    let conflict = call(
+        &ctx,
+        "plans_update",
+        json!({"plan_id": id, "name": "Flat again", "patch": {"name": "Nested name"}}),
+    )
+    .await;
+    assert_eq!(conflict["name"], "Nested name");
+
+    let empty_patch = call(
+        &ctx,
+        "plans_update",
+        json!({"plan_id": id, "status": "active", "patch": {}}),
+    )
+    .await;
+    assert_eq!(empty_patch["status"], "active");
+}
+
+#[tokio::test]
+async fn plan_update_rejects_an_invalid_nested_patch_at_parse_time() {
+    let ctx = context().await;
+    let error = dispatch(
+        &ctx,
+        "plans_update",
+        json!({"plan_id": "PL-1", "patch": {"status": "bogus"}}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Validation);
+    assert!(
+        error.message().contains("patch.status"),
+        "{}",
+        error.message()
+    );
 }

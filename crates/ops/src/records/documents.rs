@@ -1,8 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use xboct_log_core::{
-    AppError, Document, DocumentIdRef, DocumentKind, DocumentList, DocumentPatch, DocumentQuery,
+    Document, DocumentIdRef, DocumentKind, DocumentList, DocumentPatch, DocumentQuery,
     IdempotencyKey, OpName, PlanIdRef, Result, TextRevision, create_document, delete_document,
     link_document_to_plan, list_deleted_documents, list_document_revisions, query_documents,
     require_document, resolve_document_id, resolve_plan_id, restore_document,
@@ -138,8 +137,9 @@ impl Op for DocumentsCreate {
 #[serde(deny_unknown_fields)]
 pub struct UpdateInput {
     pub document_id: DocumentIdRef,
+    #[schemars(description = "Fields here override flat fields with the same name.")]
     #[serde(default)]
-    pub patch: Option<Value>,
+    pub patch: Option<DocumentPatch>,
     #[serde(flatten)]
     pub flat: DocumentPatch,
     pub expected_updated_at: Option<String>,
@@ -161,46 +161,37 @@ impl Op for DocumentsUpdate {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        let keys = ["kind", "title", "body", "status", "source_file"];
-        let fields = match &input.patch {
-            Some(value) => keys
-                .iter()
-                .filter(|key| value.get(**key).is_some_and(|v| !v.is_null()))
-                .map(|key| (*key).to_string())
-                .collect(),
-            None => {
-                let mut fields = Vec::new();
-                if input.flat.kind.is_some() {
-                    fields.push("kind".to_string());
-                }
-                if input.flat.title.is_some() {
-                    fields.push("title".to_string());
-                }
-                if input.flat.body.is_some() {
-                    fields.push("body".to_string());
-                }
-                if input.flat.status.is_some() {
-                    fields.push("status".to_string());
-                }
-                if input.flat.source_file.is_some() {
-                    fields.push("source_file".to_string());
-                }
-                fields
-            }
-        };
+        let UpdateInput {
+            document_id,
+            patch,
+            flat,
+            expected_updated_at,
+        } = input;
+        let patch = crate::merge_patch(flat, patch);
+        let mut fields = Vec::new();
+        if patch.kind.is_some() {
+            fields.push("kind".to_string());
+        }
+        if patch.title.is_some() {
+            fields.push("title".to_string());
+        }
+        if patch.body.is_some() {
+            fields.push("body".to_string());
+        }
+        if patch.status.is_some() {
+            fields.push("status".to_string());
+        }
+        if patch.source_file.is_some() {
+            fields.push("source_file".to_string());
+        }
         crate::change(
             async {
-                let patch: DocumentPatch = match input.patch {
-                    Some(value) => serde_json::from_value(value)
-                        .map_err(|error| AppError::validation(error.to_string()))?,
-                    None => input.flat,
-                };
-                let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+                let document_id = resolve_document_id(&ctx.db, &document_id).await?;
                 update_document(
                     &ctx.db,
                     &document_id,
                     &patch,
-                    input.expected_updated_at.as_deref(),
+                    expected_updated_at.as_deref(),
                 )
                 .await
             },

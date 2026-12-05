@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, QueryBuilder, Row, sqlite::SqliteRow};
 
 use crate::{
-    AppError, Db, DocumentId, DocumentIdRef, DocumentKey, Limit, Offset, PlanId, ProjectId, Result,
+    AppError, Db, DocumentId, DocumentIdRef, DocumentKey, Limit, Offset, Overlay, PlanId,
+    ProjectId, Result,
     fetch::{fetch_by_id, unexpected},
     query::{FieldSelection, OneOrList, Order, push_in_text, push_like},
     validate_limit, validate_offset,
@@ -112,6 +113,18 @@ pub struct DocumentPatch {
     pub status: Option<DocumentStatus>,
     #[serde(default)]
     pub source_file: Option<Option<String>>,
+}
+
+impl Overlay for DocumentPatch {
+    fn overlay(self, top: Self) -> Self {
+        Self {
+            kind: top.kind.or(self.kind),
+            title: top.title.or(self.title),
+            body: top.body.or(self.body),
+            status: top.status.or(self.status),
+            source_file: top.source_file.or(self.source_file),
+        }
+    }
 }
 
 fn default_document_limit() -> u32 {

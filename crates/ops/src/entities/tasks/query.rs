@@ -97,10 +97,22 @@ pub struct TasksUpdate;
 pub struct UpdateInput {
     #[schemars(description = "Full task id, e.g. 'LOG-82'.")]
     pub task_id: TaskKey,
+    #[schemars(description = "Fields here override flat fields with the same name.")]
     #[serde(default)]
-    pub patch: Option<Value>,
+    pub patch: Option<TaskPatch>,
     #[serde(flatten)]
     pub flat: TaskPatch,
+}
+
+impl UpdateInput {
+    pub(crate) fn into_parts(self) -> (TaskKey, TaskPatch) {
+        let Self {
+            task_id,
+            patch,
+            flat,
+        } = self;
+        (task_id, crate::merge_patch(flat, patch))
+    }
 }
 
 impl Op for TasksUpdate {
@@ -116,16 +128,9 @@ impl Op for TasksUpdate {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        let (task_id, patch) = input.into_parts();
         crate::change(
-            async {
-                let patch = match input.patch {
-                    Some(value) => {
-                        serde_json::from_value(value).map_err(crate::validation::patch_error)?
-                    }
-                    None => input.flat,
-                };
-                update_task(&ctx.db, input.task_id.as_str(), patch).await
-            },
+            async { update_task(&ctx.db, task_id.as_str(), patch).await },
             move |output| {
                 let __entries = {
                     let mut entries = vec![crate::effects::task(

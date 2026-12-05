@@ -5,6 +5,7 @@ pub mod fetch;
 pub mod ids;
 pub mod op_name;
 pub mod pagination;
+pub mod patch;
 mod primitives;
 pub mod query;
 pub use config::*;

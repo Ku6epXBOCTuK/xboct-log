@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 
 use crate::ids::{CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
-use crate::{AppError, Db, Result};
+use crate::{AppError, Db, Overlay, Result};
 
 use super::model::{
     Change, Closed, ClosedReason, Created, Deleted, Estimate, Priority, ReleasedLink, Status, Task,
@@ -161,6 +161,28 @@ impl TaskPatch {
             && self.due_at.is_none()
             && self.blocked_reason.is_none()
             && self.closed_reason.is_none()
+    }
+}
+
+impl Overlay for TaskPatch {
+    fn overlay(self, top: Self) -> Self {
+        Self {
+            title: top.title.or(self.title),
+            description: top.description.or(self.description),
+            status: top.status.or(self.status),
+            priority: top.priority.or(self.priority),
+            is_epic: top.is_epic.or(self.is_epic),
+            epic_id: top.epic_id.or(self.epic_id),
+            scope_id: top.scope_id.or(self.scope_id),
+            scope: top.scope.or(self.scope),
+            source_file: top.source_file.or(self.source_file),
+            tags: top.tags.or(self.tags),
+            estimate: top.estimate.or(self.estimate),
+            assignee: top.assignee.or(self.assignee),
+            due_at: top.due_at.or(self.due_at),
+            blocked_reason: top.blocked_reason.or(self.blocked_reason),
+            closed_reason: top.closed_reason.or(self.closed_reason),
+        }
     }
 }
 

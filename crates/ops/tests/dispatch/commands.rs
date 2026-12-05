@@ -408,3 +408,130 @@ async fn request_log_limits_follow_the_operation() {
     assert_eq!(list.kind(), AppErrorKind::Validation);
     assert_eq!(list.message(), "limit must be between 1 and 200");
 }
+
+async fn seeded_task(ctx: &Ctx) -> serde_json::Value {
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    dispatch(
+        ctx,
+        "tasks_create",
+        json!({"project_id": "log", "title": "Task", "assignee": "Ada"}),
+    )
+    .await
+    .expect("task")
+}
+
+#[tokio::test]
+async fn merges_flat_fields_with_a_nested_patch() {
+    let ctx = context().await;
+    let task = seeded_task(&ctx).await;
+    let id = task["id"].as_str().unwrap();
+
+    let updated = dispatch(
+        &ctx,
+        "tasks_update",
+        json!({
+            "task_id": id,
+            "title": "From flat",
+            "priority": "high",
+            "patch": {"title": "From patch", "description": "Nested"}
+        }),
+    )
+    .await
+    .expect("update");
+
+    assert_eq!(updated["title"], "From patch");
+    assert_eq!(updated["priority"], "high");
+    assert_eq!(updated["description"], "Nested");
+}
+
+#[tokio::test]
+async fn a_nested_blank_value_clears_a_flat_value() {
+    let ctx = context().await;
+    let task = seeded_task(&ctx).await;
+    let id = task["id"].as_str().unwrap();
+    assert_eq!(task["assignee"], "Ada");
+
+    let updated = dispatch(
+        &ctx,
+        "tasks_update",
+        json!({"task_id": id, "assignee": "Grace", "patch": {"assignee": ""}}),
+    )
+    .await
+    .expect("update");
+
+    assert_eq!(updated["assignee"], json!(null));
+}
+
+#[tokio::test]
+async fn an_empty_nested_patch_keeps_flat_fields() {
+    let ctx = context().await;
+    let task = seeded_task(&ctx).await;
+    let id = task["id"].as_str().unwrap();
+
+    let updated = dispatch(
+        &ctx,
+        "tasks_update",
+        json!({"task_id": id, "status": "in-progress", "patch": {}}),
+    )
+    .await
+    .expect("update");
+
+    assert_eq!(updated["status"], "in-progress");
+}
+
+#[tokio::test]
+async fn a_nested_patch_error_carries_its_path() {
+    let ctx = context().await;
+    let error = dispatch(
+        &ctx,
+        "tasks_update",
+        json!({"task_id": "LOG-1", "patch": {"priority": "urgent"}}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Validation);
+    assert!(
+        error.message().contains("patch.priority"),
+        "{}",
+        error.message()
+    );
+
+    let error = dispatch(
+        &ctx,
+        "tasks_update_many",
+        json!({"items": [{"task_id": "LOG-1", "patch": {"priority": "urgent"}}]}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Validation);
+    assert!(
+        error.message().contains("items[0].patch.priority"),
+        "{}",
+        error.message()
+    );
+}
+
+#[tokio::test]
+async fn merges_flat_fields_with_a_nested_patch_in_a_batch_item() {
+    let ctx = context().await;
+    let task = seeded_task(&ctx).await;
+    let id = task["id"].as_str().unwrap();
+
+    let updated = dispatch(
+        &ctx,
+        "tasks_update_many",
+        json!({"items": [{
+            "task_id": id,
+            "status": "in-progress",
+            "patch": {"title": "Batched"}
+        }]}),
+    )
+    .await
+    .expect("update many");
+
+    assert_eq!(updated["items"][0]["task"]["status"], "in-progress");
+    assert_eq!(updated["items"][0]["task"]["title"], "Batched");
+}

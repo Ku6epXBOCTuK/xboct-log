@@ -1,13 +1,12 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use xboct_log_core::{
-    AppError, IdempotencyKey, OneOrList, OpName, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId,
-    PlanPatch, PlanStatus, PlanWithCounts, Result, TaskKey, TextRevision, add_plan_item,
-    add_plan_note, create_plan, delete_plan, delete_plan_note, edit_plan_note,
-    list_deleted_plan_notes, list_deleted_plans, list_plan_note_revisions, list_plan_notes,
-    list_plans, plan_counts, remove_plan_item, reorder_plan_items, require_plan, resolve_plan_id,
-    restore_plan, restore_plan_note, update_plan,
+    IdempotencyKey, OneOrList, OpName, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId, PlanPatch,
+    PlanStatus, PlanWithCounts, Result, TaskKey, TextRevision, add_plan_item, add_plan_note,
+    create_plan, delete_plan, delete_plan_note, edit_plan_note, list_deleted_plan_notes,
+    list_deleted_plans, list_plan_note_revisions, list_plan_notes, list_plans, plan_counts,
+    remove_plan_item, reorder_plan_items, require_plan, resolve_plan_id, restore_plan,
+    restore_plan_note, update_plan,
 };
 
 use crate::{Ctx, EmptyInput, Items, Kind, Op};
@@ -194,8 +193,9 @@ impl Op for PlansCreate {
 pub struct UpdateInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
     pub plan_id: PlanIdRef,
+    #[schemars(description = "Fields here override flat fields with the same name.")]
     #[serde(default)]
-    pub patch: Option<Value>,
+    pub patch: Option<PlanPatch>,
     #[serde(flatten)]
     pub flat: PlanPatch,
     pub expected_updated_at: Option<String>,
@@ -216,42 +216,27 @@ impl Op for PlansUpdate {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        let keys = ["name", "description", "status"];
-        let fields = match &input.patch {
-            Some(value) => keys
-                .iter()
-                .filter(|key| value.get(**key).is_some_and(|v| !v.is_null()))
-                .map(|key| (*key).to_string())
-                .collect(),
-            None => {
-                let mut fields = Vec::new();
-                if input.flat.name.is_some() {
-                    fields.push("name".to_string());
-                }
-                if input.flat.description.is_some() {
-                    fields.push("description".to_string());
-                }
-                if input.flat.status.is_some() {
-                    fields.push("status".to_string());
-                }
-                fields
-            }
-        };
+        let UpdateInput {
+            plan_id,
+            patch,
+            flat,
+            expected_updated_at,
+        } = input;
+        let patch = crate::merge_patch(flat, patch);
+        let mut fields = Vec::new();
+        if patch.name.is_some() {
+            fields.push("name".to_string());
+        }
+        if patch.description.is_some() {
+            fields.push("description".to_string());
+        }
+        if patch.status.is_some() {
+            fields.push("status".to_string());
+        }
         crate::change(
             async {
-                let patch: PlanPatch = match input.patch {
-                    Some(value) => serde_json::from_value(value)
-                        .map_err(|error| AppError::validation(error.to_string()))?,
-                    None => input.flat,
-                };
-                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-                update_plan(
-                    &ctx.db,
-                    &plan_id,
-                    &patch,
-                    input.expected_updated_at.as_deref(),
-                )
-                .await
+                let plan_id = resolve_plan_id(&ctx.db, &plan_id).await?;
+                update_plan(&ctx.db, &plan_id, &patch, expected_updated_at.as_deref()).await
             },
             move |output| {
                 let activity = vec![crate::effects::plan(
