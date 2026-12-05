@@ -2,6 +2,16 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.20.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/15768f37a059405cd8ef215ffc3421aae820cb3b..v0.20.0) - 2026-12-05
+#### Features
+- (**core**) add generic idempotency for creating commands - ([f571378](https://github.com/Ku6epXBOCTuK/xboct-log/commit/f571378faff4ebf57d3470ae4af617bca454f5e9)) - Ku6epXBOCTuK
+#### Bug Fixes
+- (**core**) map SQLite unique conflicts to 409 errors - ([666667a](https://github.com/Ku6epXBOCTuK/xboct-log/commit/666667aa8a37ee91cc32b648478b23b99c718bed)) - Ku6epXBOCTuK
+- (**ops**) bind activity and SSE effects to typed command results - ([08280d8](https://github.com/Ku6epXBOCTuK/xboct-log/commit/08280d8018e235e81e457f8a65f178bc43fa6eac)) - Ku6epXBOCTuK
+- retry only query operations in SPA client - ([d9d4039](https://github.com/Ku6epXBOCTuK/xboct-log/commit/d9d40390ec42b5cc810a74adf4aaab3bee8f8b98)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.19.2](https://github.com/Ku6epXBOCTuK/xboct-log/compare/c9412060c0c5453f77c06f8e232851f5eb4f2f5d..v0.19.2) - 2026-12-03
 #### Bug Fixes
 - (**ops**) clarify plan count semantics in plan tools - ([f70adf7](https://github.com/Ku6epXBOCTuK/xboct-log/commit/f70adf722c1f4b8f620ba60abc204e329ae7a35b)) - Ku6epXBOCTuK
