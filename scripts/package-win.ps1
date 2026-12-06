@@ -10,6 +10,9 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+& node (Join-Path $root "scripts\product-config\generate.mjs")
+if ($LASTEXITCODE -ne 0) { throw "product config generation failed (exit $LASTEXITCODE)" }
+
 if (-not $Version) {
 	$Version = (Get-Content package.json -Raw | ConvertFrom-Json).version
 }

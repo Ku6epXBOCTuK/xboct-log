@@ -46,12 +46,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "{#ProductLaunchArgs}"
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "--port {#ProductPort} --data ""{localappdata}\{#ProductDataDirName}"""
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "{#ProductLaunchArgs}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: "--port {#ProductPort} --data ""{localappdata}\{#ProductDataDirName}"""; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExe}"; Parameters: "{#ProductLaunchArgs}"; Description: "Открыть {#AppName}"; Flags: postinstall nowait skipifsilent shellexec
+Filename: "{app}\{#AppExe}"; Parameters: "--port {#ProductPort} --data ""{localappdata}\{#ProductDataDirName}"""; Description: "Открыть {#AppName}"; Flags: postinstall nowait skipifsilent shellexec
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

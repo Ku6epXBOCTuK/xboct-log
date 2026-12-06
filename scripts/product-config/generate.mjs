@@ -19,7 +19,6 @@ export function renderInstallerDefines(config) {
 		`#define ProductPort "${config.productPort}"`,
 		`#define ProductUrl "${config.productUrl}"`,
 		`#define ProductDataDirName "${config.productDataDirName}"`,
-		'#define ProductLaunchArgs "--port {#ProductPort} --data ""{localappdata}\\{#ProductDataDirName}"""',
 		"",
 	].join("\n");
 }

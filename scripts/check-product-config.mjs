@@ -75,6 +75,10 @@ expectIncludes("scripts/e2e/ui-server.mjs", "product.config.json");
 expectExcludes("scripts/e2e/ui-server.mjs", "?? 5173");
 
 expectIncludes("scripts/package-win.ps1", "product.config.json");
+expectIncludes(
+	"scripts/package-win.ps1",
+	"scripts\\product-config\\generate.mjs",
+);
 expectExcludes("scripts/package-win.ps1", "--port 45881");
 expectExcludes("scripts/package-win.ps1", "port 45881");
 
