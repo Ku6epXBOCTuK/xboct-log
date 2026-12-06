@@ -2,6 +2,17 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.21.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/1eb5b76dfa0d88ab6623e3a6fb9f338baa945869..v0.21.0) - 2026-12-06
+#### Features
+- (**plans**) protect plan edits from stale writes - ([c19492f](https://github.com/Ku6epXBOCTuK/xboct-log/commit/c19492f8d4c3246bb399c3f86006aeb5f89c0fa7)) - Ku6epXBOCTuK
+- (**tasks**) block children created in a blocked epic - ([e90fb39](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e90fb39061abd084b31d03dc8fa480c189141cae)) - Ku6epXBOCTuK
+#### Bug Fixes
+- (**core**) clear task fields on explicit null in updates - ([546b830](https://github.com/Ku6epXBOCTuK/xboct-log/commit/546b83036175a53ec5882dc531b1de792b8073d1)) - Ku6epXBOCTuK
+#### Refactoring
+- (**ops**) type nested patches and merge them with flat fields - ([e9faf6b](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e9faf6b5a8532e8290c6641c9f69d499654a6021)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.20.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/15768f37a059405cd8ef215ffc3421aae820cb3b..v0.20.0) - 2026-12-05
 #### Features
 - (**core**) add generic idempotency for creating commands - ([f571378](https://github.com/Ku6epXBOCTuK/xboct-log/commit/f571378faff4ebf57d3470ae4af617bca454f5e9)) - Ku6epXBOCTuK
