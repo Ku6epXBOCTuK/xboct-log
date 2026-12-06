@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 
 use crate::ids::{CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
-use crate::{AppError, Db, Overlay, Result};
+use crate::{AppError, Db, Overlay, PatchField, Result};
 
 use super::model::{
     Change, Closed, ClosedReason, Created, Deleted, Estimate, Priority, ReleasedLink, Status, Task,
@@ -95,35 +95,23 @@ pub struct TaskPatch {
     #[schemars(
         description = "Epic id in the full 'PREFIX-NUMBER' form (e.g. 'LOG-5'); a bare number such as '5' is unique only inside a project. The epic belongs to the same project as the task. Epics are flat: only a non-epic task carries epic_id, and an epic itself never has one."
     )]
-    #[serde(
-        default,
-        deserialize_with = "crate::common::patch::deserialize_patch_field"
-    )]
-    pub epic_id: Option<Option<TaskKey>>,
+    #[serde(default)]
+    pub epic_id: PatchField<TaskKey>,
     #[schemars(
         description = "Scope id; it must belong to the same project as the task. Prefer scope (the name) when you know it. null clears the scope."
     )]
-    #[serde(
-        default,
-        deserialize_with = "crate::common::patch::deserialize_patch_field"
-    )]
-    pub scope_id: Option<Option<ScopeId>>,
+    #[serde(default)]
+    pub scope_id: PatchField<ScopeId>,
     #[schemars(
         description = "Scope name inside the task's project, e.g. 'ui'; matched case-insensitively. null clears the scope. Prefer it over scope_id when you know the name; passing both is allowed only when they name the same scope."
     )]
-    #[serde(
-        default,
-        deserialize_with = "crate::common::patch::deserialize_patch_field"
-    )]
-    pub scope: Option<Option<String>>,
+    #[serde(default)]
+    pub scope: PatchField<String>,
     #[schemars(
         description = "File or document the task came from; provenance only, never verified, several tasks may share it."
     )]
-    #[serde(
-        default,
-        deserialize_with = "crate::common::patch::deserialize_patch_field"
-    )]
-    pub source_file: Option<Option<String>>,
+    #[serde(default)]
+    pub source_file: PatchField<String>,
     #[schemars(
         description = "Tags of the task, optional; an empty array clears them. Closed dictionary: the Active tags list in the tool description and tags_dictionary show every assignable name; create a genuinely new one with tags_create {name} first, then retry. Names are lowercased."
     )]
@@ -132,43 +120,28 @@ pub struct TaskPatch {
     #[schemars(
         description = "Size of the task. Allowed values are in the tool schema. null clears the estimate."
     )]
-    #[serde(
-        default,
-        deserialize_with = "crate::common::patch::deserialize_patch_field"
-    )]
-    pub estimate: Option<Option<Estimate>>,
+    #[serde(default)]
+    pub estimate: PatchField<Estimate>,
     #[schemars(
         description = "Person responsible for the task, a free-form name. null clears the assignee."
     )]
-    #[serde(
-        default,
-        deserialize_with = "crate::common::patch::deserialize_patch_field"
-    )]
-    pub assignee: Option<Option<String>>,
+    #[serde(default)]
+    pub assignee: PatchField<String>,
     #[schemars(
         description = "Due date of the task as YYYY-MM-DD; a full ISO timestamp is accepted and cut to the day. null clears the due date."
     )]
-    #[serde(
-        default,
-        deserialize_with = "crate::common::patch::deserialize_patch_field"
-    )]
-    pub due_at: Option<Option<String>>,
+    #[serde(default)]
+    pub due_at: PatchField<String>,
     #[schemars(
         description = "Why the task is blocked, one line of free text. Use it when the blocker is outside the tracker (waiting for a release, an answer, an access). Only allowed on a task with status 'blocked'; null clears it."
     )]
-    #[serde(
-        default,
-        deserialize_with = "crate::common::patch::deserialize_patch_field"
-    )]
-    pub blocked_reason: Option<Option<String>>,
+    #[serde(default)]
+    pub blocked_reason: PatchField<String>,
     #[schemars(
         description = "Reason for closing; maps to status 'done' ('fixed') or 'cancelled' (other reasons). It must match an explicit status; without a status it sets the closed status. null clears the reason."
     )]
-    #[serde(
-        default,
-        deserialize_with = "crate::common::patch::deserialize_patch_field"
-    )]
-    pub closed_reason: Option<Option<ClosedReason>>,
+    #[serde(default)]
+    pub closed_reason: PatchField<ClosedReason>,
 }
 
 impl TaskPatch {
@@ -178,16 +151,16 @@ impl TaskPatch {
             && self.status.is_none()
             && self.priority.is_none()
             && self.is_epic.is_none()
-            && self.epic_id.is_none()
-            && self.scope_id.is_none()
-            && self.scope.is_none()
-            && self.source_file.is_none()
+            && !self.epic_id.is_set()
+            && !self.scope_id.is_set()
+            && !self.scope.is_set()
+            && !self.source_file.is_set()
             && self.tags.is_none()
-            && self.estimate.is_none()
-            && self.assignee.is_none()
-            && self.due_at.is_none()
-            && self.blocked_reason.is_none()
-            && self.closed_reason.is_none()
+            && !self.estimate.is_set()
+            && !self.assignee.is_set()
+            && !self.due_at.is_set()
+            && !self.blocked_reason.is_set()
+            && !self.closed_reason.is_set()
     }
 }
 
@@ -199,16 +172,16 @@ impl Overlay for TaskPatch {
             status: top.status.or(self.status),
             priority: top.priority.or(self.priority),
             is_epic: top.is_epic.or(self.is_epic),
-            epic_id: top.epic_id.or(self.epic_id),
-            scope_id: top.scope_id.or(self.scope_id),
-            scope: top.scope.or(self.scope),
-            source_file: top.source_file.or(self.source_file),
+            epic_id: self.epic_id.overlay(top.epic_id),
+            scope_id: self.scope_id.overlay(top.scope_id),
+            scope: self.scope.overlay(top.scope),
+            source_file: self.source_file.overlay(top.source_file),
             tags: top.tags.or(self.tags),
-            estimate: top.estimate.or(self.estimate),
-            assignee: top.assignee.or(self.assignee),
-            due_at: top.due_at.or(self.due_at),
-            blocked_reason: top.blocked_reason.or(self.blocked_reason),
-            closed_reason: top.closed_reason.or(self.closed_reason),
+            estimate: self.estimate.overlay(top.estimate),
+            assignee: self.assignee.overlay(top.assignee),
+            due_at: self.due_at.overlay(top.due_at),
+            blocked_reason: self.blocked_reason.overlay(top.blocked_reason),
+            closed_reason: self.closed_reason.overlay(top.closed_reason),
         }
     }
 }

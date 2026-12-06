@@ -22,3 +22,18 @@ fn request_log_limit_schemas_match_the_validation_bounds() {
     let (_, export, _) = xboct_log_ops::operation_schema("request_log_export").unwrap();
     assert_eq!(limit_maximum(&export), json!(10000));
 }
+
+fn allows_string_and_null(property: &serde_json::Value) -> bool {
+    property["type"]
+        .as_array()
+        .is_some_and(|types| types.contains(&json!("string")) && types.contains(&json!("null")))
+}
+
+#[test]
+fn documents_update_schema_keeps_source_file_nullable() {
+    let (_, schema, _) = xboct_log_ops::operation_schema("documents_update").unwrap();
+    assert!(allows_string_and_null(&schema["properties"]["source_file"]));
+    assert!(allows_string_and_null(
+        &schema["$defs"]["DocumentPatch"]["properties"]["source_file"]
+    ));
+}

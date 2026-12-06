@@ -463,6 +463,64 @@ async fn document_update_merges_flat_fields_with_a_nested_patch() {
 }
 
 #[tokio::test]
+async fn an_explicit_null_clears_a_document_source_file() {
+    let ctx = context().await;
+    let created = call(
+        &ctx,
+        "documents_create",
+        json!({
+            "project_id": "log",
+            "kind": "adr",
+            "title": "Title",
+            "body": "body",
+            "source_file": "docs/original.md"
+        }),
+    )
+    .await;
+    let id = created["id"].as_str().unwrap();
+
+    let kept = call(
+        &ctx,
+        "documents_update",
+        json!({"document_id": id, "title": "Renamed"}),
+    )
+    .await;
+    assert_eq!(kept["source_file"], "docs/original.md");
+
+    let flat = call(
+        &ctx,
+        "documents_update",
+        json!({"document_id": id, "source_file": null}),
+    )
+    .await;
+    assert_eq!(flat["source_file"], json!(null));
+
+    let restored = call(
+        &ctx,
+        "documents_update",
+        json!({"document_id": id, "source_file": "docs/again.md"}),
+    )
+    .await;
+    assert_eq!(restored["source_file"], "docs/again.md");
+
+    let nested = call(
+        &ctx,
+        "documents_update",
+        json!({"document_id": id, "patch": {"source_file": null}}),
+    )
+    .await;
+    assert_eq!(nested["source_file"], json!(null));
+
+    let activity = call(
+        &ctx,
+        "activity_list",
+        json!({"project_id": "log", "entity": "document"}),
+    )
+    .await;
+    assert!(activity.to_string().contains("source_file"), "{activity}");
+}
+
+#[tokio::test]
 async fn document_update_rejects_an_invalid_nested_patch_at_parse_time() {
     let ctx = context().await;
     let error = dispatch(

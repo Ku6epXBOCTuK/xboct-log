@@ -10,9 +10,9 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     let current = read_task(db, &target).await?;
     let next_status = patch
         .status
-        .or_else(|| patch.closed_reason.flatten().map(ClosedReason::status))
+        .or_else(|| patch.closed_reason.get().copied().map(ClosedReason::status))
         .unwrap_or(current.status);
-    if let Some(reason) = patch.closed_reason.flatten()
+    if let Some(reason) = patch.closed_reason.get().copied()
         && reason.status() != next_status
     {
         return Err(AppError::validation(format!(
@@ -53,15 +53,11 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         params.push(value);
     };
 
-    let next_epic_id = patch
-        .epic_id
-        .as_ref()
-        .map(|value| value.as_ref())
-        .unwrap_or(current.epic_id.as_ref());
+    let next_epic_id = patch.epic_id.get().or(current.epic_id.as_ref());
     let fields = NormalizedTaskFields::from_values(TaskFieldValues {
         title: patch.title.as_deref().unwrap_or(current.title.as_str()),
-        due_at: patch.due_at.as_ref().map(|value| value.as_deref()),
-        blocked_reason: patch.blocked_reason.as_ref().map(|value| value.as_deref()),
+        due_at: patch.due_at.as_ref().map(String::as_str),
+        blocked_reason: patch.blocked_reason.as_ref().map(String::as_str),
         status: next_status,
         is_epic: patch.is_epic.unwrap_or(current.is_epic),
         epic_id: next_epic_id,
@@ -95,7 +91,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         None => false,
     };
 
-    if patch.status.is_some() || patch.closed_reason.is_some_and(|reason| reason.is_some()) {
+    if patch.status.is_some() || patch.closed_reason.get().is_some() {
         push_text(
             &mut sets,
             &mut params,
@@ -118,7 +114,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         } else {
             sets.push("blocked_from_status = NULL".to_string());
             if let Some(reason) = &current.blocked_reason
-                && patch.blocked_reason.is_none()
+                && !patch.blocked_reason.is_set()
             {
                 sets.push("blocked_reason = NULL".to_string());
                 changes.push(change("blocked_reason", json!(reason), Value::Null));
@@ -137,12 +133,12 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     let next_closed_reason = if !next_status.is_closed() {
         Some(None)
     } else if patch.status.is_some_and(|status| status != current.status)
-        || patch.closed_reason.is_some()
+        || patch.closed_reason.is_set()
     {
         Some(
             patch
                 .closed_reason
-                .flatten()
+                .get()
                 .map(|reason| reason.as_str().to_string()),
         )
     } else {
@@ -159,20 +155,21 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         ));
     }
 
-    if let Some(blocked_reason) = fields.blocked_reason.clone()
-        && blocked_reason != current.blocked_reason
-    {
-        push_text(
-            &mut sets,
-            &mut params,
-            "blocked_reason = ?",
-            blocked_reason.clone(),
-        );
-        changes.push(change(
-            "blocked_reason",
-            json!(current.blocked_reason),
-            json!(blocked_reason),
-        ));
+    if fields.blocked_reason.is_set() {
+        let blocked_reason = fields.blocked_reason.get().cloned();
+        if blocked_reason != current.blocked_reason {
+            push_text(
+                &mut sets,
+                &mut params,
+                "blocked_reason = ?",
+                blocked_reason.clone(),
+            );
+            changes.push(change(
+                "blocked_reason",
+                json!(current.blocked_reason),
+                json!(blocked_reason),
+            ));
+        }
     }
 
     if let Some(priority) = patch.priority {
@@ -186,27 +183,28 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
             changes.push(change("priority", json!(current.priority), json!(priority)));
         }
     }
-    if let Some(estimate) = &patch.estimate {
+    if patch.estimate.is_set() {
+        let next = patch.estimate.get().map(|value| value.as_str());
         push_text(
             &mut sets,
             &mut params,
             "estimate = ?",
-            estimate.map(|value| value.as_str().to_string()),
+            next.map(str::to_string),
         );
-        let next = estimate.map(|value| value.as_str());
         let was = current.estimate.as_ref().map(|value| value.as_str());
         if next != was {
             changes.push(change("estimate", json!(was), json!(next)));
         }
     }
-    if let Some(assignee) = &patch.assignee {
-        let assignee = empty_to_null(assignee.as_deref());
+    if patch.assignee.is_set() {
+        let assignee = empty_to_null(patch.assignee.get().map(String::as_str));
         push_text(&mut sets, &mut params, "assignee = ?", assignee.clone());
         if assignee != current.assignee {
             changes.push(change("assignee", json!(current.assignee), json!(assignee)));
         }
     }
-    if let Some(due_at) = fields.due_at.clone() {
+    if fields.due_at.is_set() {
+        let due_at = fields.due_at.get().cloned();
         push_text(&mut sets, &mut params, "due_at = ?", due_at.clone());
         if due_at != current.due_at {
             changes.push(change("due_at", json!(current.due_at), json!(due_at)));
@@ -253,17 +251,17 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         next_tags = Some(tags);
     }
 
-    if let Some(source_file) = &patch.source_file {
+    if patch.source_file.is_set() {
         push_text(
             &mut sets,
             &mut params,
             "source_file = ?",
-            empty_to_null(source_file.as_deref()),
+            empty_to_null(patch.source_file.get().map(String::as_str)),
         );
     }
 
-    if let Some(epic_id) = &patch.epic_id {
-        let resolved = match epic_id {
+    if patch.epic_id.is_set() {
+        let resolved = match patch.epic_id.get() {
             Some(epic) => Some(
                 resolve_epic_id(
                     db,
@@ -288,14 +286,11 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         }
     }
 
-    if patch.scope_id.is_some() || patch.scope.is_some() {
+    if patch.scope_id.is_set() || patch.scope.is_set() {
         let scope_id = resolve_scope_ref(
             db,
-            patch
-                .scope_id
-                .as_ref()
-                .and_then(|value| value.map(ScopeId::get)),
-            patch.scope.as_ref().map(|value| value.as_deref()),
+            patch.scope_id.get().copied().map(ScopeId::get),
+            patch.scope.as_ref().map(String::as_str),
             current.project_id.as_str(),
         )
         .await?;

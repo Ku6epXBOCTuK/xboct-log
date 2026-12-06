@@ -20,7 +20,7 @@ pub async fn close_task_detailed(db: &Db, id: &str, reason: ClosedReason) -> Res
         id,
         TaskPatch {
             status: Some(reason.status()),
-            closed_reason: Some(Some(reason)),
+            closed_reason: PatchField::value(reason),
             ..TaskPatch::default()
         },
     )

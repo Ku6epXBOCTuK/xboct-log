@@ -1,5 +1,5 @@
 use crate::ids::{ProjectId, TaskKey, fold_task_key_case};
-use crate::{AppError, Db, Result, find_scope_by_name};
+use crate::{AppError, Db, PatchField, Result, find_scope_by_name};
 
 fn is_bare_number(value: &str) -> bool {
     !value.is_empty() && value.chars().all(|character| character.is_ascii_digit())
@@ -310,17 +310,17 @@ async fn validate_scope(db: &Db, scope_id: i64, project_id: &str) -> Result<()> 
 pub async fn resolve_scope_ref(
     db: &Db,
     scope_id: Option<i64>,
-    scope: Option<Option<&str>>,
+    scope: PatchField<&str>,
     project_id: &str,
 ) -> Result<Option<i64>> {
     if let Some(id) = scope_id
-        && scope == Some(None)
+        && matches!(scope, PatchField::Null)
     {
         return Err(AppError::validation(format!(
             "scope is null, scope_id is {id}"
         )));
     }
-    let name = scope.flatten().map(str::trim);
+    let name = scope.get().copied().map(str::trim);
     let mut resolved = None;
     if let Some(name) = name {
         if name.is_empty() {

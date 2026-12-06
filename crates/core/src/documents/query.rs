@@ -311,9 +311,10 @@ pub async fn update_document(
         .to_string();
     let kind = patch.kind.unwrap_or(current.kind);
     let status = patch.status.unwrap_or(current.status);
-    let source_file = match &patch.source_file {
-        Some(value) => value.clone(),
-        None => current.source_file.clone(),
+    let source_file = if patch.source_file.is_set() {
+        patch.source_file.get().cloned()
+    } else {
+        current.source_file.clone()
     };
     let now = crate::common::monotonic_now_iso(&current.updated_at);
     let closed_at = match status {

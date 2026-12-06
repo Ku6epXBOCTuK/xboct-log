@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 
 async fn resolve(db: &Db, raw: &str) -> Result<DocumentId> {
     resolve_document_id(db, &DocumentIdRef::try_from(raw)?).await
@@ -283,4 +284,49 @@ async fn document_keys_are_accepted_everywhere() {
         .expect("next");
     assert_eq!(next.key, "LOG-DOC-2");
     let _ = &spa;
+}
+
+#[tokio::test]
+async fn an_explicit_null_clears_the_document_source_file() {
+    let db = open().await;
+    let doc = create_document(
+        &db,
+        "log",
+        DocumentKind::Adr,
+        "Decision",
+        "body",
+        Some("docs/original.md"),
+    )
+    .await
+    .expect("create");
+
+    let kept = update_document(
+        &db,
+        &doc.id,
+        &serde_json::from_value(json!({"title": "Renamed"})).expect("patch"),
+        None,
+    )
+    .await
+    .expect("keep");
+    assert_eq!(kept.source_file.as_deref(), Some("docs/original.md"));
+
+    let changed = update_document(
+        &db,
+        &doc.id,
+        &serde_json::from_value(json!({"source_file": "docs/next.md"})).expect("patch"),
+        None,
+    )
+    .await
+    .expect("change");
+    assert_eq!(changed.source_file.as_deref(), Some("docs/next.md"));
+
+    let cleared = update_document(
+        &db,
+        &doc.id,
+        &serde_json::from_value(json!({"source_file": null})).expect("patch"),
+        None,
+    )
+    .await
+    .expect("clear");
+    assert_eq!(cleared.source_file, None);
 }

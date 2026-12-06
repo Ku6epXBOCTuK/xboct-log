@@ -181,7 +181,7 @@ impl Op for DocumentsUpdate {
         if patch.status.is_some() {
             fields.push("status".to_string());
         }
-        if patch.source_file.is_some() {
+        if patch.source_file.is_set() {
             fields.push("source_file".to_string());
         }
         crate::change(

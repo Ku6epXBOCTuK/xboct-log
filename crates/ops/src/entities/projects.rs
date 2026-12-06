@@ -2,9 +2,9 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    AppError, IdempotencyKey, NewProject, OpName, Project, ProjectDetails, ProjectPatch,
-    ProjectWithCounts, Result, create_project, get_project, list_projects, normalize_repo,
-    project_details, project_with_counts, repo_error, update_project,
+    AppError, IdempotencyKey, NewProject, OpName, PatchField, Project, ProjectDetails,
+    ProjectPatch, ProjectWithCounts, Result, create_project, get_project, list_projects,
+    normalize_repo, project_details, project_with_counts, repo_error, update_project,
 };
 
 use crate::{Ctx, Items, Kind, Op};
@@ -212,7 +212,7 @@ pub struct PatchInput {
     #[schemars(
         description = "Git repository as host/owner/name; a full URL or SSH form is normalized. null clears it."
     )]
-    pub repo: Option<Option<String>>,
+    pub repo: PatchField<String>,
 }
 
 impl From<PatchInput> for ProjectPatch {

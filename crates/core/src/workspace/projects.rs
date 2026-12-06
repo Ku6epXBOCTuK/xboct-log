@@ -10,7 +10,7 @@ use sqlx::{FromRow, Row, SqliteConnection, sqlite::SqliteRow};
 use crate::common::{SqliteWriteResult, Status, count_by_status, now_iso};
 use crate::fetch::fetch_by_id;
 use crate::ids::{Prefix, ProjectId, ScopeId};
-use crate::{AppError, Db, Result};
+use crate::{AppError, Db, PatchField, Result};
 
 pub const INBOX_PROJECT_ID: &str = "inbox";
 pub const INBOX_PROJECT_PREFIX: &str = "INB";
@@ -40,7 +40,7 @@ pub struct NewProject {
 pub struct ProjectPatch {
     pub name: Option<String>,
     pub archived: Option<bool>,
-    pub repo: Option<Option<String>>,
+    pub repo: PatchField<String>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -360,13 +360,13 @@ pub async fn update_project(db: &Db, id: &str, patch: ProjectPatch) -> Result<Pr
         sets.push("name = ?");
         values.push(Some(name));
     }
-    if let Some(raw_repo) = patch.repo {
-        let raw = raw_repo.unwrap_or_default();
-        if let Some(message) = repo_error(&raw) {
+    if patch.repo.is_set() {
+        let raw = patch.repo.get().map(String::as_str).unwrap_or_default();
+        if let Some(message) = repo_error(raw) {
             return Err(AppError::validation(message));
         }
         sets.push("repo = ?");
-        values.push(normalize_repo(&raw));
+        values.push(normalize_repo(raw));
     }
     if let Some(archived) = patch.archived {
         sets.push("archived_at = ?");

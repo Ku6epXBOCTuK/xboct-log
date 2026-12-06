@@ -655,3 +655,30 @@ async fn records_the_epic_blocker_in_the_creation_activity() {
     assert!(fields.contains(&"status".to_string()));
     assert!(fields.contains(&"blocked_by".to_string()));
 }
+
+#[tokio::test]
+async fn an_explicit_null_clears_a_project_repo() {
+    let ctx = context().await;
+    let created = dispatch(
+        &ctx,
+        "projects_create",
+        json!({
+            "project_id": "rep",
+            "name": "Repo",
+            "prefix": "REP",
+            "repo": "host/owner/name"
+        }),
+    )
+    .await
+    .expect("create");
+    assert!(created["repo"].is_string());
+
+    let updated = dispatch(
+        &ctx,
+        "projects_update",
+        json!({"project_id": "rep", "patch": {"repo": null}}),
+    )
+    .await
+    .expect("update");
+    assert_eq!(updated["repo"], json!(null));
+}

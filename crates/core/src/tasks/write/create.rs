@@ -56,8 +56,8 @@ pub async fn prepare_task(db: &Db, input: NewTask) -> Result<PreparedTask> {
     };
     let fields = NormalizedTaskFields::from_values(TaskFieldValues {
         title: input.title.as_str(),
-        due_at: Some(input.due_at.as_ref().and_then(|value| value.as_deref())),
-        blocked_reason: Some(
+        due_at: PatchField::from_option(input.due_at.as_ref().and_then(|value| value.as_deref())),
+        blocked_reason: PatchField::from_option(
             input
                 .blocked_reason
                 .as_ref()
@@ -74,7 +74,7 @@ pub async fn prepare_task(db: &Db, input: NewTask) -> Result<PreparedTask> {
             .scope_id
             .as_ref()
             .and_then(|value| value.map(ScopeId::get)),
-        input.scope.as_ref().map(|value| value.as_deref()),
+        PatchField::from_nested(input.scope.as_ref().map(|value| value.as_deref())),
         input.project_id.as_str(),
     )
     .await?;
@@ -94,8 +94,8 @@ pub async fn prepare_task(db: &Db, input: NewTask) -> Result<PreparedTask> {
         tags,
         estimate,
         assignee,
-        due_at: fields.due_at.flatten(),
-        blocked_reason: fields.blocked_reason.flatten(),
+        due_at: fields.due_at.into_option(),
+        blocked_reason: fields.blocked_reason.into_option(),
         closed_at: status.is_closed().then_some(now),
     })
 }

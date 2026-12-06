@@ -47,7 +47,7 @@ pub use common::fetch;
 pub use common::ids;
 pub use common::op_name;
 pub use common::pagination;
-pub use common::patch::Overlay;
+pub use common::patch::{Overlay, PatchField};
 pub use common::query;
 pub use config::{BackupConfig, Config, ConfigError};
 pub use db::{Db, Tx};

@@ -2,8 +2,8 @@ use super::*;
 
 pub(crate) struct TaskFieldValues<'a> {
     pub title: &'a str,
-    pub due_at: Option<Option<&'a str>>,
-    pub blocked_reason: Option<Option<&'a str>>,
+    pub due_at: PatchField<&'a str>,
+    pub blocked_reason: PatchField<&'a str>,
     pub status: Status,
     pub is_epic: bool,
     pub epic_id: Option<&'a TaskKey>,
@@ -11,8 +11,8 @@ pub(crate) struct TaskFieldValues<'a> {
 
 pub(crate) struct NormalizedTaskFields {
     pub title: String,
-    pub due_at: Option<Option<String>>,
-    pub blocked_reason: Option<Option<String>>,
+    pub due_at: PatchField<String>,
+    pub blocked_reason: PatchField<String>,
 }
 
 impl NormalizedTaskFields {
@@ -29,11 +29,14 @@ impl NormalizedTaskFields {
 
         Ok(Self {
             title: title.to_string(),
-            due_at: values.due_at.map(normalize_due_date).transpose()?,
+            due_at: values
+                .due_at
+                .try_map(|raw| normalize_due_date(Some(raw)))?
+                .flatten(),
             blocked_reason: values
                 .blocked_reason
-                .map(|raw| {
-                    let reason = empty_to_null(raw);
+                .try_map(|raw| {
+                    let reason = empty_to_null(Some(raw));
                     if let Some(reason) = &reason {
                         if reason.chars().count() > BLOCKED_REASON_MAX_LENGTH {
                             return Err(AppError::validation(format!(
@@ -48,8 +51,8 @@ impl NormalizedTaskFields {
                         }
                     }
                     Ok(reason)
-                })
-                .transpose()?,
+                })?
+                .flatten(),
         })
     }
 }
