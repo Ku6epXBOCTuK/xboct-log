@@ -309,7 +309,7 @@ pub async fn update_plan(
     if let Some(expected) = expected_updated_at
         && expected != current.updated_at
     {
-        return Err(AppError::conflict(format!(
+        return Err(AppError::stale(format!(
             "plan {id} changed since {expected}"
         )));
     }

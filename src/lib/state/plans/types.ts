@@ -16,6 +16,13 @@ export type PlanStatusFilter = "all" | "active" | "closed";
 
 export type PlanField = "key" | "name" | "description";
 
+export interface PlanFieldEdit {
+	planId: string;
+	field: PlanField;
+	draft: string;
+	version: string;
+}
+
 export interface PlanData {
 	data: DataLayer;
 	plans: EntityCollection<PlanWithCounts>;
@@ -42,11 +49,10 @@ export interface PlansState {
 	editingNote: string | null;
 	editingVersion: string | null;
 	editDraft: string;
-	editedField: PlanField | null;
-	editPlanId: string | null;
-	fieldDraft: string;
+	fieldEdit: PlanFieldEdit | null;
 	fieldSaving: boolean;
 	fieldFailed: boolean;
+	fieldConflict: boolean;
 	selectedDocument: string;
 	dragKey: string | null;
 	loaded: boolean;
@@ -56,6 +62,7 @@ export interface PlansState {
 	openFailed: boolean;
 	statusSaving: boolean;
 	statusFailed: boolean;
+	statusConflict: boolean;
 	itemFailed: boolean;
 	reorderFailed: boolean;
 	documentFailed: boolean;

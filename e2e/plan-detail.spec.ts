@@ -156,6 +156,121 @@ test("a failed plan field save keeps the draft and shows the error", async ({
 	).toBeVisible();
 });
 
+test("a stale field edit rereads the plan and keeps the draft", async ({
+	page,
+	request,
+}) => {
+	const name = `UI Stale ${suffix}`;
+	const plan = await callTool(request, "plans_create", { name });
+	const remote = `Remote ${name}`;
+	const draft = `Draft ${name}`;
+
+	await page.goto("/plans");
+	await page
+		.locator(".plan-row")
+		.filter({ hasText: name })
+		.getByRole("button")
+		.first()
+		.click();
+	await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+
+	await page.getByRole("button", { name: "Edit plan name" }).click();
+	const input = page.getByRole("textbox", {
+		name: "Plan name",
+		exact: true,
+	});
+	await input.fill(draft);
+	await callTool(request, "plans_update", {
+		plan_id: plan.id,
+		patch: { name: remote },
+	});
+	await input.press("Enter");
+
+	await expect(
+		page.getByText("The plan changed elsewhere.", { exact: false }),
+	).toBeVisible();
+	await expect(input).toHaveValue(draft);
+	const stored = await callTool(request, "plans_get", { plan_id: plan.id });
+	expect(stored.name).toBe(remote);
+
+	await input.press("Enter");
+	await expect(
+		page.getByRole("heading", { name: draft, exact: true }),
+	).toBeVisible();
+	const saved = await callTool(request, "plans_get", { plan_id: plan.id });
+	expect(saved.name).toBe(draft);
+});
+
+test("a stale status change rereads the plan and accepts a retry", async ({
+	page,
+	request,
+}) => {
+	const name = `UI Status Stale ${suffix}`;
+	const plan = await callTool(request, "plans_create", { name });
+
+	await page.goto("/plans");
+	await page
+		.locator(".plan-row")
+		.filter({ hasText: name })
+		.getByRole("button")
+		.first()
+		.click();
+	const status = page.getByRole("button", { name: "Plan status" });
+	await expect(status).toContainText("Backlog");
+
+	await status.click();
+	await callTool(request, "plans_update", {
+		plan_id: plan.id,
+		patch: { status: "active" },
+	});
+	await page.getByRole("option", { name: "Done" }).click();
+
+	await expect(
+		page.getByText("The plan changed elsewhere.", { exact: false }),
+	).toBeVisible();
+	await expect(status).toContainText("Active");
+	const stored = await callTool(request, "plans_get", { plan_id: plan.id });
+	expect(stored.status).toBe("active");
+
+	await status.click();
+	await page.getByRole("option", { name: "Done" }).click();
+	await expect(status).toContainText("Done");
+	const saved = await callTool(request, "plans_get", { plan_id: plan.id });
+	expect(saved.status).toBe("done");
+});
+
+test("a taken plan id shows the key error, not a stale warning", async ({
+	page,
+	request,
+}) => {
+	const first = `UI Key First ${suffix}`;
+	const second = `UI Key Second ${suffix}`;
+	const taken = await callTool(request, "plans_create", { name: first });
+	await callTool(request, "plans_create", { name: second });
+
+	await page.goto("/plans");
+	await page
+		.locator(".plan-row")
+		.filter({ hasText: second })
+		.getByRole("button")
+		.first()
+		.click();
+	await expect(
+		page.getByRole("heading", { name: second, exact: true }),
+	).toBeVisible();
+
+	await page.locator(".plan-key-button").click();
+	const input = page.getByRole("textbox", { name: "Plan id" });
+	await input.fill(taken.key);
+	await input.press("Enter");
+
+	await expect(page.getByText("Use a free PL-NUMBER id")).toBeVisible();
+	await expect(
+		page.getByText("The plan changed elsewhere.", { exact: false }),
+	).toHaveCount(0);
+	await expect(input).toHaveValue(taken.key);
+});
+
 test("a plan is deleted and restored from the plans page", async ({
 	page,
 	request,

@@ -7,11 +7,13 @@
 
 	interface Props {
 		value: PlanStatus;
+		version: string;
 		saving?: boolean;
-		onchange: (status: PlanStatus) => void;
+		onchange: (status: PlanStatus, version: string) => void;
 	}
 
-	let { value, saving = false, onchange }: Props = $props();
+	let { value, version, saving = false, onchange }: Props = $props();
+	let openedVersion = $state("");
 
 	const options: { value: PlanStatus; label: string }[] = [
 		{ value: "backlog", label: "Backlog" },
@@ -23,7 +25,10 @@
 	const select = createSelect<(typeof options)[number]>({
 		items: () => options,
 		getLabel: (option) => option.label,
-		onPick: (option) => onchange(option.value),
+		onOpen: () => {
+			openedVersion = version;
+		},
+		onPick: (option) => onchange(option.value, openedVersion),
 	});
 
 	const labelOf = (status: PlanStatus) =>

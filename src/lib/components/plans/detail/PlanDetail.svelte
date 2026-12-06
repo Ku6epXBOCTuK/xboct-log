@@ -29,6 +29,7 @@
 				draft={store.fieldDraft}
 				saving={store.fieldSaving}
 				failed={store.fieldFailed}
+				conflict={store.fieldConflict}
 				oninput={(value) => store.setFieldDraft(value)}
 				onsave={() => void store.saveEdit()}
 				ondiscard={() => store.cancelEdit()}
@@ -46,8 +47,9 @@
 		{/if}
 		<PlanStatusSelect
 			value={plan.status}
+			version={plan.updated_at}
 			saving={store.statusSaving}
-			onchange={(status) => void store.changeStatus(status)}
+			onchange={(status, version) => void store.changeStatus(status, version)}
 		/>
 		<PlanKeyEditor {store} {plan} />
 		<Button
@@ -61,7 +63,11 @@
 		</Button>
 	</header>
 	<ErrorNote
-		message={store.statusFailed ? "Could not change the plan status" : null}
+		message={store.statusConflict
+			? "The plan changed elsewhere. Check its status and choose again."
+			: store.statusFailed
+				? "Could not change the plan status"
+				: null}
 	/>
 	<ErrorNote
 		message={store.deleteFailed ? "Could not delete the plan" : null}
@@ -86,6 +92,7 @@
 			draft={store.fieldDraft}
 			saving={store.fieldSaving}
 			failed={store.fieldFailed}
+			conflict={store.fieldConflict}
 			oninput={(value) => store.setFieldDraft(value)}
 			onsave={() => void store.saveEdit()}
 			ondiscard={() => store.cancelEdit()}

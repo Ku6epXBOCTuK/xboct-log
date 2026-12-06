@@ -2,21 +2,30 @@
 	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
 	import TextArea from "@ku6epxboctuk/ui-kit/components/TextArea.svelte";
 	import TextInput from "@ku6epxboctuk/ui-kit/components/TextInput.svelte";
-	import type { PlanField } from "#lib/state/plans/plans.svelte.ts";
 	import { onMount } from "svelte";
+	import type { PlanField } from "#lib/state/plans/plans.svelte.ts";
 
 	interface Props {
 		field: PlanField;
 		draft: string;
 		saving: boolean;
 		failed: boolean;
+		conflict?: boolean;
 		oninput: (value: string) => void;
 		onsave: () => void;
 		ondiscard: () => void;
 	}
 
-	let { field, draft, saving, failed, oninput, onsave, ondiscard }: Props =
-		$props();
+	let {
+		field,
+		draft,
+		saving,
+		failed,
+		conflict = false,
+		oninput,
+		onsave,
+		ondiscard,
+	}: Props = $props();
 
 	const CONFIG: Record<
 		PlanField,
@@ -105,7 +114,12 @@
 		</Button>
 		<Button type="button" disabled={saving} onclick={ondiscard}>Cancel</Button>
 	</div>
-	{#if failed}
+	{#if conflict}
+		<p class="item-error">
+			The plan changed elsewhere. Your text is kept. Check the current value and
+			save again.
+		</p>
+	{:else if failed}
 		<p class="item-error">{config.error}</p>
 	{/if}
 </form>

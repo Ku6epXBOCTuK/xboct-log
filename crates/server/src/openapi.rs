@@ -46,6 +46,7 @@ pub fn document() -> Value {
             "properties": {
                 "kind": {"type": "string"},
                 "message": {"type": "string"},
+                "reason": {"type": "string"},
             },
             "required": ["kind", "message"],
         }),

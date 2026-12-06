@@ -19,6 +19,7 @@
 		draft={store.fieldDraft}
 		saving={store.fieldSaving}
 		failed={store.fieldFailed}
+		conflict={store.fieldConflict}
 		oninput={(value) => store.setFieldDraft(value)}
 		onsave={() => void store.saveEdit()}
 		ondiscard={() => store.cancelEdit()}

@@ -14,13 +14,19 @@ const RETRY_DELAYS_MS = [300, 900] as const;
 export class ApiError extends Error {
 	readonly status: number;
 	readonly kind: string;
+	readonly reason?: string;
 
-	constructor(status: number, kind: string, message: string) {
+	constructor(status: number, kind: string, message: string, reason?: string) {
 		super(message);
 		this.name = "ApiError";
 		this.status = status;
 		this.kind = kind;
+		this.reason = reason;
 	}
+}
+
+export function isStaleWrite(error: unknown): boolean {
+	return error instanceof ApiError && error.reason === "stale_version";
 }
 
 function delay(ms: number): Promise<void> {
@@ -101,7 +107,12 @@ type Answer<T> =
 export function unwrap<T>(answer: Answer<T>): T {
 	const { data, error, response } = answer;
 	if (error !== undefined) {
-		throw new ApiError(response.status, error.kind, error.message);
+		throw new ApiError(
+			response.status,
+			error.kind,
+			error.message,
+			error.reason,
+		);
 	}
 	if (data === undefined) {
 		throw new ApiError(response.status, "empty", "the server returned no body");

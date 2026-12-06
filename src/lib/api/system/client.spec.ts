@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { canRetry, createTimedFetch } from "#lib/api/system/client.ts";
+import {
+	ApiError,
+	canRetry,
+	createTimedFetch,
+	isStaleWrite,
+	unwrap,
+} from "#lib/api/system/client.ts";
 import { watchReachability } from "#lib/client/reachability.ts";
 
 const URL = "http://localhost/api/tasks_list";
@@ -130,5 +136,42 @@ describe("createTimedFetch", () => {
 		).rejects.toMatchObject({ name: "TimeoutError" });
 		expect(base).toHaveBeenCalledTimes(1);
 		expect(events).toEqual([false]);
+	});
+});
+
+describe("unwrap", () => {
+	it("keeps the stale reason on a conflict error", () => {
+		let thrown: unknown;
+		try {
+			unwrap({
+				error: {
+					kind: "conflict",
+					message: "plan changed",
+					reason: "stale_version",
+				},
+				response: new Response(null, { status: 409 }),
+			});
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(ApiError);
+		expect(isStaleWrite(thrown)).toBe(true);
+		expect(thrown).toMatchObject({ status: 409, reason: "stale_version" });
+	});
+
+	it("does not classify a duplicate key conflict as stale", () => {
+		let thrown: unknown;
+		try {
+			unwrap({
+				error: { kind: "conflict", message: "PL-1 is taken" },
+				response: new Response(null, { status: 409 }),
+			});
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(isStaleWrite(thrown)).toBe(false);
+		expect(thrown).toMatchObject({ status: 409, kind: "conflict" });
 	});
 });

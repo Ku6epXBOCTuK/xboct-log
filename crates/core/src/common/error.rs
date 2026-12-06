@@ -12,6 +12,8 @@ pub enum AppError {
     #[error("{0}")]
     Conflict(String),
     #[error("{0}")]
+    Stale(String),
+    #[error("{0}")]
     Unexpected(String),
 }
 
@@ -20,7 +22,7 @@ impl AppError {
         match self {
             Self::Validation(_) => AppErrorKind::Validation,
             Self::NotFound(_) => AppErrorKind::NotFound,
-            Self::Conflict(_) => AppErrorKind::Conflict,
+            Self::Conflict(_) | Self::Stale(_) => AppErrorKind::Conflict,
             Self::Unexpected(_) => AppErrorKind::Unexpected,
         }
     }
@@ -39,7 +41,15 @@ impl AppError {
             Self::Validation(message)
             | Self::NotFound(message)
             | Self::Conflict(message)
+            | Self::Stale(message)
             | Self::Unexpected(message) => message,
+        }
+    }
+
+    pub fn reason(&self) -> Option<&'static str> {
+        match self {
+            Self::Stale(_) => Some("stale_version"),
+            _ => None,
         }
     }
 
@@ -53,6 +63,10 @@ impl AppError {
 
     pub fn conflict(message: impl Into<String>) -> Self {
         Self::Conflict(message.into())
+    }
+
+    pub fn stale(message: impl Into<String>) -> Self {
+        Self::Stale(message.into())
     }
 
     pub fn unexpected(message: impl Into<String>) -> Self {
@@ -177,6 +191,10 @@ mod tests {
         assert_eq!(AppError::unexpected("x").status().as_u16(), 500);
         assert_eq!(AppError::unexpected("x").kind(), AppErrorKind::Unexpected);
         assert_eq!(AppError::validation("x").message(), "x");
+        assert_eq!(AppError::stale("x").status().as_u16(), 409);
+        assert_eq!(AppError::stale("x").kind(), AppErrorKind::Conflict);
+        assert_eq!(AppError::stale("x").reason(), Some("stale_version"));
+        assert_eq!(AppError::conflict("x").reason(), None);
     }
 
     #[test]

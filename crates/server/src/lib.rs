@@ -115,10 +115,13 @@ fn ok_response(value: serde_json::Value) -> Response {
 fn error_response(error: &AppError) -> Response {
     let status =
         StatusCode::from_u16(error.status().as_u16()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "kind": error.kind(),
         "message": error.message(),
     });
+    if let Some(reason) = error.reason() {
+        body["reason"] = serde_json::json!(reason);
+    }
     (status, Json(body)).into_response()
 }
 

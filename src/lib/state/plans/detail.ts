@@ -3,10 +3,12 @@ import {
 	getPlan,
 	listDeletedPlanNotes,
 	listPlanNotes,
+	type Plan,
 	type PlanPatchInput,
 	type PlanStatus,
 	updatePlan,
 } from "#lib/api/plans/plans.ts";
+import { isStaleWrite } from "#lib/api/system/client.ts";
 import { getTasks } from "#lib/api/tasks/tasks.ts";
 import { dataKey } from "#lib/data/data.svelte.ts";
 import { listedPlan, withCounts } from "./helpers.ts";
@@ -18,25 +20,31 @@ const ZERO_COUNTS = {
 	closed_tasks_count: 0,
 };
 
+type PatchResult =
+	| { kind: "ok"; plan: Plan }
+	| { kind: "stale"; plan: Plan }
+	| { kind: "failed" };
+
 export function createPlanDetail(
 	state: PlansState,
 	store: PlanData,
 	onMutate?: () => void,
 ) {
 	function resetEdit(): void {
-		state.editedField = null;
-		state.editPlanId = null;
-		state.fieldDraft = "";
+		state.fieldEdit = null;
 		state.fieldFailed = false;
+		state.fieldConflict = false;
 	}
 
 	function clearDetail(): void {
 		state.selectedId = null;
 		resetEdit();
+		state.statusFailed = false;
+		state.statusConflict = false;
 	}
 
 	async function loadDetail(id: string, force = false): Promise<void> {
-		const editPlanIdAtStart = state.editPlanId;
+		const editAtStart = state.fieldEdit;
 		try {
 			await Promise.all([
 				store.data.load(
@@ -89,7 +97,11 @@ export function createPlanDetail(
 					force,
 				),
 			]);
-			if (state.editPlanId === editPlanIdAtStart && editPlanIdAtStart !== id)
+			if (
+				state.fieldEdit === editAtStart &&
+				editAtStart !== null &&
+				editAtStart.planId !== id
+			)
 				resetEdit();
 			state.failed = false;
 		} catch {
@@ -102,7 +114,34 @@ export function createPlanDetail(
 		return id === null ? undefined : store.plans.get(id);
 	}
 
-	async function changeStatus(status: PlanStatus): Promise<void> {
+	async function patchPlan(
+		id: string,
+		patch: NonNullable<PlanPatchInput["patch"]>,
+		version: string,
+	): Promise<PatchResult> {
+		try {
+			const plan = await updatePlan({
+				plan_id: id,
+				patch,
+				expected_updated_at: version,
+			});
+			return { kind: "ok", plan };
+		} catch (error) {
+			if (!isStaleWrite(error)) return { kind: "failed" };
+			try {
+				const fresh = await getPlan({ plan_id: id });
+				store.plans.put(listedPlan(fresh));
+				return { kind: "stale", plan: fresh };
+			} catch {
+				return { kind: "failed" };
+			}
+		}
+	}
+
+	async function changeStatus(
+		status: PlanStatus,
+		version: string,
+	): Promise<void> {
 		const current = activePlan();
 		if (
 			current === undefined ||
@@ -111,19 +150,19 @@ export function createPlanDetail(
 		)
 			return;
 		const id = current.id;
-		const previous = current.status;
 		state.statusSaving = true;
 		state.statusFailed = false;
+		state.statusConflict = false;
 		try {
-			const updated = await updatePlan({ plan_id: id, patch: { status } });
-			store.plans.put(withCounts(updated, ZERO_COUNTS));
-			onMutate?.();
-		} catch {
-			const stale = store.plans.get(id);
-			if (stale !== undefined) {
-				store.plans.put({ ...stale, status: previous });
+			const result = await patchPlan(id, { status }, version);
+			if (result.kind === "ok") {
+				store.plans.put(withCounts(result.plan, ZERO_COUNTS));
+				onMutate?.();
+			} else if (result.kind === "stale") {
+				state.statusConflict = true;
+			} else {
+				state.statusFailed = true;
 			}
-			state.statusFailed = true;
 		} finally {
 			state.statusSaving = false;
 		}
@@ -146,10 +185,14 @@ export function createPlanDetail(
 	function startEdit(field: PlanField): void {
 		const plan = activePlan();
 		if (plan === undefined || state.fieldSaving) return;
-		state.editedField = field;
-		state.editPlanId = plan.id;
-		state.fieldDraft = plan[field];
+		state.fieldEdit = {
+			planId: plan.id,
+			field,
+			draft: plan[field],
+			version: plan.updated_at,
+		};
 		state.fieldFailed = false;
+		state.fieldConflict = false;
 	}
 
 	function cancelEdit(): void {
@@ -158,32 +201,43 @@ export function createPlanDetail(
 	}
 
 	async function saveEdit(): Promise<void> {
+		const edit = state.fieldEdit;
 		const plan = activePlan();
-		if (plan === undefined || state.editedField === null || state.fieldSaving)
+		if (
+			edit === null ||
+			plan === undefined ||
+			edit.planId !== plan.id ||
+			state.fieldSaving
+		)
 			return;
-		const id = plan.id;
-		const field = state.editedField;
-		const value = state.fieldDraft.trim();
-		if (field !== "description" && value === "") {
+		const value = edit.draft.trim();
+		if (edit.field !== "description" && value === "") {
 			state.fieldFailed = true;
 			return;
 		}
-		if (value === plan[field]) {
+		if (value === plan[edit.field]) {
 			resetEdit();
 			return;
 		}
 		state.fieldSaving = true;
 		state.fieldFailed = false;
+		state.fieldConflict = false;
 		try {
-			const updated = await updatePlan({
-				plan_id: id,
-				patch: patchFor(field, value),
-			});
-			resetEdit();
-			store.plans.put(withCounts(updated, ZERO_COUNTS));
-			onMutate?.();
-		} catch {
-			state.fieldFailed = true;
+			const result = await patchPlan(
+				plan.id,
+				patchFor(edit.field, value),
+				edit.version,
+			);
+			if (result.kind === "ok") {
+				resetEdit();
+				store.plans.put(withCounts(result.plan, ZERO_COUNTS));
+				onMutate?.();
+			} else if (result.kind === "stale") {
+				state.fieldEdit = { ...edit, version: result.plan.updated_at };
+				state.fieldConflict = true;
+			} else {
+				state.fieldFailed = true;
+			}
 		} finally {
 			state.fieldSaving = false;
 		}

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "#lib/api/system/client.ts";
 import type { Document } from "#lib/api/plans/documents.ts";
 import type { Plan, PlanNote, PlanWithCounts } from "#lib/api/plans/plans.ts";
 import { createDataLayer } from "#lib/data/data.svelte.ts";
@@ -197,8 +198,13 @@ describe("plan store mutations", () => {
 			}),
 		);
 
-		await store.changeStatus("done");
+		await store.changeStatus("done", DATE);
 
+		expect(updatePlan).toHaveBeenCalledWith({
+			plan_id: "PL-1",
+			patch: { status: "done" },
+			expected_updated_at: DATE,
+		});
 		expect(store.detail?.status).toBe("done");
 		expect(store.detail?.updated_at).toBe("2026-02-02T00:00:00.000Z");
 		expect(store.plans[0]?.status).toBe("done");
@@ -207,12 +213,12 @@ describe("plan store mutations", () => {
 		expect(getPlans).not.toHaveBeenCalled();
 	});
 
-	it("reverts the optimistic status when the write fails", async () => {
+	it("keeps the status and reports a failed write", async () => {
 		const onMutate = vi.fn();
 		const store = await loaded(onMutate);
 		updatePlan.mockRejectedValue(new Error("offline"));
 
-		await store.changeStatus("done");
+		await store.changeStatus("done", DATE);
 
 		expect(store.detail?.status).toBe("backlog");
 		expect(store.plans[0]?.status).toBe("backlog");
@@ -236,9 +242,115 @@ describe("plan store mutations", () => {
 		expect(store.detail?.tasks_count).toBe(2);
 		expect(store.plans[0]?.name).toBe("Renamed");
 		expect(store.editedField).toBeNull();
+		expect(updatePlan).toHaveBeenCalledWith({
+			plan_id: "PL-1",
+			patch: { name: "Renamed" },
+			expected_updated_at: DATE,
+		});
 		expect(onMutate).toHaveBeenCalledTimes(1);
 		expect(getPlans).not.toHaveBeenCalled();
 		expect(getPlan).not.toHaveBeenCalled();
+	});
+
+	function staleError(): ApiError {
+		return new ApiError(409, "conflict", "plan PL-1 changed", "stale_version");
+	}
+
+	it("a stale field save rereads the plan, keeps the draft and retries with the new version", async () => {
+		const onMutate = vi.fn();
+		const store = await loaded(onMutate);
+		const remote = plan("PL-1", {
+			name: "Remote",
+			updated_at: "2026-03-03T00:00:00.000Z",
+		});
+		updatePlan
+			.mockRejectedValueOnce(staleError())
+			.mockResolvedValueOnce(plan("PL-1", { name: "Draft" }));
+		getPlan.mockResolvedValueOnce(listed(remote));
+
+		store.startEdit("name");
+		store.setFieldDraft("Draft");
+		await store.saveEdit();
+
+		expect(getPlan).toHaveBeenCalledWith({ plan_id: "PL-1" });
+		expect(store.detail?.name).toBe("Remote");
+		expect(store.editedField).toBe("name");
+		expect(store.fieldDraft).toBe("Draft");
+		expect(store.fieldConflict).toBe(true);
+		expect(store.fieldFailed).toBe(false);
+		expect(onMutate).not.toHaveBeenCalled();
+
+		await store.saveEdit();
+
+		expect(updatePlan).toHaveBeenLastCalledWith({
+			plan_id: "PL-1",
+			patch: { name: "Draft" },
+			expected_updated_at: remote.updated_at,
+		});
+		expect(store.editedField).toBeNull();
+		expect(store.fieldConflict).toBe(false);
+		expect(onMutate).toHaveBeenCalledTimes(1);
+	});
+
+	it("a duplicate plan id stays a field failure, not a stale edit", async () => {
+		const store = await loaded();
+		updatePlan.mockRejectedValueOnce(
+			new ApiError(409, "conflict", "plan key PL-99 already in use"),
+		);
+
+		store.startEdit("key");
+		store.setFieldDraft("PL-99");
+		await store.saveEdit();
+
+		expect(getPlan).not.toHaveBeenCalled();
+		expect(store.fieldFailed).toBe(true);
+		expect(store.fieldConflict).toBe(false);
+		expect(store.fieldDraft).toBe("PL-99");
+	});
+
+	it("a failed reread after a stale write reports a field failure", async () => {
+		const store = await loaded();
+		updatePlan.mockRejectedValueOnce(staleError());
+		getPlan.mockRejectedValueOnce(new Error("offline"));
+
+		store.startEdit("name");
+		store.setFieldDraft("Draft");
+		await store.saveEdit();
+
+		expect(store.fieldFailed).toBe(true);
+		expect(store.fieldConflict).toBe(false);
+		expect(store.fieldDraft).toBe("Draft");
+	});
+
+	it("a stale status write rereads the plan and accepts a retry", async () => {
+		const onMutate = vi.fn();
+		const store = await loaded(onMutate);
+		const remote = plan("PL-1", {
+			status: "active",
+			updated_at: "2026-03-03T00:00:00.000Z",
+		});
+		updatePlan
+			.mockRejectedValueOnce(staleError())
+			.mockResolvedValueOnce(plan("PL-1", { status: "done" }));
+		getPlan.mockResolvedValueOnce(listed(remote));
+
+		await store.changeStatus("done", DATE);
+
+		expect(store.detail?.status).toBe("active");
+		expect(store.statusConflict).toBe(true);
+		expect(store.statusFailed).toBe(false);
+		expect(onMutate).not.toHaveBeenCalled();
+
+		await store.changeStatus("done", remote.updated_at);
+
+		expect(updatePlan).toHaveBeenLastCalledWith({
+			plan_id: "PL-1",
+			patch: { status: "done" },
+			expected_updated_at: remote.updated_at,
+		});
+		expect(store.detail?.status).toBe("done");
+		expect(store.statusConflict).toBe(false);
+		expect(onMutate).toHaveBeenCalledTimes(1);
 	});
 
 	it("a detail read that resolves after a save cannot overwrite the saved name", async () => {
