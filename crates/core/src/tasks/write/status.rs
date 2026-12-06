@@ -171,7 +171,7 @@ pub(crate) async fn sync_blocking_status(
                 from: status,
                 to: Status::Blocked,
             });
-        } else if status == Status::Blocked && blocked_from.is_some() {
+        } else if status == Status::Blocked {
             let restored = blocked_from
                 .as_deref()
                 .map(|value| Status::parse_db(value, &format!("task {}", key.as_str())))
