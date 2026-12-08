@@ -193,7 +193,7 @@ async fn database() -> Db {
     ];
     for (
         id,
-        key,
+        _key,
         project,
         number,
         title,
@@ -213,10 +213,9 @@ async fn database() -> Db {
     ) in tasks
     {
         sqlx::query(
-			"INSERT INTO tasks (id, key, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, source_file, assignee, estimate, due_at, created_at, updated_at, closed_at, closed_reason, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, source_file, assignee, estimate, due_at, created_at, updated_at, closed_at, closed_reason, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		)
 		.bind(id)
-		.bind(key)
 		.bind(project)
 		.bind(number)
 		.bind(title)

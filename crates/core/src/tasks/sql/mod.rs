@@ -16,8 +16,8 @@ use crate::query::{FieldSelection, push_in_text, push_like, push_not_in_text};
 const SEARCH_COLUMNS: [&str; 4] = [
     "ULOWER(tasks.title)",
     "ULOWER(tasks.description)",
-    "ULOWER(tasks.key)",
-    "ULOWER((SELECT key FROM tasks epic WHERE epic.id = tasks.epic_id))",
+    "ULOWER(keys.key)",
+    "ULOWER((SELECT key FROM task_keys WHERE task_id = tasks.epic_id))",
 ];
 
 fn push_and(qb: &mut QueryBuilder<Sqlite>, first: &mut bool) {
@@ -109,7 +109,7 @@ fn push_exact(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) -> bool {
         if !first {
             qb.push(" OR ");
         }
-        push_in_text(qb, "ULOWER(tasks.key)", &ids);
+        push_in_text(qb, "ULOWER(keys.key)", &ids);
     }
     qb.push(")");
     true
@@ -125,13 +125,13 @@ fn push_blocking_filter(qb: &mut QueryBuilder<Sqlite>, column: &str, value: &str
     } else {
         ("target_task_id", "source_task_id")
     };
-    qb.push("tasks.key IN (SELECT t.key FROM tasks t WHERE t.id IN (SELECT ")
+    qb.push("tasks.id IN (SELECT keys.task_id FROM task_links l JOIN task_keys keys ON keys.task_id = l.")
         .push(target)
-        .push(" FROM task_links WHERE link_type = 'blocks' AND ")
+        .push(" WHERE l.link_type = 'blocks' AND l.")
         .push(source)
-        .push(" IN (SELECT id FROM tasks WHERE key = ");
+        .push(" IN (SELECT task_id FROM task_keys WHERE key = ");
     push_task_ref(qb, value);
-    qb.push(" AND deleted_at IS NULL)))");
+    qb.push(" AND deleted_at IS NULL))");
 }
 
 fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
@@ -233,7 +233,7 @@ fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
                 .collect();
             if !refs.is_empty() {
                 push_and(qb, &mut first);
-                qb.push("tasks.epic_id IN (SELECT id FROM tasks epic WHERE epic.key IN (");
+                qb.push("tasks.epic_id IN (SELECT task_id FROM task_keys WHERE key IN (");
                 let mut separated = qb.separated(", ");
                 for value in refs {
                     separated.push_bind(value);
@@ -380,6 +380,7 @@ fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
 }
 
 fn push_from(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
+    qb.push(" LEFT JOIN task_keys keys ON keys.task_id = tasks.id");
     if filters.include_project == Some(true) || filters.project_archived.is_some() {
         qb.push(" LEFT JOIN projects ON tasks.project_id = projects.id");
     }
@@ -401,25 +402,25 @@ fn push_order(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
         Sort::Priority => {
             push_priority_rank(qb)
                 .push(order)
-                .push(", tasks.updated_at DESC, tasks.key ASC");
+                .push(", tasks.updated_at DESC, keys.key ASC");
         }
         Sort::Status => {
-            push_status_rank(qb).push(order).push(", tasks.key ASC");
+            push_status_rank(qb).push(order).push(", keys.key ASC");
         }
         Sort::Project => {
             qb.push("(SELECT name FROM projects WHERE id = tasks.project_id) ")
                 .push(order)
-                .push(", tasks.number ASC, tasks.key ASC");
+                .push(", tasks.number ASC, keys.key ASC");
         }
         Sort::Number => {
             qb.push("tasks.number ")
                 .push(order)
-                .push(", tasks.project_id ASC, tasks.key ASC");
+                .push(", tasks.project_id ASC, keys.key ASC");
         }
         Sort::Title => {
             qb.push("ULOWER(tasks.title) ")
                 .push(order)
-                .push(", tasks.key ASC");
+                .push(", keys.key ASC");
         }
         Sort::PlanPosition => {
             qb.push("(SELECT pi.position FROM plan_items pi WHERE pi.task_id = tasks.id AND pi.plan_id = ")
@@ -431,22 +432,22 @@ fn push_order(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
                 )
                 .push(") ")
                 .push(order)
-                .push(", tasks.key ASC");
+                .push(", keys.key ASC");
         }
         Sort::ClosedAt => {
             qb.push("(tasks.closed_at IS NULL) ASC, tasks.closed_at ")
                 .push(order)
-                .push(", tasks.key ASC");
+                .push(", keys.key ASC");
         }
         Sort::CreatedAt => {
             qb.push("tasks.created_at ")
                 .push(order)
-                .push(", tasks.key ASC");
+                .push(", keys.key ASC");
         }
         Sort::UpdatedAt => {
             qb.push("tasks.updated_at ")
                 .push(order)
-                .push(", tasks.key ASC");
+                .push(", keys.key ASC");
         }
     }
 }

@@ -41,7 +41,7 @@ pub async fn close_task(db: &Db, id: &str, reason: ClosedReason) -> Result<Close
 
 pub(crate) async fn list_blocked_by(db: &Db, key: &str) -> Result<Vec<TaskKey>> {
     let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT tasks.key FROM task_links l JOIN tasks ON tasks.id = l.source_task_id WHERE l.link_type = 'blocks' AND l.target_task_id = (SELECT id FROM tasks target WHERE target.key = ?) AND tasks.deleted_at IS NULL",
+        "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) FROM task_links l JOIN tasks ON tasks.id = l.source_task_id WHERE l.link_type = 'blocks' AND l.target_task_id = (SELECT task_id FROM task_keys WHERE key = ?) AND tasks.deleted_at IS NULL",
     )
     .bind(key)
     .fetch_all(db.pool())
@@ -67,7 +67,7 @@ pub async fn delete_task(db: &Db, id: &str) -> Result<Deleted> {
         ));
     }
     let children: Vec<(String,)> = sqlx::query_as(
-        "SELECT key FROM tasks WHERE epic_id = (SELECT id FROM tasks epic WHERE epic.key = ?) AND deleted_at IS NULL",
+        "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) FROM tasks WHERE epic_id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL",
     )
     .bind(target.as_str())
     .fetch_all(db.pool())
@@ -77,20 +77,20 @@ pub async fn delete_task(db: &Db, id: &str) -> Result<Deleted> {
     let mut tx = db.begin().await?;
     let affected = blocking_downstream(&mut tx, std::slice::from_ref(&target)).await?;
     sqlx::query(
-        "UPDATE tasks SET epic_id = NULL, updated_at = ? WHERE epic_id = (SELECT id FROM tasks epic WHERE epic.key = ?)",
+        "UPDATE tasks SET epic_id = NULL, updated_at = ? WHERE epic_id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
     .bind(&now)
     .bind(target.as_str())
     .execute(&mut *tx)
     .await?;
-    sqlx::query("UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE key = ?")
+    sqlx::query("UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)")
         .bind(&now)
         .bind(&now)
         .bind(target.as_str())
         .execute(&mut *tx)
         .await?;
     sqlx::query(
-        "DELETE FROM task_links WHERE source_task_id = (SELECT id FROM tasks WHERE key = ?) OR target_task_id = (SELECT id FROM tasks WHERE key = ?)",
+        "DELETE FROM task_links WHERE source_task_id = (SELECT task_id FROM task_keys WHERE key = ?) OR target_task_id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
     .bind(target.as_str())
     .bind(target.as_str())
@@ -143,7 +143,7 @@ pub async fn restore_task(db: &Db, id: &str) -> Result<Task> {
         return Err(AppError::conflict(format!("task {target} is not deleted")));
     }
     let now = now_iso();
-    sqlx::query("UPDATE tasks SET deleted_at = NULL, updated_at = ? WHERE key = ?")
+    sqlx::query("UPDATE tasks SET deleted_at = NULL, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)")
         .bind(&now)
         .bind(target.as_str())
         .execute(db.pool())
@@ -158,7 +158,7 @@ pub(crate) async fn collect_subtree(db: &Db, root: &str) -> Result<Vec<String>> 
         let current = keys[index].clone();
         index += 1;
         let children: Vec<(String,)> = sqlx::query_as(
-            "SELECT tasks.key AS key FROM tasks WHERE tasks.epic_id = (SELECT id FROM tasks epic WHERE epic.key = ?) ORDER BY tasks.number",
+            "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) FROM tasks WHERE tasks.epic_id = (SELECT task_id FROM task_keys WHERE key = ?) ORDER BY tasks.number",
         )
         .bind(&current)
         .fetch_all(db.pool())
@@ -194,7 +194,7 @@ pub async fn move_task(db: &Db, id: &str, project_id: &str) -> Result<Task> {
     for key in subtree {
         sqlx::query(
             "INSERT INTO task_move_history (old_key, task_id, created_at)
-             SELECT ?, id, ? FROM tasks WHERE key = ?
+             SELECT ?, id, ? FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)
              ON CONFLICT (old_key) DO NOTHING",
         )
         .bind(&key)
@@ -203,26 +203,23 @@ pub async fn move_task(db: &Db, id: &str, project_id: &str) -> Result<Task> {
         .execute(&mut *tx)
         .await?;
         let number = allocate_number_tx(&mut tx, NumberSequence::Task(&target_id)).await?;
-        let new_key = format!("{target_prefix}-{number}");
         if key == source_key.as_str() {
             sqlx::query(
-                "UPDATE tasks SET project_id = ?, number = ?, key = ?, epic_id = NULL, scope_id = NULL, updated_at = ? WHERE key = ?",
+                "UPDATE tasks SET project_id = ?, number = ?, epic_id = NULL, scope_id = NULL, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
             )
             .bind(&target_id)
             .bind(number)
-            .bind(&new_key)
             .bind(&now)
             .bind(&key)
             .execute(&mut *tx)
             .await?;
-            moved_key = new_key;
+            moved_key = format!("{target_prefix}-{number}");
         } else {
             sqlx::query(
-                "UPDATE tasks SET project_id = ?, number = ?, key = ?, scope_id = NULL, updated_at = ? WHERE key = ?",
+                "UPDATE tasks SET project_id = ?, number = ?, scope_id = NULL, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
             )
             .bind(&target_id)
             .bind(number)
-            .bind(&new_key)
             .bind(&now)
             .bind(&key)
             .execute(&mut *tx)

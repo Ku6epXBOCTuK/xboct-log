@@ -45,11 +45,13 @@ fn row_to_item(row: &sqlx::sqlite::SqliteRow) -> Result<PlanItem> {
 }
 
 async fn task_uuid(db: &Db, key: &TaskKey) -> Result<TaskUuid> {
-    let row: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT id, deleted_at FROM tasks WHERE key = ?")
-            .bind(key.as_str())
-            .fetch_optional(db.pool())
-            .await?;
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT id, deleted_at FROM tasks
+         WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+    )
+    .bind(key.as_str())
+    .fetch_optional(db.pool())
+    .await?;
     match row {
         Some((id, None)) => TaskUuid::parse(&id),
         Some((_, Some(_))) => Err(AppError::validation(format!("task {key} is deleted"))),
@@ -59,11 +61,13 @@ async fn task_uuid(db: &Db, key: &TaskKey) -> Result<TaskUuid> {
 
 pub async fn list_plan_items(db: &Db, plan_id: &PlanId) -> Result<Vec<PlanItem>> {
     let rows = sqlx::query(
-        "SELECT t.key, t.title, t.project_id, t.is_epic, t.deleted_at, pi.position
+        "SELECT (SELECT key FROM task_keys WHERE task_id = t.id) AS key, t.title, t.project_id,
+                t.is_epic, t.deleted_at, pi.position
          FROM plan_items pi
          JOIN tasks t ON t.id = pi.task_id
+         JOIN task_keys tk ON tk.task_id = t.id
          WHERE pi.plan_id = ?
-         ORDER BY pi.position, t.key",
+         ORDER BY pi.position, tk.key",
     )
     .bind(plan_id.as_str())
     .fetch_all(db.pool())
@@ -133,7 +137,8 @@ pub async fn reorder_plan_items(
     require_plan(db, plan_id).await?;
     let mut tx = db.begin().await?;
     let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT pi.task_id, t.key FROM plan_items pi
+        "SELECT pi.task_id, (SELECT key FROM task_keys WHERE task_id = t.id) AS key
+         FROM plan_items pi
          JOIN tasks t ON t.id = pi.task_id
          WHERE pi.plan_id = ?",
     )
@@ -181,7 +186,8 @@ pub async fn reorder_plan_items(
 
 pub async fn list_plan_notes(db: &Db, plan_id: &PlanId) -> Result<Vec<PlanNote>> {
     let rows = sqlx::query_as::<_, PlanNote>(
-        "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at, t.key
+        "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at,
+                (SELECT key FROM task_keys WHERE task_id = t.id) AS key
          FROM plan_notes pn
          JOIN tasks t ON t.id = pn.task_id
          WHERE pn.plan_id = ? AND pn.deleted_at IS NULL
@@ -241,7 +247,8 @@ pub async fn add_plan_note(
 async fn get_plan_note(db: &Db, id: &PlanNoteId) -> Result<PlanNote> {
     fetch_by_id(
         sqlx::query(
-            "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at, t.key
+            "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at,
+                    (SELECT key FROM task_keys WHERE task_id = t.id) AS key
              FROM plan_notes pn
              JOIN tasks t ON t.id = pn.task_id
              WHERE pn.id = ?",
@@ -266,7 +273,8 @@ pub async fn edit_plan_note(
     let mut tx = db.begin().await?;
     let current = fetch_by_id::<PlanNote, _>(
         sqlx::query(
-            "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at, t.key
+            "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at,
+                    (SELECT key FROM task_keys WHERE task_id = t.id) AS key
              FROM plan_notes pn
              JOIN tasks t ON t.id = pn.task_id
              WHERE pn.id = ?",
@@ -338,7 +346,8 @@ pub async fn restore_plan_note(db: &Db, id: &PlanNoteId) -> Result<PlanNote> {
 
 pub async fn list_deleted_plan_notes(db: &Db, plan_id: &PlanId) -> Result<Vec<PlanNote>> {
     let rows = sqlx::query_as::<_, PlanNote>(
-        "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at, t.key
+        "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at,
+                (SELECT key FROM task_keys WHERE task_id = t.id) AS key
          FROM plan_notes pn
          JOIN tasks t ON t.id = pn.task_id
          WHERE pn.plan_id = ? AND pn.deleted_at IS NOT NULL

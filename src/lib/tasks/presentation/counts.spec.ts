@@ -48,6 +48,7 @@ describe("counts", () => {
 	it("reads project counters from the server snapshot", () => {
 		const project = {
 			id: "spa",
+			slug: "spa",
 			name: "SPA",
 			prefix: "SPA",
 			repo: null,
@@ -65,6 +66,7 @@ describe("counts", () => {
 	it("splits the project counters into backlog, active and blocked", () => {
 		const project = {
 			id: "spa",
+			slug: "spa",
 			name: "SPA",
 			prefix: "SPA",
 			repo: null,
@@ -85,6 +87,7 @@ describe("counts", () => {
 	it("treats a project without counters as empty", () => {
 		const project = {
 			id: "spa",
+			slug: "spa",
 			name: "SPA",
 			prefix: "SPA",
 			repo: null,

@@ -137,11 +137,13 @@ async fn project_scoped_reads_ignore_case() {
     assert_eq!(lower_scopes.len(), 1);
     assert_eq!(upper_scopes, lower_scopes);
 
-    let task_id: String = sqlx::query_scalar("SELECT id FROM tasks WHERE key = ?")
-        .bind(&key)
-        .fetch_one(db.pool())
-        .await
-        .expect("task id");
+    let task_id: String = sqlx::query_scalar(
+        "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+    )
+    .bind(&key)
+    .fetch_one(db.pool())
+    .await
+    .expect("task id");
     insert_activity(&db, "project", "log", None).await;
     insert_activity(&db, "task", &key, None).await;
     insert_activity(&db, "task", "other", Some(&task_id)).await;
@@ -233,7 +235,7 @@ async fn a_concurrent_project_insert_reports_a_conflict() {
     .await
     .expect_err("the racing insert owns the id");
     assert_eq!(error.kind(), AppErrorKind::Conflict);
-    assert_eq!(error.message(), "project id or prefix already exists");
+    assert_eq!(error.message(), "project id, slug or prefix already exists");
 }
 
 #[tokio::test]

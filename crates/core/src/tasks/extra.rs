@@ -82,7 +82,7 @@ pub async fn count_tasks_by_status(db: &Db) -> Result<BTreeMap<Status, i64>> {
 
 pub async fn count_children_by_epic(db: &Db) -> Result<BTreeMap<String, BTreeMap<String, i64>>> {
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT epic.key, tasks.status, COUNT(*) FROM tasks JOIN tasks epic ON epic.id = tasks.epic_id WHERE tasks.deleted_at IS NULL GROUP BY epic.key, tasks.status",
+        "SELECT (SELECT key FROM task_keys WHERE task_id = epic.id), tasks.status, COUNT(*) FROM tasks JOIN tasks epic ON epic.id = tasks.epic_id WHERE tasks.deleted_at IS NULL GROUP BY epic.id, tasks.status",
     )
     .fetch_all(db.pool())
     .await?;
@@ -108,7 +108,7 @@ pub async fn count_children_by_epic(db: &Db) -> Result<BTreeMap<String, BTreeMap
 
 async fn list_epics_for_stats(db: &Db) -> Result<Vec<EpicSummary>> {
     let rows: Vec<(String, String, String, String)> = sqlx::query_as(
-        "SELECT key, project_id, title, status FROM tasks WHERE is_epic = 1 AND deleted_at IS NULL ORDER BY number ASC",
+        "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_key, project_id, title, status FROM tasks WHERE is_epic = 1 AND deleted_at IS NULL ORDER BY number ASC",
     )
     .fetch_all(db.pool())
     .await?;
@@ -221,7 +221,7 @@ pub async fn list_revisions(
 ) -> Result<RevisionsPage> {
     let key = resolve_task_id(db, task_id).await?;
     let rows: Vec<(i64, String, String, Option<String>, String, String)> = sqlx::query_as(
-        "SELECT r.id, tasks.key AS task_id, r.field, r.ref_id, r.body, r.created_at FROM task_revisions r JOIN tasks ON tasks.id = r.task_id WHERE tasks.key = ? ORDER BY r.id ASC",
+        "SELECT r.id, (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_id, r.field, r.ref_id, r.body, r.created_at FROM task_revisions r JOIN tasks ON tasks.id = r.task_id WHERE tasks.id = (SELECT task_id FROM task_keys WHERE key = ?) ORDER BY r.id ASC",
     )
     .bind(key.as_str())
     .fetch_all(db.pool())

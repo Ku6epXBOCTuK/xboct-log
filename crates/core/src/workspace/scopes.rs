@@ -217,7 +217,9 @@ async fn scope_members(
     id: ScopeId,
 ) -> Result<(Vec<TaskKey>, Vec<TaskKey>)> {
     let rows = sqlx::query(
-        "SELECT key, is_epic FROM tasks WHERE scope_id = ? AND deleted_at IS NULL ORDER BY key",
+        "SELECT (SELECT key FROM task_keys WHERE task_id = t.id) AS key, t.is_epic
+         FROM tasks t JOIN task_keys tk ON tk.task_id = t.id
+         WHERE t.scope_id = ? AND t.deleted_at IS NULL ORDER BY tk.key",
     )
     .bind(id.get())
     .fetch_all(&mut *connection)

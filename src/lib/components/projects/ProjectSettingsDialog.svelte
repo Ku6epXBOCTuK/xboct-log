@@ -5,9 +5,9 @@
 	import TextInput from "@ku6epxboctuk/ui-kit/components/TextInput.svelte";
 	import ScopeCreateDialog from "#lib/components/task/ScopeCreateDialog.svelte";
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
+	import type { TaskStore } from "#lib/state/tasks/tasks.svelte.ts";
 	import type { ProjectStore } from "#lib/state/workspace/projects.svelte.ts";
 	import type { ScopeStore } from "#lib/state/workspace/scopes.svelte.ts";
-	import type { TaskStore } from "#lib/state/tasks/tasks.svelte.ts";
 	import { scopeTotal } from "#lib/tasks/presentation/counts.ts";
 	import { messageOf } from "#lib/tasks/presentation/display.ts";
 	import { INBOX_PROJECT_ID, type Project } from "#lib/types.ts";
@@ -132,6 +132,16 @@
 					</Button>
 				</div>
 			</label>
+			<div class="identity">
+				<div><span>ID</span><code>{project.id}</code></div>
+				<div><span>Address</span><code>{project.slug}</code></div>
+				<div><span>Prefix</span><code>{project.prefix}</code></div>
+			</div>
+			<p class="field-hint">
+				The key is the stable project_id. Renaming the project changes the
+				address. Archiving adds -ARCHn to the address and prefix so a new
+				project can reuse them.
+			</p>
 			{#if project.id !== INBOX_PROJECT_ID}
 				<label class="field">
 					Repository
@@ -267,6 +277,23 @@
 	.field-hint {
 		font-weight: 400;
 		line-height: 1.5;
+	}
+
+	.identity {
+		display: flex;
+		flex-direction: column;
+		gap: var(--ui-space-1);
+		font-size: var(--ui-fs-xs);
+	}
+
+	.identity div {
+		display: flex;
+		justify-content: space-between;
+		gap: var(--ui-space-2);
+	}
+
+	.identity span {
+		color: var(--ui-fg-muted);
 	}
 
 	.scope-hint {

@@ -57,12 +57,23 @@ mod tests {
                 .fetch_all(db.pool())
                 .await
                 .unwrap();
-        for column in ["key", "auto_closed", "scope_id", "deleted_at", "estimate"] {
+        for column in ["auto_closed", "scope_id", "deleted_at", "estimate"] {
             assert!(
                 columns.iter().any(|name| name == column),
                 "tasks is missing {column}"
             );
         }
+        assert!(
+            !columns.iter().any(|name| name == "key"),
+            "tasks still stores a display key"
+        );
+        let views: Vec<String> = sqlx::query_scalar(
+            "select name from sqlite_master where type = 'view' and name in ('task_keys', 'document_keys') order by name",
+        )
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(views, vec!["document_keys", "task_keys"]);
     }
 
     #[tokio::test]
@@ -139,12 +150,11 @@ mod tests {
 
         for (id, project) in [("t1", "one"), ("t2", "two")] {
             sqlx::query(
-                "insert into tasks (id, project_id, number, key, title, status, priority, created_at, updated_at)
-                 values (?, ?, 1, ?, 'task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+                "insert into tasks (id, project_id, number, title, status, priority, created_at, updated_at)
+                 values (?, ?, 1, 'task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
             )
             .bind(id)
             .bind(project)
-            .bind(id)
             .execute(db.pool())
             .await
             .unwrap();
@@ -244,12 +254,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rekeys_documents_created_before_migration_five() {
+    async fn computes_document_keys_from_the_project_prefix() {
         let db = fresh_db().await;
-        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 5")
-            .execute(db.pool())
-            .await
-            .unwrap();
         sqlx::query(
             "INSERT INTO projects (id, prefix, name, created_at)
              VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')",
@@ -257,14 +263,13 @@ mod tests {
         .execute(db.pool())
         .await
         .unwrap();
-        for (id, number, key) in [("d1", 1, "LOG-1"), ("d2", 2, "log-doc-2")] {
+        for (id, number) in [("d1", 1), ("d2", 2)] {
             sqlx::query(
-                "INSERT INTO documents (id, project_id, number, key, kind, title, created_at, updated_at)
-                 VALUES (?, 'log', ?, ?, 'adr', 'ADR', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+                "INSERT INTO documents (id, project_id, number, kind, title, created_at, updated_at)
+                 VALUES (?, 'log', ?, 'adr', 'ADR', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
             )
             .bind(id)
             .bind(number)
-            .bind(key)
             .execute(db.pool())
             .await
             .unwrap();
@@ -276,13 +281,11 @@ mod tests {
         .await
         .unwrap();
 
-        db.migrate().await.unwrap();
-
-        let keys: Vec<String> = sqlx::query_scalar("SELECT key FROM documents ORDER BY number")
+        let keys: Vec<String> = sqlx::query_scalar("SELECT key FROM document_keys ORDER BY key")
             .fetch_all(db.pool())
             .await
             .unwrap();
-        assert_eq!(keys, vec!["LOG-DOC-1", "log-doc-2"]);
+        assert_eq!(keys, vec!["LOG-DOC-1", "LOG-DOC-2"]);
         let high: i64 = sqlx::query_scalar(
             "SELECT last_number FROM document_number_high_water WHERE project_id = 'log'",
         )
@@ -315,139 +318,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn backfills_bad_task_enums_before_adding_checks() {
+    async fn enforces_task_enums_with_check_constraints() {
         let db = fresh_db().await;
-        let mut conn = db.pool().acquire().await.unwrap();
-
-        sqlx::query("PRAGMA foreign_keys = OFF")
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-        sqlx::query("DROP TABLE tasks")
-            .execute(&mut *conn)
-            .await
-            .unwrap();
         sqlx::query(
-            "CREATE TABLE tasks (
-                id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL REFERENCES projects (id),
-                number INTEGER NOT NULL,
-                title TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
-                status TEXT NOT NULL,
-                priority TEXT NOT NULL,
-                is_epic INTEGER NOT NULL DEFAULT 0,
-                epic_id TEXT REFERENCES tasks (id),
-                source_file TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                closed_at TEXT,
-                closed_reason TEXT,
-                scope_id INTEGER REFERENCES scopes (id) ON DELETE SET NULL,
-                deleted_at TEXT,
-                blocked_from_status TEXT,
-                estimate TEXT,
-                assignee TEXT,
-                due_at TEXT,
-                blocked_reason TEXT,
-                key TEXT,
-                auto_closed INTEGER NOT NULL DEFAULT 0,
-                UNIQUE (project_id, number)
-            )",
-        )
-        .execute(&mut *conn)
-        .await
-        .unwrap();
-        for statement in [
-            "CREATE INDEX idx_tasks_deleted ON tasks (deleted_at)",
-            "CREATE INDEX idx_tasks_epic ON tasks (epic_id)",
-            "CREATE UNIQUE INDEX idx_tasks_key ON tasks (key)",
-            "CREATE INDEX idx_tasks_project ON tasks (project_id)",
-            "CREATE INDEX idx_tasks_scope ON tasks (scope_id)",
-            "CREATE INDEX idx_tasks_status ON tasks (status)",
-            "CREATE INDEX idx_tasks_updated ON tasks (updated_at)",
-            "INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')",
-        ] {
-            sqlx::query(statement).execute(&mut *conn).await.unwrap();
-        }
-        for (id, key, number, status, priority, blocked_from, epic) in [
-            (
-                "t1",
-                "LOG-1",
-                1,
-                "bogus",
-                "ultra",
-                Some("weird"),
-                None::<&str>,
-            ),
-            ("t2", "LOG-2", 2, "open", "high", None::<&str>, None::<&str>),
-            ("t3", "LOG-3", 3, "backlog", "low", None::<&str>, Some("t1")),
-        ] {
-            sqlx::query(
-                "INSERT INTO tasks (id, project_id, number, key, title, status, priority, blocked_from_status, epic_id, created_at, updated_at)
-                 VALUES (?, 'log', ?, ?, 'Task', ?, ?, ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
-            )
-            .bind(id)
-            .bind(number)
-            .bind(key)
-            .bind(status)
-            .bind(priority)
-            .bind(blocked_from)
-            .bind(epic)
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-        }
-        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 9")
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-        drop(conn);
-
-        db.migrate().await.unwrap();
-
-        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
-            "SELECT status, priority, blocked_from_status FROM tasks WHERE key IN ('LOG-1', 'LOG-2', 'LOG-3') ORDER BY key",
-        )
-        .fetch_all(db.pool())
-        .await
-        .unwrap();
-        assert_eq!(
-            rows,
-            vec![
-                ("backlog".into(), "low".into(), Some("backlog".into())),
-                ("open".into(), "high".into(), None),
-                ("backlog".into(), "low".into(), None),
-            ]
-        );
-        let epic: Option<String> =
-            sqlx::query_scalar("SELECT epic_id FROM tasks WHERE key = 'LOG-3'")
-                .fetch_one(db.pool())
-                .await
-                .unwrap();
-        assert_eq!(epic.as_deref(), Some("t1"));
-        assert!(
-            sqlx::query("PRAGMA foreign_key_check")
-                .fetch_all(db.pool())
-                .await
-                .unwrap()
-                .is_empty()
-        );
-
-        let invalid = sqlx::query(
-            "INSERT INTO tasks (id, project_id, number, key, title, status, priority, created_at, updated_at)
-             VALUES ('t4', 'log', 4, 'LOG-4', 'Bad', 'bogus', 'low', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            "INSERT INTO projects (id, prefix, name, created_at)
+             VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')",
         )
         .execute(db.pool())
         .await
-        .unwrap_err();
-        assert!(
-            invalid.to_string().contains("CHECK constraint failed"),
-            "unexpected error: {invalid}"
-        );
+        .unwrap();
+
+        for (id, number, status, priority) in
+            [("t1", 1, "bogus", "low"), ("t2", 2, "open", "ultra")]
+        {
+            let invalid = sqlx::query(
+                "INSERT INTO tasks (id, project_id, number, title, status, priority, created_at, updated_at)
+                 VALUES (?, 'log', ?, 'Task', ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(id)
+            .bind(number)
+            .bind(status)
+            .bind(priority)
+            .execute(db.pool())
+            .await
+            .unwrap_err();
+            assert!(
+                invalid.to_string().contains("CHECK constraint failed"),
+                "unexpected error: {invalid}"
+            );
+        }
+
         sqlx::query(
-            "INSERT INTO tasks (id, project_id, number, key, title, status, priority, created_at, updated_at)
-             VALUES ('t5', 'log', 5, 'LOG-5', 'Good', 'in-progress', 'critical', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            "INSERT INTO tasks (id, project_id, number, title, status, priority, created_at, updated_at)
+             VALUES ('t3', 'log', 3, 'Good', 'in-progress', 'critical', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
         )
         .execute(db.pool())
         .await

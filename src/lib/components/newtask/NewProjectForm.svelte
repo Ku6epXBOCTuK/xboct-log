@@ -13,21 +13,19 @@
 
 	let { projects, oncreated }: Props = $props();
 
-	let id = $state("");
 	let name = $state("");
 	let prefix = $state("");
 	let creating = $state(false);
 	let failure = $state<string | null>(null);
 
 	async function submit() {
-		const cleanId = id.trim();
 		const cleanName = name.trim();
 		const cleanPrefix = prefix.trim();
 
 		failure = null;
 
-		if (cleanId === "" || cleanName === "" || cleanPrefix === "") {
-			failure = "id, name and prefix are required";
+		if (cleanName === "" || cleanPrefix === "") {
+			failure = "name and prefix are required";
 			return;
 		}
 
@@ -35,7 +33,6 @@
 
 		try {
 			const project = await projects.create({
-				id: cleanId,
 				name: cleanName,
 				prefix: cleanPrefix,
 			});
@@ -50,10 +47,6 @@
 
 <p class="modal-hint">No projects yet — create one first.</p>
 <div class="detail-grid">
-	<label>
-		Project id
-		<TextInput bind:value={id} placeholder="shop-web" />
-	</label>
 	<label>
 		Prefix
 		<TextInput bind:value={prefix} placeholder="SHOP" />

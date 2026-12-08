@@ -1,7 +1,8 @@
 import { RESERVED_PROJECT_PREFIXES } from "#lib/types.ts";
 
 export const PROJECT_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
-export const PROJECT_PREFIX_PATTERN = /^[A-Z0-9]{1,6}$/;
+export const PROJECT_PREFIX_PATTERN = /^[A-Z0-9]{1,6}(?:-ARCH[1-9][0-9]*)?$/;
+export const ARCHIVE_SEGMENT = "ARCH";
 export const PROJECT_ID_MAX_LENGTH = 40;
 
 export function normalizeProjectPrefix(value: string): string {
@@ -32,10 +33,14 @@ export function projectIdError(id: string): string | null {
 export function projectPrefixError(prefix: string): string | null {
 	if (prefix === "") return "Project prefix is required";
 	if (!PROJECT_PREFIX_PATTERN.test(prefix)) {
-		return "Project prefix must be 1-6 uppercase letters or digits";
+		return "Project prefix must be 1-6 uppercase letters or digits, optionally followed by -ARCHn";
 	}
-	if (RESERVED_PROJECT_PREFIXES.includes(normalizeProjectPrefix(prefix))) {
-		return "Project prefix PL is reserved for plans";
+	const normalized = normalizeProjectPrefix(prefix);
+	if (normalized.includes(`-${ARCHIVE_SEGMENT}`)) {
+		return `Project prefix ${normalized} is reserved for archived projects`;
+	}
+	if (RESERVED_PROJECT_PREFIXES.includes(normalized)) {
+		return `Project prefix ${normalized} is reserved for plans`;
 	}
 	return null;
 }

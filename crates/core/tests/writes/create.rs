@@ -183,7 +183,7 @@ async fn closes_a_task_and_releases_its_blocked_links() {
         .await
         .expect("block");
     sqlx::query(
-        "INSERT INTO task_links (source_task_id, target_task_id, link_type, created_at) SELECT source.id, target.id, 'blocks', '2026-01-01T00:00:00.000Z' FROM tasks source, tasks target WHERE source.key = 'LOG-1' AND target.key = 'LOG-2'",
+        "INSERT INTO task_links (source_task_id, target_task_id, link_type, created_at) SELECT source.id, target.id, 'blocks', '2026-01-01T00:00:00.000Z' FROM tasks source, tasks target WHERE source.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-1') AND target.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2')",
     )
     .execute(db.pool())
     .await
@@ -308,13 +308,13 @@ async fn deletes_releases_restores_and_moves() {
     assert_eq!(blocked["id"], "LOG-2");
 
     sqlx::query(
-        "INSERT INTO task_links (source_task_id, target_task_id, link_type, created_at) SELECT source.id, target.id, 'blocks', '2026-01-01T00:00:00.000Z' FROM tasks source, tasks target WHERE source.key = 'LOG-1' AND target.key = 'LOG-2'",
+        "INSERT INTO task_links (source_task_id, target_task_id, link_type, created_at) SELECT source.id, target.id, 'blocks', '2026-01-01T00:00:00.000Z' FROM tasks source, tasks target WHERE source.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-1') AND target.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2')",
     )
     .execute(db.pool())
     .await
     .expect("link");
     sqlx::query(
-        "UPDATE tasks SET status = 'blocked', blocked_from_status = 'backlog', blocked_reason = 'wait' WHERE key = 'LOG-2'",
+        "UPDATE tasks SET status = 'blocked', blocked_from_status = 'backlog', blocked_reason = 'wait' WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2')",
     )
     .execute(db.pool())
     .await
@@ -408,11 +408,13 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_reason() {
     assert_eq!(stored["status"], "blocked");
     assert_eq!(stored["blocked_by"], json!(["LOG-1"]));
     assert!(stored["blocked_reason"].is_null());
-    let (blocked_from,): (Option<String>,) =
-        sqlx::query_as("SELECT blocked_from_status FROM tasks WHERE key = 'LOG-2'")
-            .fetch_one(db.pool())
-            .await
-            .expect("row");
+    let (blocked_from,): (Option<String>,) = sqlx::query_as(
+        "SELECT blocked_from_status FROM tasks
+             WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2')",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("row");
     assert_eq!(blocked_from.as_deref(), Some("backlog"));
 
     update_task(&db, "LOG-1", patch(json!({"status": "open"})))
@@ -508,11 +510,13 @@ async fn restores_the_requested_status_when_the_epic_unblocks() {
         .expect("child"),
     );
     assert_eq!(created["status"], "blocked");
-    let (blocked_from,): (Option<String>,) =
-        sqlx::query_as("SELECT blocked_from_status FROM tasks WHERE key = 'LOG-2'")
-            .fetch_one(db.pool())
-            .await
-            .expect("row");
+    let (blocked_from,): (Option<String>,) = sqlx::query_as(
+        "SELECT blocked_from_status FROM tasks
+             WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2')",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("row");
     assert_eq!(blocked_from.as_deref(), Some("open"));
 
     update_task(&db, "LOG-1", patch(json!({"status": "open"})))

@@ -44,7 +44,7 @@ impl LinkType {
 
 async fn task_uuid(conn: &mut SqliteConnection, key: &TaskKey) -> Result<Option<TaskUuid>> {
     let row: Option<(String,)> =
-        sqlx::query_as("SELECT id FROM tasks WHERE key = ? AND deleted_at IS NULL")
+        sqlx::query_as("SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL")
             .bind(key.as_str())
             .fetch_optional(&mut *conn)
             .await?;

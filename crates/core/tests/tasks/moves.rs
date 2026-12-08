@@ -72,18 +72,22 @@ async fn moved_child_id_points_at_its_new_id() {
     .unwrap();
     let child = create_task(&db, child_input).await.unwrap();
     let old_child = child.task.id.as_str().to_string();
-    let child_id: (String,) = sqlx::query_as("SELECT id FROM tasks WHERE key = ?")
-        .bind(&old_child)
-        .fetch_one(db.pool())
-        .await
-        .unwrap();
+    let child_id: (String,) = sqlx::query_as(
+        "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+    )
+    .bind(&old_child)
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
 
     move_task(&db, epic.task.id.as_str(), "spa").await.unwrap();
-    let new_child: (String,) = sqlx::query_as("SELECT key FROM tasks WHERE id = ?")
-        .bind(&child_id.0)
-        .fetch_one(db.pool())
-        .await
-        .unwrap();
+    let new_child: (String,) = sqlx::query_as(
+        "SELECT (SELECT key FROM task_keys WHERE task_id = t.id) FROM tasks t WHERE t.id = ?",
+    )
+    .bind(&child_id.0)
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
 
     let error = resolve_task_id(&db, &old_child).await.unwrap_err();
     assert_eq!(

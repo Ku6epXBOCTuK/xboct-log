@@ -339,7 +339,11 @@ impl<'r> FromRow<'r, SqliteRow> for Document {
 
 pub async fn get_document(db: &Db, id: &DocumentId) -> Result<Option<Document>> {
     fetch_by_id(
-        sqlx::query("SELECT * FROM documents WHERE id = ?").bind(id.as_str()),
+        sqlx::query(
+            "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
+             FROM documents WHERE id = ?",
+        )
+        .bind(id.as_str()),
         db.pool(),
     )
     .await
@@ -347,7 +351,11 @@ pub async fn get_document(db: &Db, id: &DocumentId) -> Result<Option<Document>> 
 
 pub async fn get_document_by_key(db: &Db, key: &DocumentKey) -> Result<Option<Document>> {
     fetch_by_id(
-        sqlx::query("SELECT * FROM documents WHERE key = ?").bind(key.as_str()),
+        sqlx::query(
+            "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
+             FROM documents WHERE id = (SELECT document_id FROM document_keys WHERE key = ?)",
+        )
+        .bind(key.as_str()),
         db.pool(),
     )
     .await
@@ -375,7 +383,8 @@ pub async fn list_documents(db: &Db, project_id: Option<&str>) -> Result<Vec<Doc
     let rows: Vec<Document> = match project_id {
         Some(id) => {
             sqlx::query_as::<_, Document>(
-                "SELECT * FROM documents WHERE deleted_at IS NULL AND project_id = ?
+                "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
+                 FROM documents WHERE deleted_at IS NULL AND project_id = ?
                  ORDER BY project_id, number",
             )
             .bind(id)
@@ -384,7 +393,8 @@ pub async fn list_documents(db: &Db, project_id: Option<&str>) -> Result<Vec<Doc
         }
         None => {
             sqlx::query_as::<_, Document>(
-                "SELECT * FROM documents WHERE deleted_at IS NULL ORDER BY project_id, number",
+                "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
+                 FROM documents WHERE deleted_at IS NULL ORDER BY project_id, number",
             )
             .fetch_all(db.pool())
             .await?
@@ -395,7 +405,8 @@ pub async fn list_documents(db: &Db, project_id: Option<&str>) -> Result<Vec<Doc
 
 pub async fn list_deleted_documents(db: &Db) -> Result<Vec<Document>> {
     let rows = sqlx::query_as::<_, Document>(
-        "SELECT * FROM documents WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC",
+        "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
+         FROM documents WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC",
     )
     .fetch_all(db.pool())
     .await?;

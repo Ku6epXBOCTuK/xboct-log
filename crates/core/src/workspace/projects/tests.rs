@@ -52,7 +52,10 @@ fn validates_project_ids_and_prefixes() {
     assert_eq!(normalize_prefix(" spa ").as_str(), "SPA");
     assert_eq!(
         project_prefix_error("SPA-1"),
-        Some("Project prefix must be 1-6 uppercase letters or digits".to_string())
+        Some(
+            "Project prefix must be 1-6 uppercase letters or digits, optionally followed by -ARCHn"
+                .to_string(),
+        )
     );
 }
 
@@ -64,4 +67,8 @@ fn reserves_the_plan_prefix() {
     );
     assert!(project_prefix_error("pl").is_some());
     assert_eq!(project_prefix_error("PLX"), None);
+    assert_eq!(
+        project_prefix_error("SPA-ARCH1"),
+        Some("Project prefix SPA-ARCH1 is reserved for archived projects".to_string())
+    );
 }

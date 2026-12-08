@@ -1,14 +1,12 @@
 <script lang="ts">
-	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
 	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
 	import Modal from "@ku6epxboctuk/ui-kit/components/Modal.svelte";
 	import TextInput from "@ku6epxboctuk/ui-kit/components/TextInput.svelte";
+	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
 	import {
-		projectIdError,
 		projectPrefixError,
 		repoError,
 		slugifyProjectId,
-		uniqueProjectId,
 	} from "#lib/projects/create.ts";
 	import type { ProjectStore } from "#lib/state/workspace/projects.svelte.ts";
 	import { messageOf } from "#lib/tasks/presentation/display.ts";
@@ -22,18 +20,14 @@
 	let { open, projects, onclose }: Props = $props();
 
 	let name = $state("");
-	let id = $state("");
 	let prefix = $state("");
 	let repo = $state("");
-	let idTouched = $state(false);
 	let creating = $state(false);
 	let failure = $state<string | null>(null);
 	let nameInput: HTMLInputElement | undefined = $state();
 	let wasOpen = false;
 
-	const idTaken = $derived(
-		projects.all.some((project) => project.id === id.trim()),
-	);
+	const slug = $derived(slugifyProjectId(name));
 	const prefixTaken = $derived(
 		projects.all.some(
 			(project) => project.prefix.toUpperCase() === prefix.trim().toUpperCase(),
@@ -44,10 +38,8 @@
 		if (open && !wasOpen) {
 			wasOpen = true;
 			name = "";
-			id = "";
 			prefix = "";
 			repo = "";
-			idTouched = false;
 			failure = null;
 			return;
 		}
@@ -58,20 +50,6 @@
 		if (open && nameInput !== undefined) nameInput.focus();
 	});
 
-	function onNameInput(value: string) {
-		name = value;
-		if (idTouched) return;
-		id = uniqueProjectId(
-			slugifyProjectId(value),
-			projects.all.map((project) => project.id),
-		);
-	}
-
-	function onIdInput(value: string) {
-		idTouched = true;
-		id = value;
-	}
-
 	function onPrefixInput(value: string) {
 		prefix = value.toUpperCase();
 	}
@@ -81,7 +59,6 @@
 		failure = null;
 
 		const cleanName = name.trim();
-		const cleanId = id.trim();
 		const cleanPrefix = prefix.trim().toUpperCase();
 		const cleanRepo = repo.trim();
 
@@ -89,18 +66,9 @@
 			failure = "Project name is required";
 			return;
 		}
-		const idError = projectIdError(cleanId);
-		if (idError !== null) {
-			failure = idError;
-			return;
-		}
 		const prefixError = projectPrefixError(cleanPrefix);
 		if (prefixError !== null) {
 			failure = prefixError;
-			return;
-		}
-		if (idTaken) {
-			failure = `Project id "${cleanId}" is already taken`;
 			return;
 		}
 		if (prefixTaken) {
@@ -116,7 +84,6 @@
 		creating = true;
 		try {
 			await projects.create({
-				id: cleanId,
 				name: cleanName,
 				prefix: cleanPrefix,
 				repo: cleanRepo === "" ? null : cleanRepo,
@@ -136,24 +103,15 @@
 			Name
 			<TextInput
 				bind:element={nameInput}
-				value={name}
+				bind:value={name}
 				placeholder="My best project"
 				aria-label="Project name"
-				oninput={(event) => onNameInput(event.currentTarget.value)}
-			/>
-			<span class="hint">Shown in the sidebar. Can be renamed later.</span>
-		</label>
-
-		<label class="field">
-			Id
-			<TextInput
-				value={id}
-				placeholder="my-project"
-				aria-label="Project id"
-				oninput={(event) => onIdInput(event.currentTarget.value)}
 			/>
 			<span class="hint">
-				Used in links and in the project_id parameter. Cannot be changed later.
+				Shown in the sidebar and used as the address
+				{slug === "" ? "of the project" : `"${slug}"`}. Renaming the project
+				updates the address. A stable key is generated for the project_id
+				parameter and cannot be changed later.
 			</span>
 		</label>
 
@@ -168,8 +126,8 @@
 			/>
 			<span class="hint">
 				1-6 uppercase letters or digits. It starts every task id, like
-				{prefix.trim() === "" ? "MCPG-42" : `${prefix.trim()}-42`}. Cannot be
-				changed later.
+				{prefix.trim() === "" ? "MCPG-42" : `${prefix.trim()}-42`}. Archiving
+				adds an -ARCHn suffix and frees the original prefix for a new project.
 			</span>
 		</label>
 

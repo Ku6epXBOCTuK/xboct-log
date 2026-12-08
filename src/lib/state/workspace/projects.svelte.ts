@@ -8,7 +8,6 @@ import { sortProjects } from "#lib/projects/sort.ts";
 import type { Project } from "#lib/types.ts";
 
 export interface NewProjectInput {
-	id: string;
 	name: string;
 	prefix: string;
 	repo?: string | null;
@@ -80,8 +79,7 @@ export function createProjectStore(data: DataLayer, initial: Project[] = []) {
 			await load(true);
 		},
 		async create(input: NewProjectInput) {
-			const { id, ...rest } = input;
-			const project = await createProject({ project_id: id, ...rest });
+			const project = await createProject(input);
 			entities.put(project);
 			ids.set(sortProjects([...projects, project]).map((item) => item.id));
 			return project;

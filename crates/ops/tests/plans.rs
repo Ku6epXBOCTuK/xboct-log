@@ -18,16 +18,15 @@ async fn context() -> Ctx {
         .await
         .unwrap();
     }
-    for (key, project, number) in [("LOG-1", "log", 1), ("SPA-1", "spa", 1)] {
+    for (_key, project, number) in [("LOG-1", "log", 1), ("SPA-1", "spa", 1)] {
         let uuid = TaskUuid::generate();
         sqlx::query(
-            "INSERT INTO tasks (id, project_id, number, is_epic, key, title, status, priority, created_at, updated_at)
-             VALUES (?, ?, ?, 0, ?, 'task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            "INSERT INTO tasks (id, project_id, number, is_epic, title, status, priority, created_at, updated_at)
+             VALUES (?, ?, ?, 0, 'task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
         )
         .bind(uuid.as_str())
         .bind(project)
         .bind(number)
-        .bind(key)
         .execute(db.pool())
         .await
         .unwrap();

@@ -123,7 +123,7 @@ fn push_document_where(
         qb.push(" AND (");
         push_like(qb, "ULOWER(d.title)", term);
         qb.push(" OR ");
-        push_like(qb, "ULOWER(d.key)", term);
+        push_like(qb, "ULOWER(dk.key)", term);
         qb.push(" OR ");
         push_like(qb, "ULOWER(COALESCE(d.source_file, ''))", term);
         qb.push(")");
@@ -156,20 +156,20 @@ fn push_document_order(qb: &mut QueryBuilder<sqlx::Sqlite>, query: &DocumentQuer
     let direction = if descending { "DESC" } else { "ASC" };
     qb.push(" ORDER BY ");
     match sort {
-        DocumentSort::Number => qb.push("d.number ").push(direction).push(", d.key ASC"),
-        DocumentSort::Key => qb.push("d.key ").push(direction),
-        DocumentSort::Title => qb.push("d.title ").push(direction).push(", d.key ASC"),
-        DocumentSort::Kind => qb.push("d.kind ").push(direction).push(", d.key ASC"),
+        DocumentSort::Number => qb.push("d.number ").push(direction).push(", dk.key ASC"),
+        DocumentSort::Key => qb.push("dk.key ").push(direction),
+        DocumentSort::Title => qb.push("d.title ").push(direction).push(", dk.key ASC"),
+        DocumentSort::Kind => qb.push("d.kind ").push(direction).push(", dk.key ASC"),
         DocumentSort::Status => qb
             .push("CASE d.status WHEN 'draft' THEN 0 WHEN 'accepted' THEN 1 WHEN 'superseded' THEN 2 WHEN 'archived' THEN 3 ELSE 99 END ")
             .push(direction)
-            .push(", d.key ASC"),
-        DocumentSort::CreatedAt => qb.push("d.created_at ").push(direction).push(", d.key ASC"),
-        DocumentSort::UpdatedAt => qb.push("d.updated_at ").push(direction).push(", d.key ASC"),
+            .push(", dk.key ASC"),
+        DocumentSort::CreatedAt => qb.push("d.created_at ").push(direction).push(", dk.key ASC"),
+        DocumentSort::UpdatedAt => qb.push("d.updated_at ").push(direction).push(", dk.key ASC"),
         DocumentSort::ClosedAt => qb
             .push("(d.closed_at IS NULL) ASC, d.closed_at ")
             .push(direction)
-            .push(", d.key ASC"),
+            .push(", dk.key ASC"),
     };
 }
 
@@ -185,14 +185,19 @@ pub async fn query_documents(
             .as_ref()
             .is_some_and(|fields| fields.iter().any(|field| field == "body"));
 
-    let mut count = QueryBuilder::new("SELECT COUNT(*) FROM documents d");
+    let mut count = QueryBuilder::new(
+        "SELECT COUNT(*) FROM documents d JOIN document_keys dk ON dk.document_id = d.id",
+    );
     if plan_id.is_some() {
         count.push(" JOIN plan_documents pd ON pd.document_id = d.id");
     }
     push_document_where(&mut count, plan_id, query);
     let total: i64 = count.build_query_scalar().fetch_one(db.pool()).await?;
 
-    let mut select = QueryBuilder::new("SELECT d.* FROM documents d");
+    let mut select = QueryBuilder::new(
+        "SELECT d.*, (SELECT key FROM document_keys WHERE document_id = d.id) AS key
+         FROM documents d JOIN document_keys dk ON dk.document_id = d.id",
+    );
     if plan_id.is_some() {
         select.push(" JOIN plan_documents pd ON pd.document_id = d.id");
     }
@@ -242,21 +247,14 @@ pub async fn create_document(
     let now = crate::common::now_iso();
     let mut tx = db.begin().await?;
     let number = allocate_number_tx(&mut tx, NumberSequence::Document(project.id.as_str())).await?;
-    let key = format!(
-        "{}-{}-{}",
-        project.prefix.as_str(),
-        DocumentKey::MARKER,
-        number
-    );
     sqlx::query(
-        "INSERT INTO documents (id, project_id, number, key, kind, title, body, status,
+        "INSERT INTO documents (id, project_id, number, kind, title, body, status,
                                 source_file, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)",
     )
     .bind(id.as_str())
     .bind(project.id.as_str())
     .bind(number)
-    .bind(&key)
     .bind(kind.as_str())
     .bind(title)
     .bind(body.trim())
@@ -277,7 +275,11 @@ pub async fn update_document(
 ) -> Result<Document> {
     let mut tx = db.begin().await?;
     let current = fetch_by_id::<Document, _>(
-        sqlx::query("SELECT * FROM documents WHERE id = ?").bind(id.as_str()),
+        sqlx::query(
+            "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
+             FROM documents WHERE id = ?",
+        )
+        .bind(id.as_str()),
         &mut *tx,
     )
     .await?
@@ -435,7 +437,8 @@ pub async fn unlink_document_from_plan(
 
 pub async fn documents_for_plan(db: &Db, plan_id: &PlanId) -> Result<Vec<Document>> {
     let rows = sqlx::query_as::<_, Document>(
-        "SELECT d.* FROM plan_documents pd
+        "SELECT d.*, (SELECT key FROM document_keys WHERE document_id = d.id) AS key
+         FROM plan_documents pd
          JOIN documents d ON d.id = pd.document_id
          WHERE pd.plan_id = ? AND d.deleted_at IS NULL
          ORDER BY d.project_id, d.number",

@@ -385,7 +385,7 @@ pub struct BlockingInfo {
 
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct TaskRow {
-    pub key: String,
+    pub project_prefix: String,
     pub project_id: String,
     pub number: i64,
     pub title: String,

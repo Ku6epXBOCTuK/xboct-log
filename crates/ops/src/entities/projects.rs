@@ -14,7 +14,7 @@ use crate::{Ctx, Items, Kind, Op};
 pub struct ListInput {
     pub include_archived: Option<bool>,
     #[schemars(
-        description = "Case-insensitive substring match on the project name, id, prefix or repo."
+        description = "Case-insensitive substring match on the project name, slug, stable id, prefix or repo."
     )]
     pub q: Option<String>,
     #[schemars(
@@ -76,6 +76,7 @@ impl Op for ProjectsList {
                     None => true,
                     Some(query) => {
                         project.id.as_str().to_lowercase().contains(query)
+                            || project.slug.to_lowercase().contains(query)
                             || project.name.to_lowercase().contains(query)
                             || project.prefix.as_str().to_lowercase().contains(query)
                             || project
@@ -136,7 +137,10 @@ impl Op for ProjectsGet {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInput {
-    pub project_id: String,
+    #[schemars(
+        description = "Stable project key. Omit it to get a generated key; an explicit key cannot be changed later. Use the returned id in every project_id parameter."
+    )]
+    pub project_id: Option<String>,
     pub name: String,
     pub prefix: String,
     #[schemars(
@@ -153,7 +157,7 @@ pub struct CreateInput {
 impl From<CreateInput> for NewProject {
     fn from(input: CreateInput) -> Self {
         Self {
-            id: input.project_id,
+            id: input.project_id.unwrap_or_default(),
             name: input.name,
             prefix: input.prefix,
             repo: input.repo,

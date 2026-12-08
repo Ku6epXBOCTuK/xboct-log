@@ -15,21 +15,20 @@ async fn open() -> Db {
         .await
         .expect("project");
     }
-    for (key, project, number, is_epic) in [
+    for (_key, project, number, is_epic) in [
         ("LOG-1", "log", 1, 0),
         ("LOG-2", "log", 2, 1),
         ("SPA-1", "spa", 1, 0),
     ] {
         let uuid = TaskUuid::generate();
         sqlx::query(
-            "INSERT INTO tasks (id, project_id, number, is_epic, key, title, status, priority, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, 'task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            "INSERT INTO tasks (id, project_id, number, is_epic, title, status, priority, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
         )
         .bind(uuid.as_str())
         .bind(project)
         .bind(number)
         .bind(is_epic)
-        .bind(key)
         .execute(db.pool())
         .await
         .expect("task");
@@ -165,15 +164,20 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
 #[tokio::test]
 async fn moving_an_epic_and_soft_deleting_its_child_keep_plan_composition() {
     let db = open().await;
-    let epic_uuid: (String,) = sqlx::query_as("SELECT id FROM tasks WHERE key = 'LOG-2'")
-        .fetch_one(db.pool())
-        .await
-        .expect("epic");
-    sqlx::query("UPDATE tasks SET epic_id = ? WHERE key = 'LOG-1'")
-        .bind(&epic_uuid.0)
-        .execute(db.pool())
-        .await
-        .expect("child");
+    let epic_uuid: (String,) = sqlx::query_as(
+        "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2')",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("epic");
+    sqlx::query(
+        "UPDATE tasks SET epic_id = ?
+         WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-1')",
+    )
+    .bind(&epic_uuid.0)
+    .execute(db.pool())
+    .await
+    .expect("child");
 
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
@@ -217,11 +221,12 @@ async fn moving_an_epic_and_soft_deleting_its_child_keep_plan_composition() {
     );
     assert_eq!(items[0].position, 1024);
     assert_eq!(items[1].position, 2048);
-    let parent: Option<String> =
-        sqlx::query_scalar("SELECT epic_id FROM tasks WHERE key = 'SPA-3'")
-            .fetch_one(db.pool())
-            .await
-            .expect("parent");
+    let parent: Option<String> = sqlx::query_scalar(
+        "SELECT epic_id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = 'SPA-3')",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("parent");
     assert_eq!(parent.as_deref(), Some(epic_uuid.0.as_str()));
     let notes = list_plan_notes(&db, &plan.id).await.expect("notes");
     assert_eq!(notes[0].id, note.id);

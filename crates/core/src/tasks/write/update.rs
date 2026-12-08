@@ -213,7 +213,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     if let Some(is_epic) = patch.is_epic {
         if current.is_epic && !is_epic {
             let (count,): (i64,) = sqlx::query_as(
-                "SELECT COUNT(*) FROM tasks WHERE epic_id = (SELECT id FROM tasks epic WHERE epic.key = ?) AND deleted_at IS NULL",
+                "SELECT COUNT(*) FROM tasks WHERE epic_id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL",
             )
             .bind(target.as_str())
             .fetch_one(db.pool())
@@ -276,7 +276,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         push_text(
             &mut sets,
             &mut params,
-            "epic_id = (SELECT id FROM tasks WHERE key = ?)",
+            "epic_id = (SELECT task_id FROM task_keys WHERE key = ?)",
             resolved.as_ref().map(|key| key.as_str().to_string()),
         );
         let was = current.epic_id.as_ref().map(TaskKey::as_str);
@@ -327,7 +327,10 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         .await?;
     }
     let mut tx = db.begin().await?;
-    let sql = format!("UPDATE tasks SET {} WHERE key = ?", sets.join(", "));
+    let sql = format!(
+        "UPDATE tasks SET {} WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+        sets.join(", ")
+    );
     let mut update = sqlx::query(sqlx::AssertSqlSafe(sql));
     for param in &params {
         update = update.bind(param.clone());
@@ -335,13 +338,15 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     update.bind(target.as_str()).execute(&mut *tx).await?;
 
     if let Some(tags) = &next_tags {
-        sqlx::query("DELETE FROM task_tags WHERE task_id = (SELECT id FROM tasks WHERE key = ?)")
-            .bind(target.as_str())
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "DELETE FROM task_tags WHERE task_id = (SELECT task_id FROM task_keys WHERE key = ?)",
+        )
+        .bind(target.as_str())
+        .execute(&mut *tx)
+        .await?;
         for tag in tags {
             sqlx::query(
-                "INSERT INTO task_tags (task_id, tag) SELECT id, ? FROM tasks WHERE key = ?",
+                "INSERT INTO task_tags (task_id, tag) SELECT id, ? FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
             )
             .bind(tag.as_str())
             .bind(target.as_str())

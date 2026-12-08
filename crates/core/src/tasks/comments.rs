@@ -33,7 +33,7 @@ impl<'r> FromRow<'r, SqliteRow> for Comment {
     }
 }
 
-const SELECT_COMMENT: &str = "SELECT c.id, tasks.key AS task_id, c.body, c.created_at, c.edited_at, c.deleted_at FROM task_comments c JOIN tasks ON tasks.id = c.task_id";
+const SELECT_COMMENT: &str = "SELECT c.id, (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_id, c.body, c.created_at, c.edited_at, c.deleted_at FROM task_comments c JOIN tasks ON tasks.id = c.task_id";
 
 pub async fn get_comment(db: &Db, id: &CommentId) -> Result<Option<Comment>> {
     fetch_by_id(
@@ -48,7 +48,7 @@ pub async fn get_comment(db: &Db, id: &CommentId) -> Result<Option<Comment>> {
 
 pub async fn list_comments(db: &Db, task_id: &TaskKey) -> Result<Vec<Comment>> {
     let rows = sqlx::query_as::<_, Comment>(sqlx::AssertSqlSafe(format!(
-        "{SELECT_COMMENT} WHERE tasks.key = ? AND c.deleted_at IS NULL ORDER BY c.created_at ASC, c.rowid ASC"
+        "{SELECT_COMMENT} WHERE tasks.id = (SELECT task_id FROM task_keys WHERE key = ?) AND c.deleted_at IS NULL ORDER BY c.created_at ASC, c.rowid ASC"
     )))
     .bind(task_id.as_str())
     .fetch_all(db.pool())
@@ -76,7 +76,7 @@ pub async fn add_comment(db: &Db, task_id: &TaskKey, body: &str) -> Result<Comme
     let now = now_iso();
 
     sqlx::query(
-        "INSERT INTO task_comments (id, task_id, body, created_at) VALUES (?, (SELECT id FROM tasks WHERE key = ?), ?, ?)",
+        "INSERT INTO task_comments (id, task_id, body, created_at) VALUES (?, (SELECT task_id FROM task_keys WHERE key = ?), ?, ?)",
     )
     .bind(id.as_str())
     .bind(key.as_str())

@@ -102,7 +102,7 @@ async fn task_ids_by_key(db: &Db, entries: &[ActivityEntry]) -> Result<HashMap<S
         return Ok(HashMap::new());
     }
     let mut builder: QueryBuilder<sqlx::Sqlite> =
-        QueryBuilder::new("SELECT key, id FROM tasks WHERE key IN (");
+        QueryBuilder::new("SELECT key, task_id FROM task_keys WHERE key IN (");
     let mut separated = builder.separated(", ");
     for key in &keys {
         separated.push_bind(key);

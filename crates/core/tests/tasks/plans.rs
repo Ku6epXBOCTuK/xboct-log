@@ -283,11 +283,13 @@ async fn created_tasks_get_v7_uuids() {
     }))
     .unwrap();
     let created = create_task(&db, input).await.unwrap();
-    let id: String = sqlx::query_scalar("SELECT id FROM tasks WHERE key = ?")
-        .bind(created.task.id.as_str())
-        .fetch_one(db.pool())
-        .await
-        .unwrap();
+    let id: String = sqlx::query_scalar(
+        "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+    )
+    .bind(created.task.id.as_str())
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
     let uuid = uuid::Uuid::parse_str(&id).unwrap();
     assert_eq!(uuid.get_version_num(), 7, "{id}");
 }

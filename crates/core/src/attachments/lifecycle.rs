@@ -29,17 +29,19 @@ pub async fn restore_attachment(
         .await?
         .filter(|row| row.deleted_at.is_some())
         .ok_or_else(|| AppError::not_found(format!("no deleted attachment with the id {id}")))?;
-    let deleted_at: Option<String> =
-        sqlx::query_scalar("SELECT deleted_at FROM tasks WHERE key = ?")
-            .bind(&row.task_id)
-            .fetch_optional(db.pool())
-            .await?
-            .ok_or_else(|| {
-                AppError::not_found(format!(
-                    "the task {} of the attachment {id} is gone",
-                    row.task_id
-                ))
-            })?;
+    let deleted_at: Option<String> = sqlx::query_scalar(
+        "SELECT deleted_at FROM tasks
+             WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+    )
+    .bind(&row.task_id)
+    .fetch_optional(db.pool())
+    .await?
+    .ok_or_else(|| {
+        AppError::not_found(format!(
+            "the task {} of the attachment {id} is gone",
+            row.task_id
+        ))
+    })?;
     if deleted_at.is_some() {
         return Err(AppError::validation(format!(
             "the task {} is deleted: restore the task first",
@@ -69,12 +71,13 @@ pub async fn restore_attachment(
 }
 
 async fn task_deleted_at(db: &Db, task_id: &TaskKey) -> Result<Option<Option<String>>> {
-    Ok(
-        sqlx::query_scalar("SELECT deleted_at FROM tasks WHERE key = ?")
-            .bind(task_id.as_str())
-            .fetch_optional(db.pool())
-            .await?,
+    Ok(sqlx::query_scalar(
+        "SELECT deleted_at FROM tasks
+             WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
+    .bind(task_id.as_str())
+    .fetch_optional(db.pool())
+    .await?)
 }
 
 async fn check_target(db: &Db, id: &AttachmentId, row: &Row, target: &TaskKey) -> Result<()> {
@@ -105,7 +108,7 @@ pub async fn move_attachment(
         .ok_or_else(|| AppError::not_found(format!("no attachment with the id {id}")))?;
     check_target(db, id, &row, target_task_id).await?;
     sqlx::query(
-        "UPDATE task_attachments SET task_id = (SELECT id FROM tasks WHERE key = ?), deleted_at = NULL
+        "UPDATE task_attachments SET task_id = (SELECT task_id FROM task_keys WHERE key = ?), deleted_at = NULL
          WHERE id = ?",
     )
     .bind(target_task_id.as_str())
@@ -165,7 +168,7 @@ pub async fn copy_attachment(
     let created_at = now_iso();
     let inserted = sqlx::query(
         "INSERT INTO task_attachments (id, task_id, file_name, mime_type, size, stored_name, created_at)
-         VALUES (?, (SELECT id FROM tasks WHERE key = ?), ?, ?, ?, ?, ?)",
+         VALUES (?, (SELECT task_id FROM task_keys WHERE key = ?), ?, ?, ?, ?, ?)",
     )
     .bind(new_id.as_str())
     .bind(target_task_id.as_str())

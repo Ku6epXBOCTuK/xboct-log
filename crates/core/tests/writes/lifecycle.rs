@@ -43,7 +43,7 @@ async fn seeded() -> Db {
         .await
         .expect("block");
     sqlx::query(
-        "INSERT INTO task_links (source_task_id, target_task_id, link_type, created_at) SELECT source.id, target.id, 'blocks', '2026-01-01T00:00:00.000Z' FROM tasks source, tasks target WHERE source.key = 'LOG-2' AND target.key = 'LOG-3'",
+        "INSERT INTO task_links (source_task_id, target_task_id, link_type, created_at) SELECT source.id, target.id, 'blocks', '2026-01-01T00:00:00.000Z' FROM tasks source, tasks target WHERE source.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2') AND target.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-3')",
     )
     .execute(db.pool())
     .await
@@ -81,7 +81,8 @@ async fn close_and_patch_produce_the_same_state() {
 
     for db in [&db_close, &db_patch] {
         let child: (String, Option<String>, i64, Option<String>) = sqlx::query_as(
-            "SELECT status, closed_reason, auto_closed, blocked_from_status FROM tasks WHERE key = 'LOG-2'",
+            "SELECT status, closed_reason, auto_closed, blocked_from_status FROM tasks
+             WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2')",
         )
         .fetch_one(db.pool())
         .await
@@ -91,11 +92,13 @@ async fn close_and_patch_produce_the_same_state() {
         assert_eq!(child.2, 0);
         assert_eq!(child.3, None);
 
-        let waiting: (String, Option<String>) =
-            sqlx::query_as("SELECT status, blocked_from_status FROM tasks WHERE key = 'LOG-3'")
-                .fetch_one(db.pool())
-                .await
-                .expect("waiting row");
+        let waiting: (String, Option<String>) = sqlx::query_as(
+            "SELECT status, blocked_from_status FROM tasks
+                 WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-3')",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("waiting row");
         assert_eq!(waiting.0, "backlog");
         assert_eq!(waiting.1, None);
     }

@@ -14,7 +14,7 @@ use crate::{AppError, Db, Result};
 pub const MAX_ATTACHMENT_SIZE: u64 = 20 * 1024 * 1024;
 pub const ATTACHMENT_PURGE_KEEP_DAYS: i64 = 30;
 
-const COLUMNS: &str = "a.id, t.key AS task_id, a.file_name, a.mime_type, a.size, a.stored_name, a.created_at, a.deleted_at";
+const COLUMNS: &str = "a.id, (SELECT key FROM task_keys WHERE task_id = t.id) AS task_id, a.file_name, a.mime_type, a.size, a.stored_name, a.created_at, a.deleted_at";
 
 #[derive(Debug, Clone, FromRow)]
 struct Row {
@@ -109,7 +109,8 @@ async fn rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<Row>> {
         None => {
             let sql = format!(
                 "SELECT {COLUMNS} FROM task_attachments a JOIN tasks t ON t.id = a.task_id
-                 WHERE a.deleted_at IS NULL ORDER BY t.key ASC, a.created_at ASC"
+                 JOIN task_keys tk ON tk.task_id = t.id
+                 WHERE a.deleted_at IS NULL ORDER BY tk.key ASC, a.created_at ASC"
             );
             sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql))
                 .fetch_all(db.pool())
@@ -118,7 +119,8 @@ async fn rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<Row>> {
         Some(task_id) => {
             let sql = format!(
                 "SELECT {COLUMNS} FROM task_attachments a JOIN tasks t ON t.id = a.task_id
-                 WHERE t.key = ? AND a.deleted_at IS NULL ORDER BY a.created_at ASC, a.id ASC"
+                 WHERE t.id = (SELECT task_id FROM task_keys WHERE key = ?) AND a.deleted_at IS NULL
+                 ORDER BY a.created_at ASC, a.id ASC"
             );
             sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql))
                 .bind(task_id.as_str())
@@ -156,7 +158,8 @@ async fn deleted_rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<(Row,
         Some(task_id) => {
             let sql = format!(
                 "SELECT {COLUMNS}, t.title AS task_title FROM task_attachments a
-                 JOIN tasks t ON t.id = a.task_id WHERE t.key = ? AND a.deleted_at IS NOT NULL
+                 JOIN tasks t ON t.id = a.task_id
+                 WHERE t.id = (SELECT task_id FROM task_keys WHERE key = ?) AND a.deleted_at IS NOT NULL
                  ORDER BY a.deleted_at DESC, a.id ASC"
             );
             sqlx::query_as(sqlx::AssertSqlSafe(sql))

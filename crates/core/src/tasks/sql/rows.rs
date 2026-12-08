@@ -6,11 +6,12 @@ pub(crate) fn row_to_task(
     tags: Vec<TagName>,
     blocking: BlockingInfo,
 ) -> Result<Task> {
-    let entity = format!("task {}", row.key);
+    let key = format!("{}-{}", row.project_prefix, row.number);
+    let entity = format!("task {key}");
     let status = Status::parse_db(&row.status, &entity)?;
     let priority = Priority::parse_db(&row.priority, &entity)?;
     Ok(Task {
-        id: TaskKey::from(row.key),
+        id: TaskKey::from(key),
         project_id: ProjectId::from(row.project_id),
         number: Seq::from(row.number),
         title: row.title,
@@ -55,7 +56,7 @@ pub(crate) async fn tags_for_tasks(
         return Ok(tags);
     }
     let mut qb = QueryBuilder::new(
-        "SELECT tasks.key AS task_key, task_tags.tag FROM task_tags JOIN tasks ON tasks.id = task_tags.task_id WHERE tasks.key IN (",
+        "SELECT keys.key AS task_key, task_tags.tag FROM task_tags JOIN tasks ON tasks.id = task_tags.task_id JOIN task_keys keys ON keys.task_id = tasks.id WHERE keys.key IN (",
     );
     let mut separated = qb.separated(", ");
     for key in keys {
@@ -75,7 +76,7 @@ pub(crate) async fn plan_ids_for(db: &Db, keys: &[String]) -> Result<HashMap<Str
         return Ok(plans);
     }
     let mut qb = QueryBuilder::new(
-        "SELECT tasks.key AS task_key, pi.plan_id FROM plan_items pi JOIN tasks ON tasks.id = pi.task_id JOIN plans ON plans.id = pi.plan_id WHERE plans.deleted_at IS NULL AND tasks.key IN (",
+        "SELECT keys.key AS task_key, pi.plan_id FROM plan_items pi JOIN tasks ON tasks.id = pi.task_id JOIN task_keys keys ON keys.task_id = tasks.id JOIN plans ON plans.id = pi.plan_id WHERE plans.deleted_at IS NULL AND keys.key IN (",
     );
     let mut separated = qb.separated(", ");
     for key in keys {
@@ -98,7 +99,7 @@ pub(crate) async fn plan_names_for(
         return Ok(plans);
     }
     let mut qb = QueryBuilder::new(
-        "SELECT tasks.key AS task_key, plans.id, plans.name FROM plan_items pi JOIN tasks ON tasks.id = pi.task_id JOIN plans ON plans.id = pi.plan_id WHERE plans.deleted_at IS NULL AND tasks.key IN (",
+        "SELECT keys.key AS task_key, plans.id, plans.name FROM plan_items pi JOIN tasks ON tasks.id = pi.task_id JOIN task_keys keys ON keys.task_id = tasks.id JOIN plans ON plans.id = pi.plan_id WHERE plans.deleted_at IS NULL AND keys.key IN (",
     );
     let mut separated = qb.separated(", ");
     for key in keys {
@@ -127,13 +128,13 @@ pub(crate) async fn blocking_info_for(
         return Ok(info);
     }
     let mut qb = QueryBuilder::new(
-        "SELECT l.link_type, source.key AS source_key, target.key AS target_key FROM task_links l JOIN tasks source ON source.id = l.source_task_id AND source.deleted_at IS NULL JOIN tasks target ON target.id = l.target_task_id AND target.deleted_at IS NULL WHERE target.key IN (",
+        "SELECT l.link_type, source_keys.key AS source_key, target_keys.key AS target_key FROM task_links l JOIN tasks source ON source.id = l.source_task_id AND source.deleted_at IS NULL JOIN task_keys source_keys ON source_keys.task_id = source.id JOIN tasks target ON target.id = l.target_task_id AND target.deleted_at IS NULL JOIN task_keys target_keys ON target_keys.task_id = target.id WHERE target_keys.key IN (",
     );
     let mut separated = qb.separated(", ");
     for key in keys {
         separated.push_bind(key.clone());
     }
-    separated.push_unseparated(") OR source.key IN (");
+    separated.push_unseparated(") OR source_keys.key IN (");
     let mut separated = qb.separated(", ");
     for key in keys {
         separated.push_bind(key.clone());
@@ -185,7 +186,7 @@ mod tests {
 
     fn task_row(status: &str, priority: &str) -> TaskRow {
         TaskRow {
-            key: "LOG-1".into(),
+            project_prefix: "LOG".into(),
             project_id: "log".into(),
             number: 1,
             title: "Task".into(),

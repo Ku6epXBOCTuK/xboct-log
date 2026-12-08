@@ -244,7 +244,7 @@ pub async fn record_revision(
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<()> {
     let latest: Option<(String,)> = sqlx::query_as(
-        "SELECT created_at FROM task_revisions WHERE task_id = (SELECT id FROM tasks WHERE key = ?) AND field = ? AND ref_id IS ? ORDER BY id DESC LIMIT 1",
+        "SELECT created_at FROM task_revisions WHERE task_id = (SELECT task_id FROM task_keys WHERE key = ?) AND field = ? AND ref_id IS ? ORDER BY id DESC LIMIT 1",
     )
     .bind(task_id.as_str())
     .bind(field)
@@ -260,7 +260,7 @@ pub async fn record_revision(
         }
     }
     sqlx::query(
-        "INSERT INTO task_revisions (task_id, field, ref_id, body, created_at) VALUES ((SELECT id FROM tasks WHERE key = ?), ?, ?, ?, ?)",
+        "INSERT INTO task_revisions (task_id, field, ref_id, body, created_at) VALUES ((SELECT task_id FROM task_keys WHERE key = ?), ?, ?, ?, ?)",
     )
     .bind(task_id.as_str())
     .bind(field)

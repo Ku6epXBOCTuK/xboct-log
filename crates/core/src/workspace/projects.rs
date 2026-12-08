@@ -15,12 +15,21 @@ use crate::{AppError, Db, PatchField, Result};
 pub const INBOX_PROJECT_ID: &str = "inbox";
 pub const INBOX_PROJECT_PREFIX: &str = "INB";
 pub const RESERVED_PROJECT_PREFIXES: [&str; 1] = ["PL"];
+pub const ARCHIVE_SEGMENT: &str = "ARCH";
+pub const PROJECT_ID_LENGTH: usize = 8;
 pub const PROJECT_ID_MAX_LENGTH: usize = 40;
 pub const REPO_MAX_LENGTH: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Project {
+    #[schemars(
+        description = "Immutable generated project id used as project_id in every operation."
+    )]
     pub id: ProjectId,
+    #[schemars(
+        description = "Name-derived label of the project; it changes on rename and is not an address."
+    )]
+    pub slug: String,
     pub name: String,
     pub prefix: Prefix,
     pub repo: Option<String>,
@@ -75,7 +84,9 @@ fn pattern() -> &'static Regex {
 
 fn prefix_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| Regex::new(r"^[A-Z0-9]{1,6}$").expect("a valid prefix pattern"))
+    PATTERN.get_or_init(|| {
+        Regex::new(r"^[A-Z0-9]{1,6}(?:-ARCH[1-9][0-9]*)?$").expect("a valid prefix pattern")
+    })
 }
 
 fn repo_host_pattern() -> &'static Regex {
@@ -129,13 +140,111 @@ pub fn project_prefix_error(prefix: &str) -> Option<String> {
         return Some("Project prefix is required".to_string());
     }
     if !prefix_pattern().is_match(prefix) {
-        return Some("Project prefix must be 1-6 uppercase letters or digits".to_string());
+        return Some(
+            "Project prefix must be 1-6 uppercase letters or digits, optionally followed by -ARCHn"
+                .to_string(),
+        );
     }
     let normalized = normalize_prefix(prefix);
+    if normalized.contains(&format!("-{ARCHIVE_SEGMENT}")) {
+        return Some(format!(
+            "Project prefix {normalized} is reserved for archived projects"
+        ));
+    }
     if RESERVED_PROJECT_PREFIXES.contains(&normalized.as_str()) {
         return Some(format!("Project prefix {normalized} is reserved for plans"));
     }
     None
+}
+
+pub fn slugify_project_slug(name: &str) -> String {
+    let slug = name
+        .trim()
+        .to_lowercase()
+        .replace(|character: char| !character.is_ascii_alphanumeric(), "-")
+        .trim_matches('-')
+        .chars()
+        .take(PROJECT_ID_MAX_LENGTH)
+        .collect::<String>();
+    let slug = slug.trim_end_matches('-');
+    if slug.is_empty() {
+        "project".to_string()
+    } else {
+        slug.to_string()
+    }
+}
+
+fn generated_project_id() -> String {
+    let simple = uuid::Uuid::now_v7().simple().to_string();
+    simple[simple.len() - PROJECT_ID_LENGTH..].to_ascii_uppercase()
+}
+
+async fn slug_taken(
+    connection: &mut SqliteConnection,
+    candidate: &str,
+    except_id: Option<&str>,
+) -> Result<bool> {
+    let found: Option<(String,)> = sqlx::query_as(
+        "SELECT id FROM projects WHERE slug = ? COLLATE NOCASE AND (? IS NULL OR id <> ?)",
+    )
+    .bind(candidate)
+    .bind(except_id)
+    .bind(except_id)
+    .fetch_optional(&mut *connection)
+    .await?;
+    Ok(found.is_some())
+}
+
+async fn unique_slug(
+    connection: &mut SqliteConnection,
+    base: &str,
+    except_id: Option<&str>,
+) -> Result<String> {
+    if !slug_taken(connection, base, except_id).await? {
+        return Ok(base.to_string());
+    }
+    let mut counter = 2;
+    loop {
+        let candidate = format!("{base}-{counter}");
+        if !slug_taken(connection, &candidate, except_id).await? {
+            return Ok(candidate);
+        }
+        counter += 1;
+    }
+}
+
+fn archive_base<'a>(value: &'a str, segment: &str) -> &'a str {
+    let marker = format!("-{segment}");
+    value
+        .rsplit_once(marker.as_str())
+        .map_or(value, |(base, _)| base)
+}
+
+async fn archive_counter(
+    connection: &mut SqliteConnection,
+    prefix_base: &str,
+    slug_base: &str,
+    except_id: &str,
+) -> Result<usize> {
+    let mut counter = 1;
+    loop {
+        let prefix = format!("{prefix_base}-{ARCHIVE_SEGMENT}{counter}");
+        let slug = format!("{slug_base}-{}{counter}", ARCHIVE_SEGMENT.to_lowercase());
+        let taken: Option<(String,)> = sqlx::query_as(
+            "SELECT id FROM projects
+             WHERE (prefix = ? COLLATE NOCASE OR slug = ? COLLATE NOCASE)
+               AND id <> ? LIMIT 1",
+        )
+        .bind(&prefix)
+        .bind(&slug)
+        .bind(except_id)
+        .fetch_optional(&mut *connection)
+        .await?;
+        if taken.is_none() {
+            return Ok(counter);
+        }
+        counter += 1;
+    }
 }
 
 fn split_repo(value: &str) -> Option<(String, String)> {
@@ -215,8 +324,10 @@ pub fn repo_error(value: &str) -> Option<String> {
 
 impl<'r> FromRow<'r, SqliteRow> for Project {
     fn from_row(row: &'r SqliteRow) -> sqlx::Result<Self> {
+        let id = ProjectId::new(row.get::<String, _>("id"));
         Ok(Project {
-            id: ProjectId::new(row.get::<String, _>("id")),
+            id,
+            slug: row.get("slug"),
             name: row.get("name"),
             prefix: Prefix::new(row.get::<String, _>("prefix")),
             repo: row.get("repo"),
@@ -264,12 +375,15 @@ pub async fn ensure_inbox(db: &Db) -> Result<Project> {
         )));
     }
 
-    sqlx::query("INSERT INTO projects (id, name, prefix, created_at) VALUES (?, 'Inbox', ?, ?)")
-        .bind(INBOX_PROJECT_ID)
-        .bind(INBOX_PROJECT_PREFIX)
-        .bind(now_iso())
-        .execute(db.pool())
-        .await?;
+    sqlx::query(
+        "INSERT INTO projects (id, slug, name, prefix, created_at) VALUES (?, ?, 'Inbox', ?, ?)",
+    )
+    .bind(INBOX_PROJECT_ID)
+    .bind(INBOX_PROJECT_ID)
+    .bind(INBOX_PROJECT_PREFIX)
+    .bind(now_iso())
+    .execute(db.pool())
+    .await?;
 
     get_project(db, INBOX_PROJECT_ID)
         .await?
@@ -304,14 +418,10 @@ pub async fn list_projects(db: &Db, include_archived: bool) -> Result<Vec<Projec
 }
 
 pub async fn create_project(db: &Db, input: NewProject) -> Result<Project> {
-    let id = input.id.trim().to_string();
     let name = input.name.trim().to_string();
     let prefix = normalize_prefix(&input.prefix);
     let raw_repo = input.repo.flatten().unwrap_or_default();
 
-    if let Some(message) = project_id_error(&id) {
-        return Err(AppError::validation(message));
-    }
     if name.is_empty() {
         return Err(AppError::validation("project name is required"));
     }
@@ -324,15 +434,39 @@ pub async fn create_project(db: &Db, input: NewProject) -> Result<Project> {
     let repo = normalize_repo(&raw_repo);
 
     let mut connection = db.pool().acquire().await?;
-    sqlx::query("INSERT INTO projects (id, name, prefix, repo, created_at) VALUES (?, ?, ?, ?, ?)")
-        .bind(&id)
-        .bind(&name)
-        .bind(&prefix)
-        .bind(&repo)
-        .bind(now_iso())
-        .execute(&mut *connection)
-        .await
-        .conflict_with("project id or prefix already exists")?;
+    let requested = input.id.trim().to_string();
+    let id = if requested.is_empty() {
+        loop {
+            let candidate = generated_project_id();
+            let found: Option<(String,)> =
+                sqlx::query_as("SELECT id FROM projects WHERE id = ? COLLATE NOCASE")
+                    .bind(&candidate)
+                    .fetch_optional(&mut *connection)
+                    .await?;
+            if found.is_none() {
+                break candidate;
+            }
+        }
+    } else {
+        if let Some(message) = project_id_error(&requested) {
+            return Err(AppError::validation(message));
+        }
+        requested
+    };
+    let slug = unique_slug(&mut connection, &slugify_project_slug(&name), None).await?;
+
+    sqlx::query(
+        "INSERT INTO projects (id, slug, name, prefix, repo, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&slug)
+    .bind(&name)
+    .bind(&prefix)
+    .bind(&repo)
+    .bind(now_iso())
+    .execute(&mut *connection)
+    .await
+    .conflict_with("project id, slug or prefix already exists")?;
 
     project_by_id(&mut connection, &id)
         .await?
@@ -340,8 +474,8 @@ pub async fn create_project(db: &Db, input: NewProject) -> Result<Project> {
 }
 
 pub async fn update_project(db: &Db, id: &str, patch: ProjectPatch) -> Result<Project> {
-    let mut connection = db.pool().acquire().await?;
-    let Some(current) = project_by_id(&mut connection, id).await? else {
+    let mut tx = db.begin().await?;
+    let Some(current) = project_by_id(&mut tx, id).await? else {
         return Err(AppError::not_found(format!("project {id} not found")));
     };
 
@@ -349,42 +483,73 @@ pub async fn update_project(db: &Db, id: &str, patch: ProjectPatch) -> Result<Pr
         return Err(AppError::validation("inbox cannot be archived"));
     }
 
-    let mut sets: Vec<&str> = Vec::new();
-    let mut values: Vec<Option<String>> = Vec::new();
-
-    if let Some(raw_name) = patch.name {
-        let name = raw_name.trim().to_string();
-        if name.is_empty() {
-            return Err(AppError::validation("project name is required"));
-        }
-        sets.push("name = ?");
-        values.push(Some(name));
-    }
-    if patch.repo.is_set() {
+    let mut name = current.name.clone();
+    let mut slug = current.slug.clone();
+    let mut prefix = current.prefix.as_str().to_string();
+    let repo = if patch.repo.is_set() {
         let raw = patch.repo.get().map(String::as_str).unwrap_or_default();
         if let Some(message) = repo_error(raw) {
             return Err(AppError::validation(message));
         }
-        sets.push("repo = ?");
-        values.push(normalize_repo(raw));
-    }
-    if let Some(archived) = patch.archived {
-        sets.push("archived_at = ?");
-        values.push(archived.then(now_iso));
+        normalize_repo(raw)
+    } else {
+        current.repo.clone()
+    };
+    let archived_at = patch
+        .archived
+        .map(|archived| archived.then(now_iso))
+        .unwrap_or_else(|| current.archived_at.clone());
+
+    if let Some(raw_name) = patch.name {
+        name = raw_name.trim().to_string();
+        if name.is_empty() {
+            return Err(AppError::validation("project name is required"));
+        }
+        slug = unique_slug(&mut tx, &slugify_project_slug(&name), Some(id)).await?;
     }
 
-    if sets.is_empty() {
-        return Ok(current);
+    if patch.archived == Some(true) && current.archived_at.is_none() {
+        let prefix_base = archive_base(&prefix, ARCHIVE_SEGMENT).to_string();
+        let slug_base = archive_base(&slug, &ARCHIVE_SEGMENT.to_lowercase()).to_string();
+        let counter = archive_counter(&mut tx, &prefix_base, &slug_base, id).await?;
+        prefix = format!("{prefix_base}-{ARCHIVE_SEGMENT}{counter}");
+        slug = format!("{slug_base}-{}{counter}", ARCHIVE_SEGMENT.to_lowercase());
+    } else if patch.archived == Some(false) && current.archived_at.is_some() {
+        let prefix_base = archive_base(&prefix, ARCHIVE_SEGMENT).to_string();
+        let slug_base = archive_base(&slug, &ARCHIVE_SEGMENT.to_lowercase()).to_string();
+        let prefix_taken: Option<(String,)> =
+            sqlx::query_as("SELECT id FROM projects WHERE prefix = ? COLLATE NOCASE AND id <> ?")
+                .bind(&prefix_base)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let slug_taken: Option<(String,)> =
+            sqlx::query_as("SELECT id FROM projects WHERE slug = ? COLLATE NOCASE AND id <> ?")
+                .bind(&slug_base)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if prefix_taken.is_none() && slug_taken.is_none() {
+            prefix = prefix_base;
+            slug = slug_base;
+        }
     }
 
-    let sql = format!("UPDATE projects SET {} WHERE id = ?", sets.join(", "));
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-    for value in values {
-        query = query.bind(value);
-    }
-    query.bind(id).execute(&mut *connection).await?;
+    sqlx::query(
+        "UPDATE projects SET name = ?, slug = ?, prefix = ?, repo = ?, archived_at = ? WHERE id = ?",
+    )
+    .bind(&name)
+    .bind(&slug)
+    .bind(&prefix)
+    .bind(&repo)
+    .bind(&archived_at)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
 
-    project_by_id(&mut connection, id)
+    tx.commit().await?;
+
+    get_project(db, id)
         .await?
         .ok_or_else(|| AppError::unexpected(format!("project {id} disappeared after update")))
 }

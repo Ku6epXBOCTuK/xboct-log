@@ -105,10 +105,9 @@ async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<
     let id = TaskUuid::generate();
     let key = format!("{}-{}", task.prefix, number);
     sqlx::query(
-        "INSERT INTO tasks (id, key, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, source_file, estimate, assignee, due_at, blocked_reason, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM tasks WHERE key = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, source_file, estimate, assignee, due_at, blocked_reason, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT task_id FROM task_keys WHERE key = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id.as_str())
-    .bind(&key)
     .bind(task.project_id.as_str())
     .bind(number)
     .bind(task.title.as_str())
@@ -184,17 +183,19 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
 
     if let Some(epic) = task.epic_id.as_ref() {
         let row: Option<(String, String)> =
-            sqlx::query_as("SELECT id, status FROM tasks WHERE key = ? AND deleted_at IS NULL")
+            sqlx::query_as("SELECT id, status FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL")
                 .bind(epic.as_str())
                 .fetch_optional(&mut *tx)
                 .await?;
         if let Some((epic_id, epic_status)) = row
             && Status::parse_db(&epic_status, "epic")? == Status::Blocked
         {
-            let child_id: String = sqlx::query_scalar("SELECT id FROM tasks WHERE key = ?")
-                .bind(created.task.id.as_str())
-                .fetch_one(&mut *tx)
-                .await?;
+            let child_id: String = sqlx::query_scalar(
+                "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+            )
+            .bind(created.task.id.as_str())
+            .fetch_one(&mut *tx)
+            .await?;
             let shifts = add_link_tx(
                 &mut tx,
                 LinkType::Blocks,

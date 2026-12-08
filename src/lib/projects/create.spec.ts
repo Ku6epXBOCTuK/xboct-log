@@ -53,6 +53,11 @@ describe("projectPrefixError", () => {
 		expect(projectPrefixError("ABCDEFG")).not.toBeNull();
 		expect(projectPrefixError("A-B")).not.toBeNull();
 	});
+
+	it("reserves the archive suffix", () => {
+		expect(projectPrefixError("TWIVIL-ARCH1")).not.toBeNull();
+		expect(projectPrefixError("TWIVIL-ARCH0")).not.toBeNull();
+	});
 });
 
 describe("normalizeProjectPrefix", () => {

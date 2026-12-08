@@ -1301,6 +1301,54 @@ try {
 			"projects_update",
 		);
 		assert.equal(project.name, "E2E renamed");
+		assert.equal(project.slug, "e2e-renamed");
+	});
+	await check("projects_create generates a stable id", async () => {
+		const project = ok(
+			await client.callTool("projects_create", {
+				name: "Generated E2E Project",
+				prefix: "GEN",
+			}),
+			"projects_create generated",
+		);
+		assert.equal(project.slug, "generated-e2e-project");
+		assert.equal(project.id.length, 8);
+		assert.ok(!("key" in project));
+		const renamed = ok(
+			await client.callTool("projects_update", {
+				project_id: project.id,
+				patch: { name: "MVP" },
+			}),
+			"projects_update generated",
+		);
+		assert.equal(renamed.id, project.id);
+		assert.equal(renamed.slug, "mvp");
+		const task = ok(
+			await client.callTool("tasks_create", {
+				project_id: project.id,
+				title: "Generated project task",
+			}),
+			"tasks_create generated",
+		);
+		assert.equal(task.id, "GEN-1");
+		const archived = ok(
+			await client.callTool("projects_update", {
+				project_id: project.id,
+				patch: { archived: true },
+			}),
+			"projects_update archive",
+		);
+		assert.equal(archived.prefix, "GEN-ARCH1");
+		assert.equal(archived.slug, "mvp-arch1");
+		const rekeyed = ok(
+			await client.callTool("tasks_get", { task_id: "GEN-ARCH1-1" }),
+			"tasks_get rekeyed",
+		);
+		assert.equal(rekeyed.id, "GEN-ARCH1-1");
+		failed(
+			await client.callTool("tasks_get", { task_id: "GEN-1" }),
+			"stale prefix does not resolve",
+		);
 	});
 
 	console.log("\nclosing and deletion");

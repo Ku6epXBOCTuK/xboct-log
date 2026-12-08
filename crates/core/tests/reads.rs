@@ -201,17 +201,16 @@ async fn unknown_task_enums_are_read_errors() {
         .execute(&mut *conn)
         .await
         .unwrap();
-    for (id, key, number, status, priority) in [
+    for (id, _key, number, status, priority) in [
         ("t1", "LOG-1", 1, "bogus", "medium"),
         ("t2", "LOG-2", 2, "open", "ultra"),
     ] {
         sqlx::query(
-            "INSERT INTO tasks (id, project_id, number, key, title, status, priority, created_at, updated_at)
-             VALUES (?, 'log', ?, ?, 'Broken', ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            "INSERT INTO tasks (id, project_id, number, title, status, priority, created_at, updated_at)
+             VALUES (?, 'log', ?, 'Broken', ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
         )
         .bind(id)
         .bind(number)
-        .bind(key)
         .bind(status)
         .bind(priority)
         .execute(&mut *conn)

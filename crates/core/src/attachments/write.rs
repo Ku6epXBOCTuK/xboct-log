@@ -62,7 +62,7 @@ pub async fn add_attachment(
     let created_at = now_iso();
     sqlx::query(
         "INSERT INTO task_attachments (id, task_id, file_name, mime_type, size, stored_name, created_at)
-         VALUES (?, (SELECT id FROM tasks WHERE key = ?), ?, ?, ?, ?, ?)",
+         VALUES (?, (SELECT task_id FROM task_keys WHERE key = ?), ?, ?, ?, ?, ?)",
     )
     .bind(id.as_str())
     .bind(task_id)

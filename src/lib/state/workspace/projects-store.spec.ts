@@ -19,6 +19,7 @@ const { createProjectStore } = await import(
 function project(id: string, extra: Partial<Project> = {}): Project {
 	return {
 		id,
+		slug: id,
 		name: id,
 		prefix: id.slice(0, 3).toUpperCase(),
 		repo: null,

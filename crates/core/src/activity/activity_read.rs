@@ -145,7 +145,7 @@ fn push_search(query: &mut QueryBuilder<Sqlite>, search: &ActivitySearch) {
             )
             .push_bind(project_id.as_str())
             .push(
-                " COLLATE NOCASE) OR (entity = 'task' AND (entity_id IN (SELECT key FROM tasks WHERE project_id = ",
+                " COLLATE NOCASE) OR (entity = 'task' AND (entity_id IN (SELECT (SELECT key FROM task_keys WHERE task_id = t.id) FROM tasks t WHERE t.project_id = ",
             )
             .push_bind(project_id.as_str())
             .push(
@@ -174,7 +174,7 @@ fn push_history(query: &mut QueryBuilder<Sqlite>, entity: &str, entity_id: &str)
         query
             .push(" AND (entity_id = ")
             .push_bind(entity_id)
-            .push(" OR entity_task_id = (SELECT id FROM tasks WHERE key = ")
+            .push(" OR entity_task_id = (SELECT task_id FROM task_keys WHERE key = ")
             .push_bind(entity_id)
             .push("))");
     } else {

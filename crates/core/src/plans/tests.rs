@@ -69,7 +69,7 @@ async fn counts_tasks_and_epics_separately() {
     let plan = create_plan(&db, "Release", "", PlanStatus::Active)
         .await
         .expect("create");
-    for (index, (key, is_epic, status)) in [
+    for (index, (_key, is_epic, status)) in [
         ("LOG-1", 0, "open"),
         ("LOG-2", 0, "done"),
         ("LOG-3", 1, "done"),
@@ -79,13 +79,12 @@ async fn counts_tasks_and_epics_separately() {
     {
         let uuid = TaskUuid::generate();
         sqlx::query(
-            "INSERT INTO tasks (id, project_id, number, is_epic, key, title, status, priority, created_at, updated_at)
-             VALUES (?, 'log', ?, ?, ?, 't', ?, 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            "INSERT INTO tasks (id, project_id, number, is_epic, title, status, priority, created_at, updated_at)
+             VALUES (?, 'log', ?, ?, 't', ?, 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
         )
         .bind(uuid.as_str())
         .bind(index as i64 + 1)
         .bind(is_epic)
-        .bind(key)
         .bind(status)
         .execute(db.pool())
         .await
@@ -157,8 +156,8 @@ async fn plan_keys_are_accepted_everywhere() {
 
     let uuid = TaskUuid::generate();
     sqlx::query(
-        "INSERT INTO tasks (id, project_id, number, key, title, status, priority, created_at, updated_at)
-         VALUES (?, 'log', 1, 'LOG-1', 'Task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+        "INSERT INTO tasks (id, project_id, number, title, status, priority, created_at, updated_at)
+         VALUES (?, 'log', 1, 'Task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
     )
     .bind(uuid.as_str())
     .execute(db.pool())

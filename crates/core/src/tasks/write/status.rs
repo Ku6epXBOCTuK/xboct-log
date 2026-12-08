@@ -2,7 +2,7 @@ use super::*;
 
 pub(crate) async fn auto_close_epic(db: &Db, child: &TaskKey, now: &str) -> Result<Option<Task>> {
     let row: Option<(String,)> = sqlx::query_as(
-        "SELECT epic.key FROM tasks child JOIN tasks epic ON epic.id = child.epic_id WHERE child.key = ?",
+        "SELECT (SELECT key FROM task_keys WHERE task_id = epic.id) FROM tasks child JOIN tasks epic ON epic.id = child.epic_id WHERE child.id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
     .bind(child.as_str())
     .fetch_optional(db.pool())
@@ -22,7 +22,7 @@ pub(crate) async fn auto_close_epic(db: &Db, child: &TaskKey, now: &str) -> Resu
         return Ok(None);
     }
     sqlx::query(
-        "UPDATE tasks SET status = ?, closed_at = ?, closed_reason = ?, auto_closed = 1, updated_at = ? WHERE key = ?",
+        "UPDATE tasks SET status = ?, closed_at = ?, closed_reason = ?, auto_closed = 1, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
     .bind(Status::Done.as_str())
     .bind(now)
@@ -40,7 +40,7 @@ pub(crate) async fn reopen_auto_closed_epic(
     now: &str,
 ) -> Result<Option<Task>> {
     let row: Option<(String,)> = sqlx::query_as(
-        "SELECT epic.key FROM tasks child JOIN tasks epic ON epic.id = child.epic_id WHERE child.key = ? AND epic.auto_closed = 1",
+        "SELECT (SELECT key FROM task_keys WHERE task_id = epic.id) FROM tasks child JOIN tasks epic ON epic.id = child.epic_id WHERE child.id = (SELECT task_id FROM task_keys WHERE key = ?) AND epic.auto_closed = 1",
     )
     .bind(child.as_str())
     .fetch_optional(db.pool())
@@ -49,7 +49,7 @@ pub(crate) async fn reopen_auto_closed_epic(
         return Ok(None);
     };
     sqlx::query(
-        "UPDATE tasks SET status = ?, closed_at = NULL, closed_reason = NULL, auto_closed = 0, updated_at = ? WHERE key = ?",
+        "UPDATE tasks SET status = ?, closed_at = NULL, closed_reason = NULL, auto_closed = 0, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
     .bind(Status::Open.as_str())
     .bind(now)
@@ -71,7 +71,7 @@ pub(crate) async fn list_open_blocked_by(
     let placeholders = closed.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
     // NOTE: an epic blocks its own children only while it is blocked; the link stays as history after release.
     let sql = format!(
-        "SELECT source.key FROM task_links l JOIN tasks source ON source.id = l.source_task_id JOIN tasks target ON target.id = l.target_task_id WHERE l.link_type = 'blocks' AND l.target_task_id = (SELECT id FROM tasks WHERE key = ?) AND source.deleted_at IS NULL AND source.status NOT IN ({placeholders}) AND (source.is_epic = 0 OR target.epic_id IS NULL OR target.epic_id <> source.id OR source.status = 'blocked') ORDER BY source.key"
+        "SELECT keys.key FROM task_links l JOIN tasks source ON source.id = l.source_task_id JOIN tasks target ON target.id = l.target_task_id JOIN task_keys keys ON keys.task_id = source.id WHERE l.link_type = 'blocks' AND target.id = (SELECT task_id FROM task_keys WHERE key = ?) AND source.deleted_at IS NULL AND source.status NOT IN ({placeholders}) AND (source.is_epic = 0 OR target.epic_id IS NULL OR target.epic_id <> source.id OR source.status = 'blocked') ORDER BY keys.key"
     );
     let mut query = sqlx::query_as::<_, (String,)>(sqlx::AssertSqlSafe(sql)).bind(key);
     for status in closed {
@@ -117,7 +117,7 @@ pub(crate) async fn blocking_downstream(
     while let Some(current) = queue.pop_front() {
         ordered.push(current.clone());
         let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT target.key FROM task_links l JOIN tasks target ON target.id = l.target_task_id WHERE l.link_type = 'blocks' AND l.source_task_id = (SELECT id FROM tasks WHERE key = ?) AND target.deleted_at IS NULL ORDER BY target.key",
+            "SELECT keys.key FROM task_links l JOIN tasks target ON target.id = l.target_task_id JOIN task_keys keys ON keys.task_id = target.id WHERE l.link_type = 'blocks' AND l.source_task_id = (SELECT task_id FROM task_keys WHERE key = ?) AND target.deleted_at IS NULL ORDER BY keys.key",
         )
         .bind(current.as_str())
         .fetch_all(&mut *conn)
@@ -139,7 +139,7 @@ pub(crate) async fn sync_blocking_status(
     let mut shifts = Vec::new();
     for key in keys {
         let row: Option<(String, Option<String>)> = sqlx::query_as(
-            "SELECT status, blocked_from_status FROM tasks WHERE key = ? AND deleted_at IS NULL",
+            "SELECT status, blocked_from_status FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL",
         )
         .bind(key.as_str())
         .fetch_optional(&mut *conn)
@@ -158,7 +158,7 @@ pub(crate) async fn sync_blocking_status(
             }
             let previous = is_restorable_status(status).then(|| status.as_str().to_string());
             sqlx::query(
-                "UPDATE tasks SET status = ?, blocked_from_status = ?, updated_at = ? WHERE key = ?",
+                "UPDATE tasks SET status = ?, blocked_from_status = ?, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
             )
             .bind(Status::Blocked.as_str())
             .bind(previous)
@@ -179,7 +179,7 @@ pub(crate) async fn sync_blocking_status(
                 .filter(|status| is_restorable_status(*status))
                 .unwrap_or(Status::Open);
             sqlx::query(
-                "UPDATE tasks SET status = ?, blocked_from_status = NULL, blocked_reason = NULL, updated_at = ? WHERE key = ?",
+                "UPDATE tasks SET status = ?, blocked_from_status = NULL, blocked_reason = NULL, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
             )
             .bind(restored.as_str())
             .bind(now_iso())

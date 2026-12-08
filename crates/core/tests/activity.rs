@@ -109,10 +109,12 @@ async fn follows_a_task_after_it_moves() {
         .await
         .expect("create"),
     );
-    let uuid: String = sqlx::query_scalar("SELECT id FROM tasks WHERE key = 'LOG-1'")
-        .fetch_one(db.pool())
-        .await
-        .expect("task id");
+    let uuid: String = sqlx::query_scalar(
+        "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-1')",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("task id");
     insert_for(
         &db,
         "2026-01-01T00:00:00.000Z",

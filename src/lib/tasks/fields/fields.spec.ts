@@ -190,6 +190,7 @@ function values(overrides: Partial<Task>): TaskFieldValues {
 function project(id: string): Project {
 	return {
 		id,
+		slug: id,
 		name: id,
 		prefix: id.toUpperCase(),
 		repo: null,

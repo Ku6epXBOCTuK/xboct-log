@@ -105,14 +105,13 @@ async fn task_search_treats_like_metacharacters_literally() {
     ] {
         let key = format!("LOG-{number}");
         sqlx::query(
-            "INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, source_file, created_at, updated_at, key)
-             VALUES (?, 'log', ?, ?, 'body', 'open', 'medium', 0, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', ?)",
+            "INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, source_file, created_at, updated_at)
+             VALUES (?, 'log', ?, ?, 'body', 'open', 'medium', 0, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
         )
         .bind(&key)
         .bind(number)
         .bind(title)
         .bind(source_file)
-        .bind(&key)
         .execute(db.pool())
         .await
         .expect("task");

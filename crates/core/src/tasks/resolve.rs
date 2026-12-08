@@ -18,20 +18,22 @@ async fn project_prefix(db: &Db, prefix: &str) -> Result<Option<(String, String)
 
 async fn near_task_keys(db: &Db, project_id: &str, number: i64) -> Result<Vec<String>> {
     let rows: Vec<(String,)> = sqlx::query_as(
-		"SELECT key FROM tasks WHERE project_id = ? AND number BETWEEN ? AND ? AND deleted_at IS NULL ORDER BY ABS(number - ?) LIMIT 3",
-	)
-	.bind(project_id)
-	.bind(number - 3)
-	.bind(number + 3)
-	.bind(number)
-	.fetch_all(db.pool())
-	.await?;
+        "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
+         WHERE t.project_id = ? AND t.number BETWEEN ? AND ? AND t.deleted_at IS NULL
+         ORDER BY ABS(t.number - ?) LIMIT 3",
+    )
+    .bind(project_id)
+    .bind(number - 3)
+    .bind(number + 3)
+    .bind(number)
+    .fetch_all(db.pool())
+    .await?;
     Ok(rows.into_iter().map(|(key,)| key).collect())
 }
 
 async fn moved_task_hint(db: &Db, id: &str) -> Result<Option<String>> {
     let row: Option<(String, String, i64)> = sqlx::query_as(
-        "SELECT tasks.key, tasks.project_id, tasks.deleted_at IS NOT NULL
+        "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id), tasks.project_id, tasks.deleted_at IS NOT NULL
          FROM task_move_history history
          JOIN tasks ON tasks.id = history.task_id
          WHERE (history.old_key = ? OR history.old_key = ?) LIMIT 1",
@@ -88,9 +90,11 @@ async fn hint_for_full_id(db: &Db, id: &str) -> Result<Option<String>> {
 
 async fn ids_by_number(db: &Db, number: i64, include_deleted: bool) -> Result<Vec<String>> {
     let sql = if include_deleted {
-        "SELECT key FROM tasks WHERE number = ? ORDER BY project_id, key"
+        "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
+         WHERE t.number = ? ORDER BY t.project_id, keys.key"
     } else {
-        "SELECT key FROM tasks WHERE number = ? AND deleted_at IS NULL ORDER BY project_id, key"
+        "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
+         WHERE t.number = ? AND t.deleted_at IS NULL ORDER BY t.project_id, keys.key"
     };
     let rows: Vec<(String,)> = sqlx::query_as(sql)
         .bind(number)
@@ -102,9 +106,9 @@ async fn ids_by_number(db: &Db, number: i64, include_deleted: bool) -> Result<Ve
 async fn lookup_task_with(db: &Db, id: &str, include_deleted: bool) -> Result<Option<TaskKey>> {
     let normalized = fold_task_key_case(id);
     let sql = if include_deleted {
-        "SELECT key FROM tasks WHERE (key = ? OR key = ?) LIMIT 1"
+        "SELECT key FROM task_keys WHERE key = ? OR key = ? LIMIT 1"
     } else {
-        "SELECT key FROM tasks WHERE (key = ? OR key = ?) AND deleted_at IS NULL LIMIT 1"
+        "SELECT key FROM task_keys WHERE (key = ? OR key = ?) AND deleted_at IS NULL LIMIT 1"
     };
     let row: Option<(String,)> = sqlx::query_as(sql)
         .bind(id)
@@ -178,7 +182,8 @@ pub async fn resolve_task_id(db: &Db, id: &str) -> Result<TaskKey> {
 
 async fn epic_candidates(db: &Db, number: i64, project_id: &str) -> Result<Vec<String>> {
     let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT key FROM tasks WHERE number = ? AND project_id = ? AND deleted_at IS NULL ORDER BY key",
+        "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
+         WHERE t.number = ? AND t.project_id = ? AND t.deleted_at IS NULL ORDER BY keys.key",
     )
     .bind(number)
     .bind(project_id)
@@ -227,7 +232,8 @@ pub async fn resolve_epic_id(
     }
 
     let row: Option<(String, i64)> = sqlx::query_as(
-        "SELECT project_id, is_epic FROM tasks WHERE key = ? AND deleted_at IS NULL",
+        "SELECT project_id, is_epic FROM tasks
+         WHERE id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL",
     )
     .bind(key.as_str())
     .fetch_optional(db.pool())
@@ -259,7 +265,8 @@ pub async fn resolve_epic_id(
                 break;
             }
             let parent: Option<(Option<String>,)> = sqlx::query_as(
-                "SELECT (SELECT key FROM tasks parent WHERE parent.id = tasks.epic_id) FROM tasks WHERE key = ?",
+                "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.epic_id) FROM tasks
+                 WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
             )
             .bind(current.as_str())
             .fetch_optional(db.pool())
