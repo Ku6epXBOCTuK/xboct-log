@@ -11,7 +11,7 @@ pub struct CreateManyInput {
     )]
     pub items: Vec<NewTask>,
     #[schemars(
-        description = "Create a new task even when the same task was created recently. Repeats within the idempotency window return the stored result by default."
+        description = crate::IDEMPOTENT_TASK_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,

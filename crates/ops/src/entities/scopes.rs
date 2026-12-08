@@ -113,7 +113,7 @@ pub struct CreateInput {
     pub project_id: String,
     pub name: String,
     #[schemars(
-        description = "Create a new record even when an identical one was created recently. Repeats within the idempotency window return the stored result by default."
+        description = crate::IDEMPOTENT_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,

@@ -30,6 +30,76 @@ pub use records::documents;
 pub use records::request_log;
 pub use records::tags;
 
+pub(crate) const IDEMPOTENT_DESCRIPTION: &str = concat!(
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/docs/rules/idempotency.md"
+    )),
+    " ",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/docs/rules/idempotency-window.md"
+    ))
+);
+
+pub(crate) const IDEMPOTENT_TASK_DESCRIPTION: &str = concat!(
+    "Create a new task even when the same task was created recently. ",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/docs/rules/idempotency-window.md"
+    ))
+);
+
+pub(crate) const COMMENT_BODY_DESCRIPTION: &str = concat!(
+    "Comment text as Markdown for the human reader of the task: what changed and why, in a few sentences. ",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/docs/rules/markdown-body.md"
+    ))
+);
+
+pub(crate) const TASK_ID_SOURCE: &str = concat!(
+    "Task id of the source task in the ",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/docs/rules/task-id.md"
+    ))
+);
+
+pub(crate) const TASK_ID_TARGET: &str = concat!(
+    "Task id of the target task in the ",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/docs/rules/task-id.md"
+    ))
+);
+
+pub(crate) const TASK_ID_BLOCKED: &str = concat!(
+    "Task id of the blocked task in the ",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/docs/rules/task-id.md"
+    ))
+);
+
+pub(crate) const TASK_ID_BLOCKING: &str = concat!(
+    "Task id of the blocking task in the ",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/docs/rules/task-id.md"
+    ))
+);
+
+pub(crate) const ATTACHMENT_TASK_ID: &str = concat!(
+    "Task id in the ",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../core/docs/rules/task-id.md"
+    )),
+    " The prefix is matched case-insensitively, so 'log-82' works too. Resolve the project",
+    " prefix first and pass 'LOG-82'. When nothing matches, the error suggests close ids."
+);
+
 pub fn schema_of<T: JsonSchema>() -> serde_json::Value {
     serde_json::to_value(schemars::schema_for!(T)).unwrap_or(serde_json::Value::Null)
 }

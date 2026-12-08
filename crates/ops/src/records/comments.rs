@@ -46,11 +46,11 @@ impl Op for CommentsList {
 pub struct AddInput {
     pub task_id: TaskKey,
     #[schemars(
-        description = "Comment text as Markdown for the human reader of the task: what changed and why, in a few sentences. Markdown is rendered, so format it; a short log, config or command output is welcome in a fenced code block when it carries the point. Keep source code in the repository - name the file and describe the algorithm. A raw dump goes to an attachment, and walls of text stay out."
+        description = crate::COMMENT_BODY_DESCRIPTION
     )]
     pub body: String,
     #[schemars(
-        description = "Create a new record even when an identical one was created recently. Repeats within the idempotency window return the stored result by default."
+        description = crate::IDEMPOTENT_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,
@@ -98,7 +98,7 @@ pub struct EditInput {
     #[schemars(description = "The `id` of a comment from tasks_comments_list.")]
     pub comment_id: CommentId,
     #[schemars(
-        description = "Comment text as Markdown for the human reader of the task: what changed and why, in a few sentences. Markdown is rendered, so format it; a short log, config or command output is welcome in a fenced code block when it carries the point. Keep source code in the repository - name the file and describe the algorithm. A raw dump goes to an attachment, and walls of text stay out."
+        description = crate::COMMENT_BODY_DESCRIPTION
     )]
     pub body: String,
 }

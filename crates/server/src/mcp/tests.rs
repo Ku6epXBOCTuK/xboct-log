@@ -21,6 +21,27 @@ async fn backlog() -> Backlog {
     )
 }
 
+#[test]
+fn tool_bodies_match_openapi_and_have_no_placeholders() {
+    let document = crate::openapi::document();
+    for info in metadata() {
+        assert!(
+            !info.doc.body.contains("{{"),
+            "{} still has a placeholder",
+            info.name
+        );
+        let path = format!("/api/{}", info.name);
+        let description = document["paths"][path.as_str()]["post"]["description"]
+            .as_str()
+            .unwrap_or_default();
+        assert_eq!(
+            description, info.doc.body,
+            "{} description differs",
+            info.name
+        );
+    }
+}
+
 #[tokio::test]
 async fn lists_every_tool_with_brief_descriptions_for_rare_ones() {
     let backlog = backlog().await;

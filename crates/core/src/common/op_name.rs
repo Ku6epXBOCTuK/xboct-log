@@ -1,5 +1,9 @@
 use super::tool_doc::ToolDoc;
 
+mod generated_docs {
+    include!(concat!(env!("OUT_DIR"), "/tool_docs.rs"));
+}
+
 macro_rules! op_names {
     ($($variant:ident => $name:literal, $summary:literal),+ $(,)?) => {
         #[derive(
@@ -27,17 +31,12 @@ macro_rules! op_names {
                 }
             }
 
-            pub const fn doc(self) -> ToolDoc {
+            pub fn doc(self) -> ToolDoc {
                 match self {
                     $(
                         OpName::$variant => ToolDoc {
                             summary: $summary,
-                            body: include_str!(concat!(
-                                env!("CARGO_MANIFEST_DIR"),
-                                "/docs/tools/",
-                                $name,
-                                ".md"
-                            )),
+                            body: generated_docs::body($name),
                         },
                     )+
                 }

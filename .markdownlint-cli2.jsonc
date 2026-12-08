@@ -1,6 +1,7 @@
 {
 	"ignores": [
 		"CHANGELOG.md",
+		"crates/core/docs/rules/*.md",
 		"crates/core/docs/tools/*.md",
 		"crates/server/docs/*.md",
 		"crates/server/docs/tools/*.md"

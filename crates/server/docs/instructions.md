@@ -25,9 +25,6 @@ the file itself. Every attachment is also a resource: read
 Documents are resources too: `xboct-log://documents` lists them,
 `xboct-log://document/{key}` returns one.
 
-Descriptions and comments are Markdown and formatting is rendered: format them,
-and put a short log, config or command output in a fenced code block. Keep
-source code in the repository and describe the algorithm instead, and stay short -
-no walls of text. A raw log or dump that is really needed belongs in an
-attachment, not pasted into the text. `source_file` is provenance only; working
-documents live in the tracker, see `docs/working-documents.md`.
+Descriptions and comments: {{rule:markdown-body}} Stay short - no walls of text.
+`source_file`: {{rule:source-file}} Working documents live in the tracker, see
+`docs/working-documents.md`.

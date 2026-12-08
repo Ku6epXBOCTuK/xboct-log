@@ -1,20 +1,26 @@
 use xboct_log_core::{AppError, Db, ToolDoc, list_dictionary};
 
-pub const INSTRUCTIONS_BASE: &str = include_str!("../docs/instructions.md");
+mod generated_docs {
+    include!(concat!(env!("OUT_DIR"), "/server_docs.rs"));
+}
+
+pub const INSTRUCTIONS_BASE: &str = generated_docs::INSTRUCTIONS;
+
+const TAGS_HINT_TEMPLATE: &str = "Active tags ({{count}}): {{names}}. Create a genuinely new one with tags_create {{name: \"...\"}} first, then retry the call.";
 
 pub fn tool_doc(name: &str) -> ToolDoc {
     match name {
         "attachments_read" => ToolDoc {
             summary: "Read the file of one attachment, not only its metadata.",
-            body: include_str!("../docs/tools/attachments_read.md"),
+            body: generated_docs::body(name),
         },
         "xboct_log_tool_description" => ToolDoc {
             summary: "Get the full description and argument schema of a tool.",
-            body: include_str!("../docs/tools/xboct_log_tool_description.md"),
+            body: generated_docs::body(name),
         },
         "xboct_log_call" => ToolDoc {
             summary: "Run a rare tool by name with its arguments.",
-            body: include_str!("../docs/tools/xboct_log_call.md"),
+            body: generated_docs::body(name),
         },
         _ => panic!("no documentation for server tool {name}"),
     }
@@ -36,11 +42,9 @@ pub async fn active_tags_hint(db: &Db) -> Result<String, AppError> {
         .map(|tag| tag.name.into_string())
         .collect();
     names.sort();
-    Ok(format!(
-        "Active tags ({}): {}. Create a genuinely new one with tags_create {{name: \"...\"}} first, then retry the call.",
-        names.len(),
-        names.join(", ")
-    ))
+    Ok(TAGS_HINT_TEMPLATE
+        .replace("{{count}}", &names.len().to_string())
+        .replace("{{names}}", &names.join(", ")))
 }
 
 pub fn build_instructions(

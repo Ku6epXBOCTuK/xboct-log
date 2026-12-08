@@ -16,11 +16,17 @@ generated Rust output. Tool counts, test scenarios and work status live in
   and constants from Rust. Generation runs before `dev`, `check` and `build`;
   generated files stay out of the repository.
 - Tool documentation has one source. `op_names!` holds each operation name, its
-  one-sentence summary and the path of its Markdown body; `OpName::doc()` feeds
-  MCP tools, the catalog, instructions and OpenAPI. The `LAZY` flag marks tools
-  whose full arguments load on demand. Tools in `tools/list` carry the summary;
-  `xboct_log_tool_description` returns the full body. Instructions that reach
-  the client context always contain the direct call form and the `search`
-  fallback.
+  one-sentence summary and its Markdown body; `OpName::doc()` feeds MCP tools,
+  the catalog, instructions and OpenAPI. The build scripts join the bodies with
+  the single-copy rules in `docs/rules/*.md` at `{{rule:id}}` markers and write
+  the finished strings into `OUT_DIR`, so no surface sees a placeholder. Shared
+  argument rules come from the same files through `include_str!` in schemars
+  attributes. The `LAZY` flag marks tools whose full arguments load on demand.
+  Tools in `tools/list` carry the summary; `xboct_log_tool_description` returns
+  the full body. Instructions that reach the client context always contain the
+  direct call form and the `search` fallback. To find the source of text from a
+  rendered description, search the phrase in `crates/core/docs` and
+  `crates/*/src/lib.rs`; `pnpm check:tool-docs` lists every rule with its usage
+  sites.
 
 See [working-documents.md](./working-documents.md) for the tracker boundary.

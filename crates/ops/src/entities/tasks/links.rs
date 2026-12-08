@@ -4,7 +4,7 @@ use super::*;
 #[serde(deny_unknown_fields)]
 pub struct LinkInput {
     #[schemars(
-        description = "Task id of the source task in the full 'PREFIX-NUMBER' form (e.g. 'LOG-82'). A bare number is rejected: numbers are unique only inside a project."
+        description = crate::TASK_ID_SOURCE
     )]
     pub task_id: TaskKey,
     #[schemars(
@@ -12,7 +12,7 @@ pub struct LinkInput {
     )]
     pub link_type: LinkKindInput,
     #[schemars(
-        description = "Task id of the target task in the full 'PREFIX-NUMBER' form (e.g. 'LOG-82'). A bare number is rejected: numbers are unique only inside a project."
+        description = crate::TASK_ID_TARGET
     )]
     pub target: TaskKey,
 }
@@ -21,11 +21,11 @@ pub struct LinkInput {
 #[serde(deny_unknown_fields)]
 pub struct BlockerInput {
     #[schemars(
-        description = "Task id of the blocked task in the full 'PREFIX-NUMBER' form (e.g. 'LOG-82'). A bare number is rejected: numbers are unique only inside a project."
+        description = crate::TASK_ID_BLOCKED
     )]
     pub task_id: TaskKey,
     #[schemars(
-        description = "Task id of the blocking task in the full 'PREFIX-NUMBER' form (e.g. 'LOG-82'). A bare number is rejected: numbers are unique only inside a project."
+        description = crate::TASK_ID_BLOCKING
     )]
     pub blocked_by: TaskKey,
 }

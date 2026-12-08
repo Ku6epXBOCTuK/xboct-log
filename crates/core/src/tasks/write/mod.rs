@@ -48,12 +48,12 @@ pub struct NewTask {
     #[serde(default)]
     pub scope: Option<Option<String>>,
     #[schemars(
-        description = "File or document the task came from; provenance only, never verified, several tasks may share it."
+        description = crate::RULE_SOURCE_FILE
     )]
     #[serde(default)]
     pub source_file: Option<Option<String>>,
     #[schemars(
-        description = "Tags of the task, optional. Closed dictionary: the Active tags list in the tool description and tags_dictionary show every assignable name; create a genuinely new one with tags_create {name} first, then retry. Names are lowercased."
+        description = crate::TAGS_CREATE_DESCRIPTION
     )]
     #[serde(default)]
     pub tags: Option<Vec<TagName>>,
@@ -108,12 +108,12 @@ pub struct TaskPatch {
     #[serde(default)]
     pub scope: PatchField<String>,
     #[schemars(
-        description = "File or document the task came from; provenance only, never verified, several tasks may share it."
+        description = crate::RULE_SOURCE_FILE
     )]
     #[serde(default)]
     pub source_file: PatchField<String>,
     #[schemars(
-        description = "Tags of the task, optional; an empty array clears them. Closed dictionary: the Active tags list in the tool description and tags_dictionary show every assignable name; create a genuinely new one with tags_create {name} first, then retry. Names are lowercased."
+        description = crate::TAGS_UPDATE_DESCRIPTION
     )]
     #[serde(default)]
     pub tags: Option<Vec<TagName>>,

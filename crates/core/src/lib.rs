@@ -13,6 +13,24 @@ pub mod plans;
 mod sql;
 pub mod tasks;
 pub mod workspace;
+
+pub(crate) const RULE_SOURCE_FILE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/docs/rules/source-file.md"
+));
+
+pub(crate) const TAGS_CREATE_DESCRIPTION: &str = concat!(
+    "Tags of the task, optional. Tags are a closed dictionary: ",
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/rules/tags.md")),
+    " Names are lowercased."
+);
+
+pub(crate) const TAGS_UPDATE_DESCRIPTION: &str = concat!(
+    "Tags of the task, optional; an empty array clears them. Tags are a closed dictionary: ",
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/rules/tags.md")),
+    " Names are lowercased."
+);
+
 pub use activity::activity_read;
 pub use activity::events;
 pub use activity::request_log;

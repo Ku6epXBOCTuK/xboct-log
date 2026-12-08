@@ -8,13 +8,11 @@ project. Example:
 top-level project_id is not accepted. Repeating the same call within the
 idempotency window returns the stored result for each unchanged item and creates
 no new tasks; use force to create a new batch. Each successful item has replayed
-set to true when its result came from a previous call. Returns: {items,
-succeeded, failed} - every item is {index, id, ok, task, changes, released,
-warnings, replayed} when it worked and {index, id, ok:false, error:{kind,
-message}} when it failed, where index is the position in the request list and id
-is the id of the created task (null for a failed item). changes is empty for a
-created task, released is empty when nothing was released. Every item carries
-its own warnings array. Tags are a closed dictionary here as well: the Active
-tags list in this description and in tags_dictionary is the whole set, and an
-unknown tag fails that item and leaves the others untouched. Every returned task
-keeps plan_ids and adds plan_names ({id, name}) for readable plan references.
+set to true when its result came from a previous call. Returns:
+{{rule:batch-result}}, where index is the position in the request list and id is
+the id of the created task (null for a failed item). Each successful item also
+has replayed set to true when its result came from a previous call. changes is
+empty for a created task, released is empty when nothing was released. Every
+item carries its own warnings array. Tags are a closed dictionary here as well:
+{{rule:tags}} An unknown tag fails that item and leaves the others untouched.
+{{rule:plan-names}}

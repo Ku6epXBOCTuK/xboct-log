@@ -14,7 +14,7 @@ use crate::{Ctx, Items, Kind, Op, Result};
 #[serde(deny_unknown_fields)]
 pub struct ListInput {
     #[schemars(
-        description = "Task id in the full 'PREFIX-NUMBER' form (e.g. 'LOG-82'); the prefix is matched case-insensitively, so 'log-82' works too. A bare task number (e.g. '82') is rejected: numbers are unique only inside a project, so resolve the project prefix first and pass 'LOG-82'. When nothing matches, the error suggests close ids."
+        description = crate::ATTACHMENT_TASK_ID
     )]
     pub task_id: TaskKey,
 }
@@ -23,7 +23,7 @@ pub struct ListInput {
 #[serde(deny_unknown_fields)]
 pub struct OptionalTaskInput {
     #[schemars(
-        description = "Task id in the full 'PREFIX-NUMBER' form (e.g. 'LOG-82'); the prefix is matched case-insensitively, so 'log-82' works too. A bare task number (e.g. '82') is rejected: numbers are unique only inside a project, so resolve the project prefix first and pass 'LOG-82'. When nothing matches, the error suggests close ids."
+        description = crate::ATTACHMENT_TASK_ID
     )]
     #[serde(default)]
     pub task_id: Option<TaskKey>,
@@ -33,7 +33,7 @@ pub struct OptionalTaskInput {
 #[serde(deny_unknown_fields)]
 pub struct AddInput {
     #[schemars(
-        description = "Task id in the full 'PREFIX-NUMBER' form (e.g. 'LOG-82'); the prefix is matched case-insensitively, so 'log-82' works too. A bare task number (e.g. '82') is rejected: numbers are unique only inside a project, so resolve the project prefix first and pass 'LOG-82'. When nothing matches, the error suggests close ids."
+        description = crate::ATTACHMENT_TASK_ID
     )]
     pub task_id: TaskKey,
     #[schemars(description = "The name of the file as it should be shown, with its extension.")]
@@ -47,7 +47,7 @@ pub struct AddInput {
     #[serde(default)]
     pub content_base64: Option<String>,
     #[schemars(
-        description = "Create a new record even when an identical one was created recently. Repeats within the idempotency window return the stored result by default."
+        description = crate::IDEMPOTENT_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,
@@ -75,7 +75,7 @@ pub struct MoveInput {
     )]
     pub attachment_id: AttachmentId,
     #[schemars(
-        description = "Task id in the full 'PREFIX-NUMBER' form (e.g. 'LOG-82'); the prefix is matched case-insensitively, so 'log-82' works too. A bare task number (e.g. '82') is rejected: numbers are unique only inside a project, so resolve the project prefix first and pass 'LOG-82'. When nothing matches, the error suggests close ids."
+        description = crate::ATTACHMENT_TASK_ID
     )]
     pub task_id: TaskKey,
 }
