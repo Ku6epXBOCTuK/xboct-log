@@ -34,10 +34,6 @@ impl Op for ProjectsList {
     type Input = ListInput;
     type Output = Items<ProjectWithCounts>;
 
-    fn description() -> &'static str {
-        crate::descriptions::PROJECTS_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let repo = match input.repo {
@@ -115,10 +111,6 @@ impl Op for ProjectsGet {
     type Input = GetInput;
     type Output = ProjectDetails;
 
-    fn description() -> &'static str {
-        crate::descriptions::PROJECTS_GET
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let project_id = input.project_id.trim();
@@ -184,10 +176,6 @@ impl Op for ProjectsCreate {
     type Input = CreateInput;
     type Output = Project;
 
-    fn description() -> &'static str {
-        crate::descriptions::PROJECTS_CREATE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async { create_project(&ctx.db, input.into()).await },
@@ -246,10 +234,6 @@ impl Op for ProjectsUpdate {
 
     type Input = UpdateInput;
     type Output = Project;
-
-    fn description() -> &'static str {
-        crate::descriptions::PROJECTS_UPDATE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(

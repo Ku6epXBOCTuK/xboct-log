@@ -42,7 +42,7 @@ struct ReadAttachmentInput {
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ToolDescriptionInput {
-    #[schemars(description = "Words to match against a tool name or its description.")]
+    #[schemars(description = "Words to match against a tool name or its documentation.")]
     query: String,
 }
 
@@ -54,7 +54,8 @@ struct ToolDescriptionOutput {
 #[derive(serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct CatalogEntry {
     name: String,
-    description: String,
+    summary: String,
+    body: String,
     params: Vec<CatalogParam>,
 }
 
@@ -391,7 +392,7 @@ fn attachment_resource(attachment: &Attachment) -> Resource {
         attachment.uri.clone(),
         format!("{} {}", attachment.task_id, attachment.file_name),
     )
-    .with_title(mcp_text::ATTACHMENT_TITLE)
+    .with_title(mcp_text::TEMPLATE_TITLE)
     .with_description(mcp_text::TEMPLATE_DESCRIPTION)
     .with_mime_type(attachment_mime(&attachment.file_name))
 }
@@ -419,7 +420,7 @@ async fn tools(db: &Db) -> Result<Vec<Tool>, McpError> {
     let mut tools = Vec::new();
     for info in metadata().iter().filter(|info| info.mcp) {
         if info.lazy {
-            let brief = brief_description(info.name, info.description);
+            let brief = brief_description(info.name, info.doc.summary);
             let description = if needs_tags_hint(info.name) {
                 format!("{brief}\n\n{hint}")
             } else {
@@ -435,10 +436,11 @@ async fn tools(db: &Db) -> Result<Vec<Tool>, McpError> {
         let (input, output) = tool_schema(info.name).ok_or_else(|| {
             McpError::internal_error(format!("no schema for the tool {}", info.name), None)
         })?;
+        let brief = brief_description(info.name, info.doc.summary);
         let description = if needs_tags_hint(info.name) {
-            Cow::Owned(format!("{}\n\n{}", info.description, hint))
+            Cow::Owned(format!("{brief}\n\n{hint}"))
         } else {
-            Cow::Borrowed(info.description)
+            Cow::Owned(brief)
         };
         let input = if needs_tags_hint(info.name) {
             let mut input = input;
@@ -456,21 +458,23 @@ async fn tools(db: &Db) -> Result<Vec<Tool>, McpError> {
         "attachments_read",
         Some(Cow::Owned(brief_description(
             "attachments_read",
-            mcp_text::ATTACHMENTS_READ_DESCRIPTION,
+            mcp_text::tool_doc("attachments_read").summary,
         ))),
         parse_schema(json!({"type": "object"})),
     ));
     tools.push(
         Tool::new_with_raw(
             "xboct_log_tool_description",
-            Some(Cow::Borrowed(mcp_text::TOOL_DESCRIPTION_DESCRIPTION)),
+            Some(Cow::Borrowed(
+                mcp_text::tool_doc("xboct_log_tool_description").body,
+            )),
             parse_schema(schema_of::<ToolDescriptionInput>()),
         )
         .with_raw_output_schema(parse_schema(schema_of::<ToolDescriptionOutput>())),
     );
     tools.push(Tool::new_with_raw(
         "xboct_log_call",
-        Some(Cow::Borrowed(mcp_text::XBOCT_LOG_CALL_DESCRIPTION)),
+        Some(Cow::Borrowed(mcp_text::tool_doc("xboct_log_call").body)),
         parse_schema(schema_of::<CallInput>()),
     ));
     Ok(tools)

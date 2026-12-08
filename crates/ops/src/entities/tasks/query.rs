@@ -10,10 +10,6 @@ impl Op for TasksList {
     type Input = xboct_log_core::TaskFilters;
     type Output = TaskList;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async { list_tasks(&ctx.db, &input).await }).await
     }
@@ -34,10 +30,6 @@ impl Op for TasksGet {
 
     type Input = GetInput;
     type Output = Task;
-
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_GET
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
@@ -69,10 +61,6 @@ impl Op for TasksCreate {
 
     type Input = NewTask;
     type Output = Created;
-
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_CREATE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(async { create_task(&ctx.db, input).await }, move |output| {
@@ -122,10 +110,6 @@ impl Op for TasksUpdate {
 
     type Input = UpdateInput;
     type Output = Updated;
-
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_UPDATE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let (task_id, patch) = input.into_parts();

@@ -20,10 +20,6 @@ impl Op for DocumentsList {
     type Input = DocumentQuery;
     type Output = DocumentList;
 
-    fn description() -> &'static str {
-        crate::descriptions::DOCUMENTS_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async { query_documents(&ctx.db, None, &input).await }).await
     }
@@ -44,10 +40,6 @@ impl Op for DocumentsGet {
 
     type Input = DocumentIdInput;
     type Output = Document;
-
-    fn description() -> &'static str {
-        crate::descriptions::DOCUMENTS_GET
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
@@ -94,10 +86,6 @@ impl Op for DocumentsCreate {
 
     type Input = CreateInput;
     type Output = Document;
-
-    fn description() -> &'static str {
-        crate::descriptions::DOCUMENTS_CREATE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let mut fields = crate::effects::strings(&["project_id", "kind", "title"]);
@@ -155,10 +143,6 @@ impl Op for DocumentsUpdate {
 
     type Input = UpdateInput;
     type Output = Document;
-
-    fn description() -> &'static str {
-        crate::descriptions::DOCUMENTS_UPDATE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let UpdateInput {
@@ -223,10 +207,6 @@ impl Op for DocumentsDelete {
     type Input = DocumentIdInput;
     type Output = Document;
 
-    fn description() -> &'static str {
-        crate::descriptions::DOCUMENTS_DELETE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async {
@@ -257,10 +237,6 @@ impl Op for DocumentsRestore {
 
     type Input = DocumentIdInput;
     type Output = Document;
-
-    fn description() -> &'static str {
-        crate::descriptions::DOCUMENTS_RESTORE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
@@ -293,10 +269,6 @@ impl Op for DocumentsDeletedList {
     type Input = EmptyInput;
     type Output = Items<Document>;
 
-    fn description() -> &'static str {
-        crate::descriptions::DOCUMENTS_DELETED_LIST
-    }
-
     async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             Ok(Items {
@@ -317,10 +289,6 @@ impl Op for DocumentsRevisionsList {
 
     type Input = DocumentIdInput;
     type Output = Items<TextRevision>;
-
-    fn description() -> &'static str {
-        crate::descriptions::DOCUMENTS_REVISIONS_LIST
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
@@ -351,10 +319,6 @@ impl Op for PlansDocumentsList {
     type Input = PlanDocumentsListInput;
     type Output = DocumentList;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_DOCUMENTS_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
@@ -382,10 +346,6 @@ impl Op for PlansDocumentsLink {
 
     type Input = PlanDocumentInput;
     type Output = Document;
-
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_DOCUMENTS_LINK
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let plan_id = input.plan_id.clone();
@@ -422,10 +382,6 @@ impl Op for PlansDocumentsUnlink {
 
     type Input = PlanDocumentInput;
     type Output = Document;
-
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_DOCUMENTS_UNLINK
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let plan_id = input.plan_id.clone();

@@ -80,20 +80,21 @@ impl Backlog {
             .into_iter()
             .filter_map(|info| {
                 let name = info.name.to_lowercase();
-                let description = info.description.to_lowercase();
+                let documentation =
+                    format!("{} {}", info.doc.summary, info.doc.body).to_lowercase();
                 let mut score = 0;
                 if !needle.is_empty() {
                     if name.contains(&needle) {
                         score += 6;
                     }
-                    if description.contains(&needle) {
+                    if documentation.contains(&needle) {
                         score += 3;
                     }
                     for word in &words {
                         if name.contains(word) {
                             score += 2;
                         }
-                        if description.contains(word) {
+                        if documentation.contains(word) {
                             score += 1;
                         }
                     }

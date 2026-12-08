@@ -49,6 +49,7 @@ pub use common::op_name;
 pub use common::pagination;
 pub use common::patch::{Overlay, PatchField};
 pub use common::query;
+pub use common::tool_doc::ToolDoc;
 pub use config::{BackupConfig, Config, ConfigError};
 pub use db::{Db, Tx};
 pub use documents::{

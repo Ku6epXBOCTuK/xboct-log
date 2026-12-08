@@ -26,10 +26,6 @@ impl Op for TasksHistory {
     type Input = HistoryInput;
     type Output = HistoryPage;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_HISTORY
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let key = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
@@ -48,10 +44,6 @@ impl Op for ActivitiesList {
     const LAZY: bool = true;
     type Input = ActivitySearch;
     type Output = ActivityPage;
-
-    fn description() -> &'static str {
-        crate::descriptions::ACTIVITY_LIST
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {

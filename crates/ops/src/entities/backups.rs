@@ -9,7 +9,7 @@ use xboct_log_core::{
     resolve_backup, restore_backup, run_backup,
 };
 
-use crate::{Ctx, EmptyInput, Kind, descriptions};
+use crate::{Ctx, EmptyInput, Kind};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -39,10 +39,6 @@ impl crate::Op for BackupCreate {
     type Input = EmptyInput;
     type Output = BackupCreated;
 
-    fn description() -> &'static str {
-        descriptions::BACKUP_CREATE
-    }
-
     async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let path = run_backup(
@@ -70,10 +66,6 @@ impl crate::Op for BackupListOp {
     type Input = EmptyInput;
     type Output = BackupList;
 
-    fn description() -> &'static str {
-        descriptions::BACKUP_LIST
-    }
-
     async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             Ok(BackupList {
@@ -95,10 +87,6 @@ impl crate::Op for BackupsInspect {
     type Input = TargetInput;
     type Output = SnapshotInfo;
 
-    fn description() -> &'static str {
-        descriptions::BACKUPS_INSPECT
-    }
-
     async fn run(ctx: &Ctx, input: TargetInput) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let path = resolve_backup(&ctx.config.backup_dir, input.kind, &input.name)?;
@@ -118,10 +106,6 @@ impl crate::Op for BackupsRestore {
 
     type Input = TargetInput;
     type Output = RestoreOutcome;
-
-    fn description() -> &'static str {
-        descriptions::BACKUPS_RESTORE
-    }
 
     async fn run(ctx: &Ctx, input: TargetInput) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {

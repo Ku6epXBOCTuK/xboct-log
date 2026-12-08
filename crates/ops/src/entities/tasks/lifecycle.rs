@@ -18,10 +18,6 @@ impl Op for TasksClose {
     type Input = CloseInput;
     type Output = Closed;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_CLOSE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async { close_task(&ctx.db, input.task_id.as_str(), input.reason).await },
@@ -63,10 +59,6 @@ impl Op for TasksDelete {
     type Input = DeleteInput;
     type Output = Deleted;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_DELETE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async { xboct_log_core::delete_task(&ctx.db, input.task_id.as_str()).await },
@@ -98,10 +90,6 @@ impl Op for TasksRestore {
 
     type Input = DeleteInput;
     type Output = Task;
-
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_RESTORE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
@@ -138,10 +126,6 @@ impl Op for TasksMove {
 
     type Input = MoveInput;
     type Output = Task;
-
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_MOVE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(

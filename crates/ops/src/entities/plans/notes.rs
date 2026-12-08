@@ -33,10 +33,6 @@ impl Op for PlansNotesAdd {
     type Input = NoteInput;
     type Output = PlanNote;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_NOTES_ADD
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let plan_id = input.plan_id.clone();
         crate::change(
@@ -81,10 +77,6 @@ impl Op for PlansNotesEdit {
     type Input = EditNoteInput;
     type Output = PlanNote;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_NOTES_EDIT
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async {
@@ -127,10 +119,6 @@ impl Op for PlansNotesDelete {
     type Input = DeleteNoteInput;
     type Output = PlanNote;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_NOTES_DELETE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async { delete_plan_note(&ctx.db, &input.note_id).await },
@@ -158,10 +146,6 @@ impl Op for PlansNotesRestore {
 
     type Input = DeleteNoteInput;
     type Output = PlanNote;
-
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_NOTES_RESTORE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
@@ -191,10 +175,6 @@ impl Op for PlansNotesDeletedList {
     type Input = PlanIdInput;
     type Output = Items<PlanNote>;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_NOTES_DELETED_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
@@ -216,10 +196,6 @@ impl Op for PlansNotesRevisionsList {
 
     type Input = DeleteNoteInput;
     type Output = Items<TextRevision>;
-
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_NOTES_REVISIONS_LIST
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {

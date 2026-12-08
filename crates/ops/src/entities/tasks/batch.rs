@@ -26,10 +26,6 @@ impl Op for TasksCreateMany {
     type Input = CreateManyInput;
     type Output = BatchSummary;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_CREATE_MANY
-    }
-
     fn idempotency(
         ctx: &Ctx,
         input: &Self::Input,
@@ -88,10 +84,6 @@ impl Op for TasksUpdateMany {
     type Input = UpdateManyInput;
     type Output = BatchSummary;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_UPDATE_MANY
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async {
@@ -141,10 +133,6 @@ impl Op for TasksCloseMany {
 
     type Input = CloseManyInput;
     type Output = BatchSummary;
-
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_CLOSE_MANY
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(

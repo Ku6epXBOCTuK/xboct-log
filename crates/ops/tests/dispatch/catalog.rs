@@ -171,7 +171,8 @@ fn lists_the_registered_operations() {
         let hidden = ["tags_inventory", "backups_inspect", "backups_restore"];
         assert_eq!(op.mcp, !hidden.contains(&op.name), "{} mcp", op.name);
         assert_eq!(op.lazy, !common.contains(&op.name), "{} lazy", op.name);
-        assert!(!op.description.is_empty(), "{} has a description", op.name);
+        assert!(!op.doc.body.is_empty(), "{} has a description", op.name);
+        assert!(!op.doc.summary.is_empty(), "{} has a summary", op.name);
         let kind = if commands.contains(&op.name) {
             Kind::Command
         } else {
@@ -194,20 +195,23 @@ fn lists_the_registered_operations() {
     assert!(!find("tags_inventory").mcp);
     assert!(
         find("tasks_history")
-            .description
+            .doc
+            .summary
             .starts_with("Show the change log")
     );
     assert!(
         find("projects_list")
-            .description
+            .doc
+            .summary
             .starts_with("List projects")
     );
     assert!(
         find("projects_create")
-            .description
+            .doc
+            .summary
             .starts_with("Create a project")
     );
-    assert!(find("scopes_list").description.starts_with("List scopes"));
+    assert!(find("scopes_list").doc.summary.starts_with("List scopes"));
 
     let all: Vec<&str> = OpName::ALL.iter().map(|name| name.as_str()).collect();
     assert_eq!(all, names);

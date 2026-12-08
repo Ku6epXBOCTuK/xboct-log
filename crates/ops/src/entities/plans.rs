@@ -40,10 +40,6 @@ impl Op for PlansList {
     type Input = PlansListInput;
     type Output = Items<PlanWithCounts>;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let mut plans = if input.deleted_only == Some(true) {
@@ -101,10 +97,6 @@ impl Op for PlansGet {
     type Input = PlanIdInput;
     type Output = PlanWithCounts;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_GET
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
@@ -148,10 +140,6 @@ impl Op for PlansCreate {
 
     type Input = CreateInput;
     type Output = Plan;
-
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_CREATE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let mut fields = crate::effects::strings(&["name"]);
@@ -211,10 +199,6 @@ impl Op for PlansUpdate {
     type Input = UpdateInput;
     type Output = Plan;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_UPDATE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let UpdateInput {
             plan_id,
@@ -266,10 +250,6 @@ impl Op for PlansDelete {
     type Input = PlanIdInput;
     type Output = Plan;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_DELETE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async {
@@ -300,10 +280,6 @@ impl Op for PlansRestore {
 
     type Input = PlanIdInput;
     type Output = Plan;
-
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_RESTORE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
@@ -336,10 +312,6 @@ impl Op for PlansDeletedList {
     type Input = EmptyInput;
     type Output = Items<Plan>;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_DELETED_LIST
-    }
-
     async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             Ok(Items {
@@ -368,10 +340,6 @@ impl Op for PlansItemsAdd {
 
     type Input = ItemInput;
     type Output = PlanItem;
-
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_ITEMS_ADD
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let plan_id = input.plan_id.clone();
@@ -405,10 +373,6 @@ impl Op for PlansItemsRemove {
 
     type Input = ItemInput;
     type Output = Option<PlanItem>;
-
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_ITEMS_REMOVE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let plan_id = input.plan_id.clone();
@@ -457,10 +421,6 @@ impl Op for PlansReorder {
     type Input = ReorderInput;
     type Output = Items<PlanItem>;
 
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_REORDER
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let plan_id = input.plan_id.clone();
         crate::change(
@@ -495,10 +455,6 @@ impl Op for PlansNotesList {
 
     type Input = PlanIdInput;
     type Output = Items<PlanNote>;
-
-    fn description() -> &'static str {
-        crate::descriptions::PLANS_NOTES_LIST
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {

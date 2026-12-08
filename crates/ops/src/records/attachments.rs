@@ -8,7 +8,6 @@ use xboct_log_core::{
     move_attachment, purge_attachment, resolve_task_id, restore_attachment, verify_attachments,
 };
 
-use crate::descriptions;
 use crate::{Ctx, Items, Kind, Op, Result};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -96,10 +95,6 @@ impl Op for AttachmentsList {
     type Input = ListInput;
     type Output = Items<Attachment>;
 
-    fn description() -> &'static str {
-        descriptions::ATTACHMENTS_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let task_id = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
@@ -120,10 +115,6 @@ impl Op for AttachmentsDeletedList {
     const LAZY: bool = true;
     type Input = OptionalTaskInput;
     type Output = Items<DeletedAttachment>;
-
-    fn description() -> &'static str {
-        descriptions::ATTACHMENTS_DELETED_LIST
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
@@ -156,10 +147,6 @@ impl Op for AttachmentsAdd {
     const LAZY: bool = true;
     type Input = AddInput;
     type Output = Created<Attachment>;
-
-    fn description() -> &'static str {
-        descriptions::ATTACHMENTS_ADD
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
@@ -213,10 +200,6 @@ impl Op for AttachmentsDelete {
     type Input = AttachmentInput;
     type Output = Attachment;
 
-    fn description() -> &'static str {
-        descriptions::ATTACHMENTS_DELETE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async { delete_attachment(&ctx.db, &input.attachment_id).await },
@@ -244,10 +227,6 @@ impl Op for AttachmentsRestore {
     const LAZY: bool = true;
     type Input = DeletedAttachmentInput;
     type Output = Attachment;
-
-    fn description() -> &'static str {
-        descriptions::ATTACHMENTS_RESTORE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
@@ -279,10 +258,6 @@ impl Op for AttachmentsMove {
     const LAZY: bool = true;
     type Input = MoveInput;
     type Output = MovedAttachment;
-
-    fn description() -> &'static str {
-        descriptions::ATTACHMENTS_MOVE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
@@ -336,10 +311,6 @@ impl Op for AttachmentsCopy {
     type Input = MoveInput;
     type Output = Created<Attachment>;
 
-    fn description() -> &'static str {
-        descriptions::ATTACHMENTS_COPY
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async {
@@ -373,10 +344,6 @@ impl Op for AttachmentsPurge {
     type Input = DeletedAttachmentInput;
     type Output = PurgedAttachment;
 
-    fn description() -> &'static str {
-        descriptions::ATTACHMENTS_PURGE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async {
@@ -407,10 +374,6 @@ impl Op for AttachmentsVerify {
     const LAZY: bool = true;
     type Input = OptionalTaskInput;
     type Output = AttachmentCheck;
-
-    fn description() -> &'static str {
-        descriptions::ATTACHMENTS_VERIFY
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {

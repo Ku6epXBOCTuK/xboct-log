@@ -49,12 +49,13 @@ async fn lists_every_tool_with_brief_descriptions_for_rare_ones() {
             .unwrap_or_else(|| panic!("{name} is listed"))
     };
     let common = find("tasks_list");
-    let full = metadata()
+    let doc = metadata()
         .into_iter()
         .find(|info| info.name == "tasks_list")
         .unwrap()
-        .description;
-    assert_eq!(common.description.as_deref(), Some(full));
+        .doc;
+    let expected = brief_description("tasks_list", doc.summary);
+    assert_eq!(common.description.as_deref(), Some(expected.as_str()));
     assert!(common.output_schema.is_some());
     assert!(common.input_schema.contains_key("properties"));
 
@@ -158,7 +159,7 @@ async fn tag_dictionary_reaches_tool_descriptions_and_instructions() {
             None,
         )
         .await;
-    let description = result.structured_content.unwrap()["items"][0]["description"]
+    let description = result.structured_content.unwrap()["items"][0]["body"]
         .as_str()
         .unwrap_or_default()
         .to_string();
@@ -218,13 +219,14 @@ async fn tool_description_and_call_reach_rare_tools() {
         .await;
     let payload = result.structured_content.unwrap();
     let item = &payload["items"][0];
-    let full = metadata()
+    let doc = metadata()
         .into_iter()
         .find(|info| info.name == "tasks_delete")
         .unwrap()
-        .description;
+        .doc;
     assert_eq!(item["name"], "tasks_delete");
-    assert_eq!(item["description"], full);
+    assert_eq!(item["summary"], doc.summary);
+    assert_eq!(item["body"], doc.body);
 
     let (_, _, result) = backlog
         .call_named(
@@ -234,9 +236,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         )
         .await;
     let payload = result.structured_content.unwrap();
-    let description = payload["items"][0]["description"]
-        .as_str()
-        .unwrap_or_default();
+    let description = payload["items"][0]["body"].as_str().unwrap_or_default();
     assert!(description.contains("Active tags (0)"), "{description}");
 
     let (_, _, result) = backlog

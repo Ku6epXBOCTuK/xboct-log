@@ -49,10 +49,6 @@ impl Op for TasksAddLink {
     type Input = LinkInput;
     type Output = Linked;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_ADD_LINK
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let field = match input.link_type {
             LinkKindInput::RelatesTo => "relates_to",
@@ -105,10 +101,6 @@ impl Op for TasksRemoveLink {
 
     type Input = LinkInput;
     type Output = Linked;
-
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_REMOVE_LINK
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let field = match input.link_type {
@@ -163,10 +155,6 @@ impl Op for TasksAddBlocker {
     type Input = BlockerInput;
     type Output = Linked;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_ADD_BLOCKER
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async {
@@ -213,10 +201,6 @@ impl Op for TasksRemoveBlocker {
 
     type Input = BlockerInput;
     type Output = Linked;
-
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_REMOVE_BLOCKER
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(

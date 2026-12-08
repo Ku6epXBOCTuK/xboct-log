@@ -8,11 +8,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use xboct_log_core::{
     ActivityEntry, ActivitySource, AppError, AutoBackup, Config, Db, Entity, Events,
-    IdempotencyKey, NewTask, OpName, Overlay, Result, find_fresh, fingerprint, maybe_auto_backup,
-    prepare_task, record_activity, store,
+    IdempotencyKey, NewTask, OpName, Overlay, Result, ToolDoc, find_fresh, fingerprint,
+    maybe_auto_backup, prepare_task, record_activity, store,
 };
 
-mod descriptions;
 mod effects;
 pub mod entities;
 mod middleware;
@@ -92,7 +91,7 @@ pub struct OpInfo {
     pub kind: Kind,
     pub mcp: bool,
     pub lazy: bool,
-    pub description: &'static str,
+    pub doc: ToolDoc,
 }
 
 #[derive(Debug)]
@@ -189,8 +188,6 @@ pub trait Op {
     type Input: DeserializeOwned + Send + JsonSchema;
     type Output: Serialize + Send + JsonSchema;
 
-    fn description() -> &'static str;
-
     fn idempotency(
         ctx: &Ctx,
         input: &Self::Input,
@@ -270,7 +267,7 @@ macro_rules! ops {
 					kind: <$op as $crate::Op>::KIND,
 					mcp: <$op as $crate::Op>::MCP,
 					lazy: <$op as $crate::Op>::LAZY,
-					description: <$op as $crate::Op>::description(),
+					doc: <$op as $crate::Op>::NAME.doc(),
 				}),+
 			]
 		}
@@ -471,10 +468,6 @@ mod tests {
         type Input = EmptyInput;
         type Output = EmptyInput;
 
-        fn description() -> &'static str {
-            "test command without effects"
-        }
-
         async fn run(_ctx: &Ctx, _input: Self::Input) -> Result<Change<Self::Output>> {
             Ok(Change::plain(EmptyInput {}))
         }
@@ -487,10 +480,6 @@ mod tests {
 
         type Input = EmptyInput;
         type Output = EmptyInput;
-
-        fn description() -> &'static str {
-            "test command with effects"
-        }
 
         async fn run(_ctx: &Ctx, _input: Self::Input) -> Result<Change<Self::Output>> {
             Ok(Change::changed(

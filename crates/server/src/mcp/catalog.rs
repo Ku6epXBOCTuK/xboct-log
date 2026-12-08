@@ -7,7 +7,7 @@ pub(crate) fn tool_catalog() -> Vec<OpInfo> {
         kind: Kind::Query,
         mcp: true,
         lazy: true,
-        description: mcp_text::ATTACHMENTS_READ_DESCRIPTION,
+        doc: mcp_text::tool_doc("attachments_read"),
     });
     infos
 }
@@ -16,20 +16,18 @@ pub(crate) fn tool_names() -> Vec<(String, String)> {
     let mut names: Vec<(String, String)> = metadata()
         .into_iter()
         .filter(|info| info.mcp)
-        .map(|info| (info.name.to_string(), summary(info.description)))
+        .map(|info| (info.name.to_string(), clip(info.doc.summary, 140)))
         .collect();
-    names.push((
-        "attachments_read".to_string(),
-        summary(mcp_text::ATTACHMENTS_READ_DESCRIPTION),
-    ));
-    names.push((
-        "xboct_log_tool_description".to_string(),
-        summary(mcp_text::TOOL_DESCRIPTION_DESCRIPTION),
-    ));
-    names.push((
-        "xboct_log_call".to_string(),
-        summary(mcp_text::XBOCT_LOG_CALL_DESCRIPTION),
-    ));
+    for name in [
+        "attachments_read",
+        "xboct_log_tool_description",
+        "xboct_log_call",
+    ] {
+        names.push((
+            name.to_string(),
+            clip(mcp_text::tool_doc(name).summary, 140),
+        ));
+    }
     names.sort_by(|left, right| left.0.cmp(&right.0));
     names
 }
@@ -73,28 +71,23 @@ pub(crate) fn format_arguments(schema: &Value) -> String {
         .join(", ")
 }
 
-pub(crate) fn summary(description: &str) -> String {
-    let sentence = description.split(". ").next().unwrap_or(description);
-    clip(sentence.trim().trim_end_matches(['.', ',', ' ']), 140)
-}
-
 pub(crate) fn catalog_entry(info: &OpInfo, tags_hint: &str) -> Option<CatalogEntry> {
-    let (mut input, _) = match tool_schema(info.name) {
+    let (input, _) = match tool_schema(info.name) {
         Some(schema) => schema,
         None if info.name == "attachments_read" => {
             (schema_of::<ReadAttachmentInput>(), Value::Null)
         }
         None => return None,
     };
-    let description = if needs_tags_hint(info.name) && !tags_hint.is_empty() {
-        add_tags_hint(&mut input, tags_hint);
-        format!("{}\n\n{}", info.description, tags_hint)
+    let hint = if needs_tags_hint(info.name) {
+        tags_hint
     } else {
-        info.description.to_string()
+        ""
     };
     Some(CatalogEntry {
         name: info.name.to_string(),
-        description,
+        summary: info.doc.summary.to_string(),
+        body: mcp_text::render_tool_doc(info.doc, hint),
         params: catalog_params(&input),
     })
 }
@@ -152,11 +145,10 @@ pub(crate) fn catalog_params(schema: &Value) -> Vec<CatalogParam> {
         .collect()
 }
 
-pub(crate) fn brief_description(name: &str, description: &str) -> String {
-    let sentence = summary(description);
-    let sentence = sentence.trim_end_matches(['.', ',', ' ']);
+pub(crate) fn brief_description(name: &str, summary: &str) -> String {
     format!(
-        "{sentence}. Get the argument schema with xboct_log_tool_description {{query: '{name}'}}."
+        "{}. Get the argument schema with xboct_log_tool_description {{query: '{name}'}}.",
+        summary.trim_end_matches('.')
     )
 }
 

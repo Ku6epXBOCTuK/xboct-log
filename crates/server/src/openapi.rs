@@ -16,8 +16,8 @@ pub fn document() -> Value {
             json!({
                 "post": {
                     "operationId": info.name,
-                    "summary": first_line(info.description),
-                    "description": info.description,
+                    "summary": info.doc.summary,
+                    "description": info.doc.body,
                     "requestBody": {
                         "required": true,
                         "content": {"application/json": {"schema": schema::publish(input, Surface::OpenApi { defs: &mut defs })}},
@@ -79,14 +79,6 @@ fn error_response(description: &str) -> Value {
             }
         },
     })
-}
-
-fn first_line(description: &str) -> &str {
-    description
-        .split(". ")
-        .next()
-        .unwrap_or(description)
-        .trim_end_matches('.')
 }
 
 #[cfg(test)]

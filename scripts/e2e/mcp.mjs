@@ -101,31 +101,48 @@ try {
 		]) {
 			assert.ok(names.has(name), `${name} is missing`);
 		}
-		const plansList = tools.find((tool) => tool.name === "plans_list");
-		assert.ok(plansList, "plans_list is missing");
-		assert.match(plansList.description, /tasks_list/);
-		assert.doesNotMatch(
-			plansList.description,
-			/plans_get for one plan's items/,
-		);
-		assert.match(plansList.description, /include_deleted/);
-		assert.match(plansList.description, /deleted_only/);
-		const documentsList = tools.find((tool) => tool.name === "documents_list");
-		assert.ok(documentsList, "documents_list is missing");
-		assert.match(documentsList.description, /short_body/);
-		assert.match(documentsList.description, /include_body/);
-		assert.match(documentsList.description, /total/);
-		assert.match(documentsList.description, /kind/);
-		assert.match(documentsList.description, /status/);
-		assert.match(documentsList.description, /q/);
-		assert.match(documentsList.description, /sort/);
-		assert.match(documentsList.description, /deleted_only/);
-		const tasksGet = tools.find((tool) => tool.name === "tasks_get");
-		assert.ok(tasksGet, "tasks_get is missing");
-		assert.match(tasksGet.description, /plan_names/);
-		const tasksCreate = tools.find((tool) => tool.name === "tasks_create");
-		assert.ok(tasksCreate, "tasks_create is missing");
-		assert.match(tasksCreate.description, /plan_names/);
+		for (const name of [
+			"plans_list",
+			"documents_list",
+			"tasks_get",
+			"tasks_create",
+		]) {
+			assert.ok(names.has(name), `${name} is missing`);
+		}
+	});
+
+	await check("full tool documentation is available on demand", async () => {
+		const docs = async (name) => {
+			const result = ok(
+				await client.callTool("xboct_log_tool_description", { query: name }),
+				"xboct_log_tool_description",
+			);
+			const entry = items(result, name).find((item) => item.name === name);
+			assert.ok(entry, `${name} documentation is missing`);
+			assert.ok(entry.summary, `${name} has no summary`);
+			return entry.body;
+		};
+		const plansList = await docs("plans_list");
+		assert.match(plansList, /tasks_list/);
+		assert.doesNotMatch(plansList, /plans_get for one plan's items/);
+		assert.match(plansList, /include_deleted/);
+		assert.match(plansList, /deleted_only/);
+		const documentsList = await docs("documents_list");
+		for (const field of [
+			"short_body",
+			"include_body",
+			"total",
+			"kind",
+			"status",
+			"q",
+			"sort",
+			"deleted_only",
+		]) {
+			assert.match(documentsList, new RegExp(field));
+		}
+		for (const name of ["tasks_get", "tasks_create"]) {
+			assert.match(await docs(name), /plan_names/);
+		}
 	});
 
 	console.log("\nsetup");

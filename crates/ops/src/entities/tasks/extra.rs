@@ -26,10 +26,6 @@ impl Op for TasksOptions {
     type Input = OptionsInput;
     type Output = TaskList;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_OPTIONS
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             validate_limit(input.limit, 50, 5000)?;
@@ -59,10 +55,6 @@ impl Op for TasksStats {
     type Input = StatsInput;
     type Output = TaskStats;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_STATS
-    }
-
     async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async { xboct_log_core::task_stats(&ctx.db).await }).await
     }
@@ -91,10 +83,6 @@ impl Op for TasksRevisionsList {
     const LAZY: bool = true;
     type Input = RevisionsInput;
     type Output = RevisionsPage;
-
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_REVISIONS_LIST
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
@@ -149,10 +137,6 @@ impl Op for TasksDeletedList {
     type Input = DeletedListInput;
     type Output = TaskList;
 
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_DELETED_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let limit = validate_limit(input.limit, 50, 200)?.get();
@@ -197,10 +181,6 @@ impl Op for TasksGetMany {
     const LAZY: bool = true;
     type Input = GetManyInput;
     type Output = TaskMany;
-
-    fn description() -> &'static str {
-        crate::descriptions::TASKS_GET_MANY
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {

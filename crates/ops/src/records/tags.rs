@@ -39,10 +39,6 @@ impl Op for TagsList {
     type Input = ListInput;
     type Output = TagListOutput;
 
-    fn description() -> &'static str {
-        crate::descriptions::TAGS_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let query = TagQuery {
@@ -78,10 +74,6 @@ impl Op for TagsDictionary {
     type Input = EmptyInput;
     type Output = DictionaryOutput;
 
-    fn description() -> &'static str {
-        crate::descriptions::TAGS_DICTIONARY
-    }
-
     async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let items = list_dictionary(&ctx.db)
@@ -113,10 +105,6 @@ impl Op for TagsInventory {
     type Input = EmptyInput;
     type Output = InventoryOutput;
 
-    fn description() -> &'static str {
-        crate::descriptions::TAGS_INVENTORY
-    }
-
     async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let items = list_tag_inventory(&ctx.db).await?;
@@ -145,10 +133,6 @@ impl Op for TagsCreate {
 
     type Input = CreateInput;
     type Output = TagRecord;
-
-    fn description() -> &'static str {
-        crate::descriptions::TAGS_CREATE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
@@ -191,10 +175,6 @@ impl Op for TagsUpdate {
     type Input = UpdateInput;
     type Output = TagRecord;
 
-    fn description() -> &'static str {
-        crate::descriptions::TAGS_UPDATE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async { set_tag_archived(&ctx.db, &input.name, input.patch.archived).await },
@@ -229,10 +209,6 @@ impl Op for TagsRename {
 
     type Input = RenameInput;
     type Output = TagRecord;
-
-    fn description() -> &'static str {
-        crate::descriptions::TAGS_RENAME
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let from = input.name.as_str().to_string();

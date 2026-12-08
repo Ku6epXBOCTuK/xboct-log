@@ -28,10 +28,6 @@ impl Op for CommentsList {
     type Input = ListInput;
     type Output = CommentList;
 
-    fn description() -> &'static str {
-        crate::descriptions::COMMENTS_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let task_id = xboct_log_core::resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
@@ -79,10 +75,6 @@ impl Op for CommentsAdd {
     type Input = AddInput;
     type Output = Comment;
 
-    fn description() -> &'static str {
-        crate::descriptions::COMMENTS_ADD
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async { xboct_log_core::add_comment(&ctx.db, &input.task_id, &input.body).await },
@@ -122,10 +114,6 @@ impl Op for CommentsEdit {
     type Input = EditInput;
     type Output = Comment;
 
-    fn description() -> &'static str {
-        crate::descriptions::COMMENTS_EDIT
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
             async { xboct_log_core::edit_comment(&ctx.db, &input.comment_id, &input.body).await },
@@ -160,10 +148,6 @@ impl Op for CommentsDelete {
 
     type Input = DeleteInput;
     type Output = Comment;
-
-    fn description() -> &'static str {
-        crate::descriptions::COMMENTS_DELETE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(

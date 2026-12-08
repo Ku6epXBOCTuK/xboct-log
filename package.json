@@ -22,6 +22,7 @@
 		"check:tokens": "node scripts/check-tokens.mjs",
 		"check:ui-contract": "node scripts/check-ui-contract.mjs",
 		"check:product-config": "node scripts/check-product-config.mjs",
+		"check:tool-docs": "node scripts/check-tool-docs.mjs",
 		"product-config:generate": "node scripts/product-config/generate.mjs",
 		"check:watch": "pnpm contract:generate && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings --watch",
 		"lint": "biome format . && eslint .",
@@ -35,7 +36,7 @@
 		"e2e": "pnpm e2e:mcp && pnpm e2e:ui",
 		"depl": "powershell -ExecutionPolicy Bypass -File scripts/depl.ps1",
 		"depl:ext": "powershell -ExecutionPolicy Bypass -File scripts/depl-ext.ps1",
-		"check:all": "pnpm run format && pnpm run format:check && just check && pnpm run check:tokens && pnpm run check:ui-contract && pnpm run check:product-config && pnpm run lint && pnpm run check && pnpm run test",
+		"check:all": "pnpm run format && pnpm run format:check && just check && pnpm run check:tokens && pnpm run check:ui-contract && pnpm run check:product-config && pnpm run check:tool-docs && pnpm run lint && pnpm run check && pnpm run test",
 		"post-check": "goh comments && pnpm run check:all"
 	},
 	"devDependencies": {

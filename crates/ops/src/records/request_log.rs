@@ -132,10 +132,6 @@ impl Op for RequestLogList {
     type Input = RequestLogListInput;
     type Output = RequestLogPage;
 
-    fn description() -> &'static str {
-        crate::descriptions::REQUEST_LOG_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let (filter, limit, offset) = input.into_parts()?;
@@ -154,10 +150,6 @@ impl Op for RequestLogExport {
     const LAZY: bool = true;
     type Input = RequestLogExportInput;
     type Output = ExportResult;
-
-    fn description() -> &'static str {
-        crate::descriptions::REQUEST_LOG_EXPORT
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {

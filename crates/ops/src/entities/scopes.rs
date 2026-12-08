@@ -34,10 +34,6 @@ impl Op for ScopesList {
     type Input = ListInput;
     type Output = Items<ScopeWithCounts>;
 
-    fn description() -> &'static str {
-        crate::descriptions::SCOPES_LIST
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let project = input
@@ -78,10 +74,6 @@ impl Op for ScopesGet {
     type Input = GetInput;
     type Output = ScopeWithCounts;
 
-    fn description() -> &'static str {
-        crate::descriptions::SCOPES_GET
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
             let scope = get_scope(&ctx.db, input.scope_id).await?.ok_or_else(|| {
@@ -105,10 +97,6 @@ impl Op for ScopesProjectIds {
 
     type Input = EmptyInput;
     type Output = Items<ProjectId>;
-
-    fn description() -> &'static str {
-        crate::descriptions::SCOPES_PROJECT_IDS
-    }
 
     async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::plain(async {
@@ -149,10 +137,6 @@ impl Op for ScopesCreate {
 
     type Input = CreateInput;
     type Output = Scope;
-
-    fn description() -> &'static str {
-        crate::descriptions::SCOPES_CREATE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         crate::change(
@@ -198,10 +182,6 @@ impl Op for ScopesUpdate {
     type Input = UpdateInput;
     type Output = Scope;
 
-    fn description() -> &'static str {
-        crate::descriptions::SCOPES_UPDATE
-    }
-
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let fields = if input.patch.name.is_some() {
             crate::effects::strings(&["name"])
@@ -243,10 +223,6 @@ impl Op for ScopesDelete {
 
     type Input = DeleteInput;
     type Output = ScopeDeleteReport;
-
-    fn description() -> &'static str {
-        crate::descriptions::SCOPES_DELETE
-    }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let dry_run = input.dry_run.unwrap_or(false);
