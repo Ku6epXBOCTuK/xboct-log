@@ -364,18 +364,26 @@ async fn call_named_rejects_relationship_fields_in_batch_items() {
 #[tokio::test]
 async fn call_named_reports_open_blockers_when_setting_a_status() {
     let backlog = backlog().await;
+    let (_, _, created) = backlog
+        .call_named(
+            "projects_create",
+            json!({"name": "Log", "prefix": "LOG"}),
+            None,
+        )
+        .await;
+    assert_eq!(created.is_error, None, "projects_create failed");
+    let project_id = created.structured_content.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     for (op, args) in [
         (
-            "projects_create",
-            json!({"project_id": "log", "name": "Log", "prefix": "LOG"}),
+            "tasks_create",
+            json!({"project_id": &project_id, "title": "Blocker"}),
         ),
         (
             "tasks_create",
-            json!({"project_id": "log", "title": "Blocker"}),
-        ),
-        (
-            "tasks_create",
-            json!({"project_id": "log", "title": "Blocked"}),
+            json!({"project_id": &project_id, "title": "Blocked"}),
         ),
         (
             "tasks_add_blocker",

@@ -99,6 +99,15 @@ macro_rules! text_newtype {
 }
 
 text_newtype!(ProjectId);
+
+impl ProjectId {
+    pub fn generate() -> Self {
+        const LENGTH: usize = 8;
+        let simple = uuid::Uuid::now_v7().simple().to_string();
+        Self(simple[simple.len() - LENGTH..].to_ascii_uppercase())
+    }
+}
+
 text_newtype!(TagName);
 text_newtype!(TaskKey, parse);
 text_newtype!(DocumentKey);

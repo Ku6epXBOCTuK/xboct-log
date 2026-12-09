@@ -129,10 +129,6 @@ impl Op for ProjectsGet {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInput {
-    #[schemars(
-        description = "Stable project key. Omit it to get a generated key; an explicit key cannot be changed later. Use the returned id in every project_id parameter."
-    )]
-    pub project_id: Option<String>,
     pub name: String,
     pub prefix: String,
     #[schemars(
@@ -149,7 +145,6 @@ pub struct CreateInput {
 impl From<CreateInput> for NewProject {
     fn from(input: CreateInput) -> Self {
         Self {
-            id: input.project_id.unwrap_or_default(),
             name: input.name,
             prefix: input.prefix,
             repo: input.repo,

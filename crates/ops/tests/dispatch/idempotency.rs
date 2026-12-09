@@ -16,14 +16,15 @@ async fn context(window: Option<&str>) -> Ctx {
     Ctx::new(Arc::new(db), Arc::new(Events::new()), Arc::new(config))
 }
 
-async fn seed(ctx: &Ctx) {
-    dispatch(
+async fn seed(ctx: &Ctx) -> String {
+    let project = dispatch(
         ctx,
         "projects_create",
-        json!({"project_id": "log", "name": "Log", "prefix": "LOG"}),
+        json!({"name": "Log", "prefix": "LOG"}),
     )
     .await
     .unwrap();
+    project["id"].as_str().unwrap().to_string()
 }
 
 async fn call(ctx: &Ctx, op: &str, input: Value) -> Value {
@@ -45,11 +46,11 @@ async fn activity_count(ctx: &Ctx, op: &str) -> i64 {
     output["total"].as_i64().unwrap()
 }
 
-fn batch() -> Value {
+fn batch(project_id: &str) -> Value {
     json!({
         "items": [
-            {"project_id": "log", "title": "First"},
-            {"project_id": "log", "title": "Second", "description": "body"}
+            {"project_id": project_id, "title": "First"},
+            {"project_id": project_id, "title": "Second", "description": "body"}
         ]
     })
 }
@@ -57,11 +58,11 @@ fn batch() -> Value {
 #[tokio::test]
 async fn repeat_returns_the_stored_batch_without_effects() {
     let ctx = context(None).await;
-    seed(&ctx).await;
+    let project = seed(&ctx).await;
 
-    let first = call(&ctx, "tasks_create_many", batch()).await;
+    let first = call(&ctx, "tasks_create_many", batch(&project)).await;
     let activity = activity_count(&ctx, "tasks_create_many").await;
-    let second = call(&ctx, "tasks_create_many", batch()).await;
+    let second = call(&ctx, "tasks_create_many", batch(&project)).await;
 
     assert_eq!(second, first);
     assert_eq!(task_count(&ctx).await, 2);
@@ -71,10 +72,10 @@ async fn repeat_returns_the_stored_batch_without_effects() {
 #[tokio::test]
 async fn force_creates_a_new_batch() {
     let ctx = context(None).await;
-    seed(&ctx).await;
+    let project = seed(&ctx).await;
 
-    let first = call(&ctx, "tasks_create_many", batch()).await;
-    let mut forced = batch();
+    let first = call(&ctx, "tasks_create_many", batch(&project)).await;
+    let mut forced = batch(&project);
     forced["force"] = json!(true);
     let second = call(&ctx, "tasks_create_many", forced).await;
 
@@ -85,18 +86,18 @@ async fn force_creates_a_new_batch() {
 #[tokio::test]
 async fn normalized_input_replays() {
     let ctx = context(None).await;
-    seed(&ctx).await;
+    let project = seed(&ctx).await;
 
     let first = call(
         &ctx,
         "tasks_create_many",
-        json!({"items": [{"project_id": "log", "title": "Same"}]}),
+        json!({"items": [{"project_id": project, "title": "Same"}]}),
     )
     .await;
     let second = call(
         &ctx,
         "tasks_create_many",
-        json!({"items": [{"project_id": "log", "title": "Same", "description": ""}]}),
+        json!({"items": [{"project_id": project, "title": "Same", "description": ""}]}),
     )
     .await;
 
@@ -107,11 +108,11 @@ async fn normalized_input_replays() {
 #[tokio::test]
 async fn expired_receipt_does_not_replay() {
     let ctx = context(Some("1")).await;
-    seed(&ctx).await;
+    let project = seed(&ctx).await;
 
-    call(&ctx, "tasks_create_many", batch()).await;
+    call(&ctx, "tasks_create_many", batch(&project)).await;
     tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
-    let second = call(&ctx, "tasks_create_many", batch()).await;
+    let second = call(&ctx, "tasks_create_many", batch(&project)).await;
 
     assert_eq!(second["items"][0]["ok"], json!(true));
     assert_eq!(task_count(&ctx).await, 4);
@@ -135,8 +136,8 @@ async fn repeat_of_plan_create_has_no_effects() {
 #[tokio::test]
 async fn repeated_task_create_returns_one_task() {
     let ctx = context(None).await;
-    seed(&ctx).await;
-    let input = json!({"project_id": "log", "title": "Once"});
+    let project = seed(&ctx).await;
+    let input = json!({"project_id": project, "title": "Once"});
 
     let first = call(&ctx, "tasks_create", input.clone()).await;
     let second = call(&ctx, "tasks_create", input).await;

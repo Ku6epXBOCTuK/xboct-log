@@ -663,7 +663,6 @@ async fn an_explicit_null_clears_a_project_repo() {
         &ctx,
         "projects_create",
         json!({
-            "project_id": "rep",
             "name": "Repo",
             "prefix": "REP",
             "repo": "host/owner/name"
@@ -672,11 +671,12 @@ async fn an_explicit_null_clears_a_project_repo() {
     .await
     .expect("create");
     assert!(created["repo"].is_string());
+    let project_id = created["id"].as_str().unwrap();
 
     let updated = dispatch(
         &ctx,
         "projects_update",
-        json!({"project_id": "rep", "patch": {"repo": null}}),
+        json!({"project_id": project_id, "patch": {"repo": null}}),
     )
     .await
     .expect("update");

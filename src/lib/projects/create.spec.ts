@@ -1,45 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-	PROJECT_ID_MAX_LENGTH,
-	REPO_MAX_LENGTH,
 	normalizeProjectPrefix,
 	normalizeRepo,
-	projectIdError,
 	projectPrefixError,
+	REPO_MAX_LENGTH,
 	repoError,
-	slugifyProjectId,
-	uniqueProjectId,
 } from "./create";
-
-describe("slugifyProjectId", () => {
-	it("turns a name into a slug", () => {
-		expect(slugifyProjectId("Music Player VSCode Ext")).toBe(
-			"music-player-vscode-ext",
-		);
-		expect(slugifyProjectId("  Twitch Деревня ")).toBe("twitch");
-	});
-
-	it("drops the dashes at the edges", () => {
-		expect(slugifyProjectId("--- hello ---")).toBe("hello");
-		expect(slugifyProjectId("")).toBe("");
-	});
-});
-
-describe("projectIdError", () => {
-	it("accepts a slug", () => {
-		expect(projectIdError("mcp-game")).toBeNull();
-		expect(projectIdError("sw2")).toBeNull();
-	});
-
-	it("rejects an empty, broken or long id", () => {
-		expect(projectIdError("")).not.toBeNull();
-		expect(projectIdError("MCP Game")).not.toBeNull();
-		expect(projectIdError("-game")).not.toBeNull();
-		expect(
-			projectIdError("a".repeat(PROJECT_ID_MAX_LENGTH + 1)),
-		).not.toBeNull();
-	});
-});
 
 describe("projectPrefixError", () => {
 	it("accepts 1-6 uppercase letters or digits", () => {
@@ -127,18 +93,5 @@ describe("repoError", () => {
 		expect(
 			repoError(`github.com/owner/${"a".repeat(REPO_MAX_LENGTH)}`),
 		).not.toBeNull();
-	});
-});
-
-describe("uniqueProjectId", () => {
-	it("keeps a free id", () => {
-		expect(uniqueProjectId("mcp-game", ["xboct-log"])).toBe("mcp-game");
-	});
-
-	it("adds a counter to a taken id", () => {
-		expect(uniqueProjectId("mcp-game", ["mcp-game"])).toBe("mcp-game-2");
-		expect(uniqueProjectId("mcp-game", ["mcp-game", "mcp-game-2"])).toBe(
-			"mcp-game-3",
-		);
 	});
 });

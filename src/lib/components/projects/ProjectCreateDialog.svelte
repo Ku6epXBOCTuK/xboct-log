@@ -3,11 +3,7 @@
 	import Modal from "@ku6epxboctuk/ui-kit/components/Modal.svelte";
 	import TextInput from "@ku6epxboctuk/ui-kit/components/TextInput.svelte";
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
-	import {
-		projectPrefixError,
-		repoError,
-		slugifyProjectId,
-	} from "#lib/projects/create.ts";
+	import { projectPrefixError, repoError } from "#lib/projects/create.ts";
 	import type { ProjectStore } from "#lib/state/workspace/projects.svelte.ts";
 	import { messageOf } from "#lib/tasks/presentation/display.ts";
 
@@ -27,7 +23,6 @@
 	let nameInput: HTMLInputElement | undefined = $state();
 	let wasOpen = false;
 
-	const slug = $derived(slugifyProjectId(name));
 	const prefixTaken = $derived(
 		projects.all.some(
 			(project) => project.prefix.toUpperCase() === prefix.trim().toUpperCase(),
@@ -108,10 +103,8 @@
 				aria-label="Project name"
 			/>
 			<span class="hint">
-				Shown in the sidebar and used as the address
-				{slug === "" ? "of the project" : `"${slug}"`}. Renaming the project
-				updates the address. A stable key is generated for the project_id
-				parameter and cannot be changed later.
+				Shown in the sidebar and renamed with the project. The generated id is
+				used in links and as project_id. It cannot be changed later.
 			</span>
 		</label>
 

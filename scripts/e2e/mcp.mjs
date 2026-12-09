@@ -62,6 +62,8 @@ function items(value, label) {
 }
 
 ensureBinary();
+let e2eId = "";
+let auxId = "";
 const dataDir = join(process.cwd(), ".dev", "e2e", "mcp-data");
 rmSync(dataDir, { recursive: true, force: true });
 const source = databaseArg();
@@ -149,23 +151,23 @@ try {
 	await check("projects_create", async () => {
 		const project = ok(
 			await client.callTool("projects_create", {
-				project_id: "e2e",
 				name: "E2E",
 				prefix: "E2E",
 			}),
 			"projects_create",
 		);
-		assert.equal(project.id, "e2e");
+		e2eId = project.id;
+		assert.equal(e2eId.length, 8);
 	});
 	await check("projects_create the second project", async () => {
-		ok(
+		const project = ok(
 			await client.callTool("projects_create", {
-				project_id: "aux",
 				name: "Aux",
 				prefix: "AUX",
 			}),
 			"projects_create aux",
 		);
+		auxId = project.id;
 	});
 	await check("tags_create", async () => {
 		const tag = ok(
@@ -197,7 +199,7 @@ try {
 	await check("scopes_create", async () => {
 		const scope = ok(
 			await client.callTool("scopes_create", {
-				project_id: "e2e",
+				project_id: e2eId,
 				name: "backend",
 			}),
 			"scopes_create",
@@ -214,7 +216,7 @@ try {
 	await check("tasks_create", async () => {
 		root = ok(
 			await client.callTool("tasks_create", {
-				project_id: "e2e",
+				project_id: e2eId,
 				title: "Root task",
 				description: "first description",
 				priority: "high",
@@ -226,12 +228,12 @@ try {
 			"tasks_create root",
 		);
 		assert.equal(root.title, "Root task");
-		assert.equal(root.project_id, "e2e");
+		assert.equal(root.project_id, e2eId);
 	});
 	await check("tasks_create a child and an epic", async () => {
 		child = ok(
 			await client.callTool("tasks_create", {
-				project_id: "e2e",
+				project_id: e2eId,
 				title: "Child task",
 				estimate: "S",
 			}),
@@ -239,7 +241,7 @@ try {
 		);
 		epic = ok(
 			await client.callTool("tasks_create", {
-				project_id: "e2e",
+				project_id: e2eId,
 				title: "Epic task",
 				is_epic: true,
 			}),
@@ -250,7 +252,7 @@ try {
 	await check("tasks_create a blocked task", async () => {
 		blocked = ok(
 			await client.callTool("tasks_create", {
-				project_id: "e2e",
+				project_id: e2eId,
 				title: "Blocked task",
 				status: "blocked",
 				blocked_reason: "waiting",
@@ -263,8 +265,8 @@ try {
 		const batch = ok(
 			await client.callTool("tasks_create_many", {
 				items: [
-					{ project_id: "e2e", title: "Batch A" },
-					{ project_id: "e2e", title: "Batch B" },
+					{ project_id: e2eId, title: "Batch A" },
+					{ project_id: e2eId, title: "Batch B" },
 				],
 			}),
 			"tasks_create_many",
@@ -306,7 +308,7 @@ try {
 	await check("tasks_list filters by tag and project", async () => {
 		const page = ok(
 			await client.callTool("tasks_list", {
-				project_id: "e2e",
+				project_id: e2eId,
 				tag: "e2e-renamed",
 			}),
 			"tasks_list tag",
@@ -317,7 +319,7 @@ try {
 	await check("tasks_list filters by status and sorts", async () => {
 		const page = ok(
 			await client.callTool("tasks_list", {
-				project_id: "e2e",
+				project_id: e2eId,
 				status: ["blocked"],
 				sort: "number",
 				order: "asc",
@@ -330,7 +332,7 @@ try {
 	});
 	await check("tasks_options", async () => {
 		const result = ok(
-			await client.callTool("tasks_options", { project_id: "e2e", q: "Root" }),
+			await client.callTool("tasks_options", { project_id: e2eId, q: "Root" }),
 			"tasks_options",
 		);
 		assert.ok(
@@ -339,7 +341,7 @@ try {
 	});
 	await check("tags_list", async () => {
 		const page = ok(
-			await client.callTool("tags_list", { project_id: "e2e" }),
+			await client.callTool("tags_list", { project_id: e2eId }),
 			"tags_list",
 		);
 		assert.ok(
@@ -355,7 +357,7 @@ try {
 	});
 	await check("projects_get", async () => {
 		const project = ok(
-			await client.callTool("projects_get", { project_id: "e2e" }),
+			await client.callTool("projects_get", { project_id: e2eId }),
 			"projects_get",
 		);
 		assert.equal(project.name, "E2E");
@@ -365,11 +367,11 @@ try {
 			await client.callTool("projects_list", { includeArchived: true }),
 			"projects_list",
 		);
-		assert.ok(items(result, "projects_list").some((item) => item.id === "e2e"));
+		assert.ok(items(result, "projects_list").some((item) => item.id === e2eId));
 	});
 	await check("scopes_list", async () => {
 		const result = ok(
-			await client.callTool("scopes_list", { project_id: "e2e" }),
+			await client.callTool("scopes_list", { project_id: e2eId }),
 			"scopes_list",
 		);
 		const scope = items(result, "scopes_list").find(
@@ -382,11 +384,11 @@ try {
 			await client.callTool("scopes_project_ids", {}),
 			"scopes_project_ids",
 		);
-		assert.ok(items(result, "scopes_project_ids").includes("e2e"));
+		assert.ok(items(result, "scopes_project_ids").includes(e2eId));
 	});
 	await check("scopes_get", async () => {
 		const list = ok(
-			await client.callTool("scopes_list", { project_id: "e2e" }),
+			await client.callTool("scopes_list", { project_id: e2eId }),
 			"scopes_list",
 		);
 		const scope = items(list, "scopes_list").find(
@@ -464,19 +466,19 @@ try {
 		const result = ok(
 			await client.callTool("tasks_move", {
 				task_id: oldId,
-				project_id: "aux",
+				project_id: auxId,
 			}),
 			"tasks_move",
 		);
 		const task = result.item ?? result;
-		assert.equal(task.project_id, "aux");
+		assert.equal(task.project_id, auxId);
 
 		const error = failed(
 			await client.callTool("tasks_get", { task_id: oldId }),
 			"old id after tasks_move",
 		);
 		assert.ok(
-			error.message.includes(`moved to ${task.id} in project aux`),
+			error.message.includes(`moved to ${task.id} in project ${auxId}`),
 			`unexpected hint: ${error.message}`,
 		);
 		batchA = task;
@@ -490,14 +492,14 @@ try {
 	await check("tasks for a plan in two projects", async () => {
 		planLeft = ok(
 			await client.callTool("tasks_create", {
-				project_id: "e2e",
+				project_id: e2eId,
 				title: "Plan item E2E",
 			}),
 			"plan task e2e",
 		);
 		planRight = ok(
 			await client.callTool("tasks_create", {
-				project_id: "aux",
+				project_id: auxId,
 				title: "Plan item AUX",
 			}),
 			"plan task aux",
@@ -612,7 +614,7 @@ try {
 		const moved = ok(
 			await client.callTool("tasks_move", {
 				task_id: idOf(planLeft),
-				project_id: "aux",
+				project_id: auxId,
 			}),
 			"tasks_move plan item",
 		);
@@ -810,7 +812,7 @@ try {
 		async () => {
 			document = ok(
 				await client.callTool("documents_create", {
-					project_id: "e2e",
+					project_id: e2eId,
 					kind: "adr",
 					title: "Use sqlite",
 					body: "first body",
@@ -834,7 +836,7 @@ try {
 			);
 			assert.equal(byKey.id, document.id);
 			const list = ok(
-				await client.callTool("documents_list", { project_id: "e2e" }),
+				await client.callTool("documents_list", { project_id: e2eId }),
 				"documents_list",
 			);
 			assert.ok(list.total >= 1);
@@ -845,7 +847,7 @@ try {
 			assert.equal(item.body, undefined);
 			const full = ok(
 				await client.callTool("documents_list", {
-					project_id: "e2e",
+					project_id: e2eId,
 					include_body: true,
 					fields: ["id", "body"],
 					limit: 1,
@@ -858,7 +860,7 @@ try {
 			assert.equal(full.items[0].title, undefined);
 			const filtered = ok(
 				await client.callTool("documents_list", {
-					project_id: ["e2e", "aux"],
+					project_id: [e2eId, auxId],
 					kind: "adr",
 					status: "draft",
 					q: "ADR/001",
@@ -979,7 +981,7 @@ try {
 		async () => {
 			const foreign = ok(
 				await client.callTool("documents_create", {
-					project_id: "aux",
+					project_id: auxId,
 					kind: "spec",
 					title: "Decision from another project",
 					body: "linked across projects",
@@ -996,7 +998,7 @@ try {
 			ok(
 				await client.callTool("tasks_move", {
 					task_id: idOf(planLeft),
-					project_id: "e2e",
+					project_id: e2eId,
 				}),
 				"tasks_move with a document link",
 			);
@@ -1030,7 +1032,7 @@ try {
 		const deleted = ok(
 			await client.callTool("documents_list", {
 				deleted_only: true,
-				project_id: "e2e",
+				project_id: e2eId,
 				q: document.key,
 				fields: "id,key,deleted_at",
 			}),
@@ -1042,7 +1044,7 @@ try {
 		);
 		const active = ok(
 			await client.callTool("documents_list", {
-				project_id: "e2e",
+				project_id: e2eId,
 				q: document.key,
 				fields: "id,key",
 			}),
@@ -1269,7 +1271,7 @@ try {
 	console.log("\nscopes and projects cleanup path");
 	await check("scopes_update", async () => {
 		const list = ok(
-			await client.callTool("scopes_list", { project_id: "e2e" }),
+			await client.callTool("scopes_list", { project_id: e2eId }),
 			"scopes_list",
 		);
 		const scope = items(list, "scopes_list").find(
@@ -1286,7 +1288,7 @@ try {
 	});
 	await check("scopes_delete dry_run", async () => {
 		const list = ok(
-			await client.callTool("scopes_list", { project_id: "e2e" }),
+			await client.callTool("scopes_list", { project_id: e2eId }),
 			"scopes_list",
 		);
 		const scope = items(list, "scopes_list").find(
@@ -1305,7 +1307,7 @@ try {
 	await check("projects_update", async () => {
 		const project = ok(
 			await client.callTool("projects_update", {
-				project_id: "e2e",
+				project_id: e2eId,
 				patch: { name: "E2E renamed" },
 			}),
 			"projects_update",
@@ -1417,7 +1419,7 @@ try {
 			[closed, open],
 		);
 		const other = ok(
-			await client.callTool("tasks_list", { project_id: "e2e" }),
+			await client.callTool("tasks_list", { project_id: e2eId }),
 			"tasks_list other queries",
 		);
 		assert.ok(other.items.some((item) => item.id === closed));
@@ -1430,7 +1432,7 @@ try {
 	});
 	await check("tasks_deleted_list", async () => {
 		const result = ok(
-			await client.callTool("tasks_deleted_list", { project_id: "aux" }),
+			await client.callTool("tasks_deleted_list", { project_id: auxId }),
 			"tasks_deleted_list",
 		);
 		assert.ok(
@@ -1518,7 +1520,7 @@ try {
 	});
 	await check("a missing required argument is rejected", async () => {
 		const error = failed(
-			await client.callTool("tasks_create", { project_id: "e2e" }),
+			await client.callTool("tasks_create", { project_id: e2eId }),
 			"missing title",
 		);
 		assert.match(error.message, /title/);
@@ -1526,7 +1528,7 @@ try {
 	await check("an invalid enum is rejected", async () => {
 		const error = failed(
 			await client.callTool("tasks_create", {
-				project_id: "e2e",
+				project_id: e2eId,
 				title: "Bad priority",
 				priority: "urgent",
 			}),

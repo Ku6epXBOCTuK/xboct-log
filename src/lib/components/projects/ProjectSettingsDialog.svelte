@@ -134,13 +134,13 @@
 			</label>
 			<div class="identity">
 				<div><span>ID</span><code>{project.id}</code></div>
-				<div><span>Address</span><code>{project.slug}</code></div>
+				<div><span>Slug</span><code>{project.slug}</code></div>
 				<div><span>Prefix</span><code>{project.prefix}</code></div>
 			</div>
 			<p class="field-hint">
-				The key is the stable project_id. Renaming the project changes the
-				address. Archiving adds -ARCHn to the address and prefix so a new
-				project can reuse them.
+				The id is the stable project_id and the address in links. Renaming
+				changes the name and slug. Archiving adds -ARCHn to the slug and prefix
+				so a new project can reuse them.
 			</p>
 			{#if project.id !== INBOX_PROJECT_ID}
 				<label class="field">

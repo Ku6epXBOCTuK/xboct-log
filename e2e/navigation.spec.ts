@@ -20,14 +20,15 @@ test("a project is created from the sidebar", async ({ page }) => {
 			response.ok(),
 	);
 	await page.getByRole("button", { name: "Create", exact: true }).click();
-	await createResponse;
+	const created = await createResponse;
+	const { id } = (await created.json()) as { id: string };
 
 	const projectRow = page
 		.locator(".project-row")
 		.filter({ hasText: newProjectName });
 	await expect(projectRow).toBeVisible();
 	await projectRow.getByRole("button").first().click();
-	await expect(page).toHaveURL(/\/tasks\/project\/ui-created-/);
+	await expect(page).toHaveURL(new RegExp(`/tasks/project/${id}/?$`));
 	await expect(
 		page.getByRole("heading", { name: newProjectName }),
 	).toBeVisible();

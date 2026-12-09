@@ -4,13 +4,13 @@ import { createFixture } from "./support.ts";
 test.describe.configure({ mode: "serial" });
 
 const f = createFixture("tasks");
-const { project, tag, suffix, created, taskIds } = f;
+const { tag, suffix, created, taskIds } = f;
 
 test.beforeAll(async ({ request }) => f.seed(request));
 test("the task list shows seeded tasks and filters by search", async ({
 	page,
 }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	await expect(page.getByRole("heading", { name: "UI E2E" })).toBeVisible();
 	await expect(page.locator(`[data-task-id="${created.open}"]`)).toContainText(
 		"Seeded open task",
@@ -22,7 +22,7 @@ test("the task list shows seeded tasks and filters by search", async ({
 });
 
 test("a task is created from the new task form", async ({ page }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	await page
 		.locator("header")
 		.getByRole("button", { name: "New task" })
@@ -33,7 +33,7 @@ test("a task is created from the new task form", async ({ page }) => {
 });
 
 test("a task is closed and reopened from its panel", async ({ page }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	await page.locator(`[data-task-id="${created.closeable}"]`).click();
 	const panel = page.getByRole("complementary", { name: "Task details" });
 
@@ -49,7 +49,7 @@ test("a task is closed and reopened from its panel", async ({ page }) => {
 test("markdown fields default to preview for existing content and edit for new content", async ({
 	page,
 }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	await page.locator(`[data-task-id="${created.open}"]`).click();
 	const panel = page.getByRole("complementary", { name: "Task details" });
 
@@ -85,7 +85,7 @@ test("markdown fields default to preview for existing content and edit for new c
 });
 
 test("the description follows the selected task", async ({ page }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	const rowId = (id: string) =>
 		page.locator(`[data-task-id="${id}"] .task-id-text`);
 	await rowId(created.open).click();
@@ -104,7 +104,7 @@ test("the description follows the selected task", async ({ page }) => {
 test("task filters narrow the list by status and priority", async ({
 	page,
 }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	const statuses = page.getByRole("group", { name: "Status sets" });
 
 	await statuses.getByRole("button", { name: "closed" }).click();
@@ -124,7 +124,7 @@ test("task filters narrow the list by status and priority", async ({
 });
 
 test("the task table sorts by id in both directions", async ({ page }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	const sortById = page.locator('button.sort-button[title="Sort by ID"]');
 
 	const numbers = async () =>
@@ -155,7 +155,7 @@ test("the task table sorts by id in both directions", async ({ page }) => {
 });
 
 test("an attachment is uploaded and removed", async ({ page }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	await page.waitForLoadState("networkidle");
 	await page.locator(`[data-task-id="${created.attachable}"]`).click();
 	const panel = page.getByRole("complementary", { name: "Task details" });
@@ -174,7 +174,7 @@ test("an attachment is uploaded and removed", async ({ page }) => {
 });
 
 test("Escape closes the task panel after adding a tag", async ({ page }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	await page.locator(`[data-task-id="${created.critical}"]`).click();
 	const panel = page.getByRole("complementary", { name: "Task details" });
 	const input = panel.getByRole("combobox", { name: "Tags" });
@@ -197,7 +197,7 @@ test("Escape closes the task panel after adding a tag", async ({ page }) => {
 });
 
 test("a task is deleted and restored", async ({ page }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	await page.locator(`[data-task-id="${created.deletable}"]`).click();
 	const panel = page.getByRole("complementary", { name: "Task details" });
 
@@ -207,12 +207,12 @@ test("a task is deleted and restored", async ({ page }) => {
 		page.locator(`[data-task-id="${created.deletable}"]`),
 	).toHaveCount(0);
 
-	await page.goto(`/deleted/project/${project}`);
+	await page.goto(`/deleted/project/${f.project}`);
 	await expect(page.getByText("Seeded deletable task").first()).toBeVisible();
 	await page.getByRole("button", { name: "Restore task" }).first().click();
 	await expect(page.getByText("Seeded deletable task")).toHaveCount(0);
 
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${f.project}`);
 	await expect(
 		page.locator(`[data-task-id="${created.deletable}"]`),
 	).toBeVisible();

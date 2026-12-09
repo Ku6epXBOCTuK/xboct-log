@@ -10,9 +10,8 @@ async fn database() -> Db {
     db
 }
 
-fn project(id: &str, name: &str, prefix: &str) -> NewProject {
+fn project(name: &str, prefix: &str) -> NewProject {
     NewProject {
-        id: id.to_string(),
         name: name.to_string(),
         prefix: prefix.to_string(),
         repo: None,
@@ -22,7 +21,7 @@ fn project(id: &str, name: &str, prefix: &str) -> NewProject {
 #[tokio::test]
 async fn generated_key_stays_stable_and_slug_follows_the_name() {
     let db = database().await;
-    let created = create_project(&db, project("", "Twitch Village MPV", "TWIVIL"))
+    let created = create_project(&db, project("Twitch Village MPV", "TWIVIL"))
         .await
         .expect("create");
 
@@ -71,7 +70,7 @@ async fn generated_key_stays_stable_and_slug_follows_the_name() {
 #[tokio::test]
 async fn archiving_rekeys_display_names_but_keeps_internal_identity() {
     let db = database().await;
-    let created = create_project(&db, project("", "Twitch Village", "TWIVIL"))
+    let created = create_project(&db, project("Twitch Village", "TWIVIL"))
         .await
         .expect("create");
     let task = create_task(
@@ -132,7 +131,7 @@ async fn archiving_rekeys_display_names_but_keeps_internal_identity() {
         .expect("task id");
     assert_eq!(internal_id.len(), 36);
 
-    let reuse = create_project(&db, project("", "Twitch Village", "TWIVIL"))
+    let reuse = create_project(&db, project("Twitch Village", "TWIVIL"))
         .await
         .expect("reuse");
     assert_eq!(reuse.slug, "twitch-village");
@@ -150,10 +149,10 @@ async fn archiving_rekeys_display_names_but_keeps_internal_identity() {
 #[tokio::test]
 async fn archive_suffixes_do_not_collide() {
     let db = database().await;
-    let first = create_project(&db, project("", "First", "ONE"))
+    let first = create_project(&db, project("First", "ONE"))
         .await
         .expect("first");
-    let second = create_project(&db, project("", "Second", "TWO"))
+    let second = create_project(&db, project("Second", "TWO"))
         .await
         .expect("second");
 

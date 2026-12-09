@@ -4,13 +4,13 @@ import { createFixture } from "./support.ts";
 test.describe.configure({ mode: "serial" });
 
 const f = createFixture("docs");
-const { project, suffix, created } = f;
+const { suffix, created } = f;
 
 test.beforeAll(async ({ request }) => f.seed(request));
 test("a document is created and edited on the documents page", async ({
 	page,
 }) => {
-	await page.goto(`/documents/project/${project}`);
+	await page.goto(`/documents/project/${f.project}`);
 	await expect(page.getByRole("heading", { name: "Documents" })).toBeVisible();
 	await page.getByLabel("Document kind").selectOption("adr");
 	await page.getByLabel("New document title").fill("UI document");
@@ -34,7 +34,7 @@ test("a document is created and edited on the documents page", async ({
 });
 
 test("editing a document while saving keeps the new text", async ({ page }) => {
-	await page.goto(`/documents/project/${project}`);
+	await page.goto(`/documents/project/${f.project}`);
 	await page.getByLabel("Document kind").selectOption("adr");
 	await page.getByLabel("New document title").fill("UI race document");
 	await page.getByRole("button", { name: "Create", exact: true }).click();

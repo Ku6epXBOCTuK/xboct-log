@@ -1,19 +1,24 @@
 use super::*;
 
-async fn seed(ctx: &Ctx) {
-    dispatch(
+async fn project(ctx: &Ctx) -> String {
+    let created = dispatch(
         ctx,
         "projects_create",
-        json!({"project_id": "log", "name": "Log", "prefix": "LOG"}),
+        json!({"name": "Log", "prefix": "LOG"}),
     )
     .await
     .unwrap();
+    created["id"].as_str().unwrap().to_string()
+}
+
+async fn seed(ctx: &Ctx) {
+    let project_id = project(ctx).await;
     for number in 1..=60 {
         dispatch(
             ctx,
             "tasks_create",
             json!({
-                "project_id": "log",
+                "project_id": project_id,
                 "title": format!("Task {number}"),
                 "description": "x".repeat(4_000),
             }),
@@ -72,18 +77,12 @@ async fn a_documented_page_is_bounded_and_has_no_description() {
 #[tokio::test]
 async fn a_documented_page_keeps_the_blocked_reason_used_by_the_badge() {
     let mut ctx = context().await;
-    dispatch(
-        &ctx,
-        "projects_create",
-        json!({"project_id": "log", "name": "Log", "prefix": "LOG"}),
-    )
-    .await
-    .unwrap();
+    let project_id = project(&ctx).await;
     let blocked = dispatch(
         &ctx,
         "tasks_create",
         json!({
-            "project_id": "log",
+            "project_id": project_id,
             "title": "Blocked with a reason",
             "status": "blocked",
             "blocked_reason": "waiting for review",
@@ -126,17 +125,11 @@ async fn page_is_rejected_as_an_unknown_field_on_both_surfaces() {
 #[tokio::test]
 async fn a_deleted_page_keeps_deleted_at_without_hidden_field_rewriting() {
     let mut ctx = context().await;
-    dispatch(
-        &ctx,
-        "projects_create",
-        json!({"project_id": "log", "name": "Log", "prefix": "LOG"}),
-    )
-    .await
-    .unwrap();
+    let project_id = project(&ctx).await;
     let task = dispatch(
         &ctx,
         "tasks_create",
-        json!({"project_id": "log", "title": "Gone"}),
+        json!({"project_id": project_id, "title": "Gone"}),
     )
     .await
     .unwrap();
@@ -183,19 +176,13 @@ async fn mcp_keeps_its_own_pagination_and_budget() {
 #[tokio::test]
 async fn mcp_budget_applies_to_any_list_response() {
     let mut ctx = context().await;
-    dispatch(
-        &ctx,
-        "projects_create",
-        json!({"project_id": "log", "name": "Log", "prefix": "LOG"}),
-    )
-    .await
-    .unwrap();
+    let project_id = project(&ctx).await;
     for number in 1..=30 {
         dispatch(
             &ctx,
             "documents_create",
             json!({
-                "project_id": "log",
+                "project_id": project_id,
                 "kind": "adr",
                 "title": format!("Doc {number}"),
                 "body": "x".repeat(2_000)

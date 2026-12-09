@@ -38,16 +38,7 @@ fn rejects_repositories_like_node() {
 }
 
 #[test]
-fn validates_project_ids_and_prefixes() {
-    assert_eq!(project_id_error("spa"), None);
-    assert_eq!(
-        project_id_error(""),
-        Some("Project id is required".to_string())
-    );
-    assert_eq!(
-        project_id_error("SPA"),
-        Some("Project id may contain latin letters, digits and dashes".to_string())
-    );
+fn validates_project_prefixes() {
     assert_eq!(project_prefix_error("SPA"), None);
     assert_eq!(normalize_prefix(" spa ").as_str(), "SPA");
     assert_eq!(

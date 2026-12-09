@@ -16,7 +16,6 @@ pub const INBOX_PROJECT_ID: &str = "inbox";
 pub const INBOX_PROJECT_PREFIX: &str = "INB";
 pub const RESERVED_PROJECT_PREFIXES: [&str; 1] = ["PL"];
 pub const ARCHIVE_SEGMENT: &str = "ARCH";
-pub const PROJECT_ID_LENGTH: usize = 8;
 pub const PROJECT_ID_MAX_LENGTH: usize = 40;
 pub const REPO_MAX_LENGTH: usize = 200;
 
@@ -39,7 +38,6 @@ pub struct Project {
 
 #[derive(Debug, Clone)]
 pub struct NewProject {
-    pub id: String,
     pub name: String,
     pub prefix: String,
     pub repo: Option<Option<String>>,
@@ -75,11 +73,6 @@ pub struct ProjectDetails {
     pub task_counts: BTreeMap<Status, i64>,
     pub epic_counts: BTreeMap<Status, i64>,
     pub scope_counts: Vec<ScopeCount>,
-}
-
-fn pattern() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9-]*$").expect("a valid project id pattern"))
 }
 
 fn prefix_pattern() -> &'static Regex {
@@ -120,21 +113,6 @@ pub fn normalize_prefix(value: &str) -> String {
     value.trim().to_uppercase()
 }
 
-pub fn project_id_error(id: &str) -> Option<String> {
-    if id.is_empty() {
-        return Some("Project id is required".to_string());
-    }
-    if id.chars().count() > PROJECT_ID_MAX_LENGTH {
-        return Some(format!(
-            "Project id must be {PROJECT_ID_MAX_LENGTH} characters or fewer"
-        ));
-    }
-    if !pattern().is_match(id) {
-        return Some("Project id may contain latin letters, digits and dashes".to_string());
-    }
-    None
-}
-
 pub fn project_prefix_error(prefix: &str) -> Option<String> {
     if prefix.is_empty() {
         return Some("Project prefix is required".to_string());
@@ -172,11 +150,6 @@ pub fn slugify_project_slug(name: &str) -> String {
     } else {
         slug.to_string()
     }
-}
-
-fn generated_project_id() -> String {
-    let simple = uuid::Uuid::now_v7().simple().to_string();
-    simple[simple.len() - PROJECT_ID_LENGTH..].to_ascii_uppercase()
 }
 
 async fn slug_taken(
@@ -434,31 +407,23 @@ pub async fn create_project(db: &Db, input: NewProject) -> Result<Project> {
     let repo = normalize_repo(&raw_repo);
 
     let mut connection = db.pool().acquire().await?;
-    let requested = input.id.trim().to_string();
-    let id = if requested.is_empty() {
-        loop {
-            let candidate = generated_project_id();
-            let found: Option<(String,)> =
-                sqlx::query_as("SELECT id FROM projects WHERE id = ? COLLATE NOCASE")
-                    .bind(&candidate)
-                    .fetch_optional(&mut *connection)
-                    .await?;
-            if found.is_none() {
-                break candidate;
-            }
+    let id = loop {
+        let candidate = ProjectId::generate();
+        let found: Option<(String,)> =
+            sqlx::query_as("SELECT id FROM projects WHERE id = ? COLLATE NOCASE")
+                .bind(candidate.as_str())
+                .fetch_optional(&mut *connection)
+                .await?;
+        if found.is_none() {
+            break candidate;
         }
-    } else {
-        if let Some(message) = project_id_error(&requested) {
-            return Err(AppError::validation(message));
-        }
-        requested
     };
     let slug = unique_slug(&mut connection, &slugify_project_slug(&name), None).await?;
 
     sqlx::query(
         "INSERT INTO projects (id, slug, name, prefix, repo, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     )
-    .bind(&id)
+    .bind(id.as_str())
     .bind(&slug)
     .bind(&name)
     .bind(&prefix)
@@ -468,7 +433,7 @@ pub async fn create_project(db: &Db, input: NewProject) -> Result<Project> {
     .await
     .conflict_with("project id, slug or prefix already exists")?;
 
-    project_by_id(&mut connection, &id)
+    project_by_id(&mut connection, id.as_str())
         .await?
         .ok_or_else(|| AppError::unexpected(format!("project {id} disappeared after insert")))
 }

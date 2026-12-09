@@ -26,7 +26,6 @@ export interface Fixture {
 
 export function createFixture(label: string): Fixture {
 	const suffix = Date.now().toString(36).slice(-4);
-	const project = `ui-${suffix}-${label}`;
 	const prefix = `U${suffix.slice(-2).toUpperCase()}${label[0].toUpperCase()}`;
 	const scope = "frontend";
 	const tag = `ui-${suffix}-${label}`;
@@ -121,27 +120,28 @@ export function createFixture(label: string): Fixture {
 		});
 		await notify(request, "notifications/initialized");
 
-		await callTool(request, "projects_create", {
-			project_id: project,
-			name: "UI E2E",
-			prefix,
-		});
+		created.project = (
+			await callTool<{ id: string }>(request, "projects_create", {
+				name: "UI E2E",
+				prefix,
+			})
+		).id;
 		await callTool(request, "scopes_create", {
-			project_id: project,
+			project_id: created.project,
 			name: scope,
 		});
 		await callTool(request, "tags_create", { name: tag });
 
 		created.blocker = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded blocker task",
 				status: "open",
 			})
 		).id;
 		created.blocked = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded blocked task",
 				status: "open",
 			})
@@ -153,7 +153,7 @@ export function createFixture(label: string): Fixture {
 
 		created.open = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded open task",
 				status: "open",
 				description: "A task seeded through the rest api",
@@ -164,28 +164,28 @@ export function createFixture(label: string): Fixture {
 		).id;
 		created.closeable = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded closeable task",
 				status: "open",
 			})
 		).id;
 		created.attachable = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded attachment task",
 				status: "open",
 			})
 		).id;
 		created.deletable = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded deletable task",
 				status: "open",
 			})
 		).id;
 		created.low = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded low task",
 				status: "open",
 				priority: "low",
@@ -193,7 +193,7 @@ export function createFixture(label: string): Fixture {
 		).id;
 		created.critical = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded critical task",
 				status: "open",
 				priority: "critical",
@@ -201,7 +201,7 @@ export function createFixture(label: string): Fixture {
 		).id;
 		created.done = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded done task",
 				status: "open",
 			})
@@ -213,7 +213,7 @@ export function createFixture(label: string): Fixture {
 
 		created.completionDone = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded completion done task",
 				status: "open",
 			})
@@ -224,7 +224,7 @@ export function createFixture(label: string): Fixture {
 		});
 		created.completionCancelled = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded completion cancelled task",
 				status: "open",
 			})
@@ -235,14 +235,14 @@ export function createFixture(label: string): Fixture {
 		});
 		created.completionOpenA = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded completion open task A",
 				status: "open",
 			})
 		).id;
 		created.completionOpenB = (
 			await callTool(request, "tasks_create", {
-				project_id: project,
+				project_id: created.project,
 				title: "Seeded completion open task B",
 				status: "open",
 			})
@@ -250,7 +250,9 @@ export function createFixture(label: string): Fixture {
 	}
 
 	return {
-		project,
+		get project() {
+			return created.project;
+		},
 		prefix,
 		scope,
 		tag,

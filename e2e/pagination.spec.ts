@@ -2,18 +2,21 @@ import { expect, test } from "@playwright/test";
 import { createFixture } from "./support.ts";
 
 const f = createFixture("paging");
-const project = `${f.project}-pages`;
+let pagedProject = "";
+let deletedProject = "";
+let badgeProject = "";
 
 test.beforeAll(async ({ request }) => {
 	await f.seed(request);
-	await f.callTool(request, "projects_create", {
-		project_id: project,
-		name: "Paging",
-		prefix: `${f.prefix}P`,
-	});
+	pagedProject = (
+		await f.callTool<{ id: string }>(request, "projects_create", {
+			name: "Paging",
+			prefix: `${f.prefix}P`,
+		})
+	).id;
 	await f.callTool(request, "tasks_create_many", {
 		items: Array.from({ length: 74 }, (_, index) => ({
-			project_id: project,
+			project_id: pagedProject,
 			title: `Paged task ${index + 1}`,
 			description: "x".repeat(4_000),
 			status: "open",
@@ -24,7 +27,7 @@ test.beforeAll(async ({ request }) => {
 test("the UI uses the server page size and shows every task once", async ({
 	page,
 }) => {
-	await page.goto(`/tasks/project/${project}`);
+	await page.goto(`/tasks/project/${pagedProject}`);
 	await expect(page.locator("tr[data-task-id]")).toHaveCount(50);
 	await expect(page.locator(".pager .muted")).toHaveText("1–50 of 74");
 
@@ -41,12 +44,12 @@ test("the deleted page sorts by id in both directions", async ({
 	page,
 	request,
 }) => {
-	const deletedProject = `${f.project}-deleted`;
-	await f.callTool(request, "projects_create", {
-		project_id: deletedProject,
-		name: "Deleted",
-		prefix: `${f.prefix}D`,
-	});
+	deletedProject = (
+		await f.callTool<{ id: string }>(request, "projects_create", {
+			name: "Deleted",
+			prefix: `${f.prefix}D`,
+		})
+	).id;
 
 	for (let index = 0; index < 5; index += 1) {
 		const created = await f.callTool<{ id: string }>(request, "tasks_create", {
@@ -97,12 +100,12 @@ test("paged rows show the blocked reason and no epic badge on plain tasks", asyn
 	page,
 	request,
 }) => {
-	const badgeProject = `${f.project}-badges`;
-	await f.callTool(request, "projects_create", {
-		project_id: badgeProject,
-		name: "Badges",
-		prefix: `${f.prefix}B`,
-	});
+	badgeProject = (
+		await f.callTool<{ id: string }>(request, "projects_create", {
+			name: "Badges",
+			prefix: `${f.prefix}B`,
+		})
+	).id;
 	await f.callTool(request, "tasks_create", {
 		project_id: badgeProject,
 		title: "Plain task",

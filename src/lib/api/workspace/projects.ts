@@ -21,7 +21,6 @@ export async function getProject(input: {
 }
 
 export async function createProject(input: {
-	project_id?: string;
 	name: string;
 	prefix: string;
 	repo?: string | null;

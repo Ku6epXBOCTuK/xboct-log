@@ -216,24 +216,23 @@ async fn a_concurrent_tag_creation_returns_the_existing_record() {
 }
 
 #[tokio::test]
-async fn a_concurrent_project_insert_reports_a_conflict() {
+async fn a_duplicate_project_prefix_reports_a_conflict() {
     let db = database().await;
-    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('raced', 'RAC', 'Raced', '2026-01-01T00:00:00.000Z')")
+    sqlx::query("INSERT INTO projects (id, slug, prefix, name, created_at) VALUES ('RACED001', 'raced', 'RAC', 'Raced', '2026-01-01T00:00:00.000Z')")
         .execute(db.pool())
         .await
-        .expect("the winning insert");
+        .expect("the existing insert");
 
     let error = create_project(
         &db,
         xboct_log_core::NewProject {
-            id: "raced".into(),
-            name: "Raced".into(),
+            name: "Second racer".into(),
             prefix: "RAC".into(),
             repo: None,
         },
     )
     .await
-    .expect_err("the racing insert owns the id");
+    .expect_err("the prefix is taken");
     assert_eq!(error.kind(), AppErrorKind::Conflict);
     assert_eq!(error.message(), "project id, slug or prefix already exists");
 }
