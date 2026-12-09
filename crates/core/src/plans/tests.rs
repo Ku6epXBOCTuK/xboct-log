@@ -130,7 +130,7 @@ async fn counts_tasks_and_epics_separately() {
         .execute(db.pool())
         .await
         .expect("task");
-        sqlx::query("INSERT INTO plan_items (plan_id, task_id, position) VALUES (?, ?, ?)")
+        sqlx::query("INSERT INTO plan_roots (plan_id, task_id, position) VALUES (?, ?, ?)")
             .bind(plan.id.as_str())
             .bind(uuid.as_str())
             .bind(1024)
@@ -140,7 +140,6 @@ async fn counts_tasks_and_epics_separately() {
     }
     let counts = plan_counts(&db, &plan.id).await.expect("counts");
     assert_eq!(counts.tasks, 2);
-    assert_eq!(counts.epics, 1);
     assert_eq!(counts.closed_tasks, 1);
     assert_eq!(
         count_plan_items(&db)
@@ -162,7 +161,7 @@ async fn counts_tasks_and_epics_separately() {
 #[tokio::test]
 async fn plan_keys_are_accepted_everywhere() {
     use crate::{
-        DocumentKind, add_plan_item, create_document, documents_for_plan, link_document_to_plan,
+        DocumentKind, add_plan_items, create_document, documents_for_plan, link_document_to_plan,
         list_plan_items, remove_plan_item, unlink_document_from_plan,
     };
 
@@ -205,7 +204,7 @@ async fn plan_keys_are_accepted_everywhere() {
     .await
     .expect("task");
     let task_key = TaskKey::parse("LOG-1").expect("task key");
-    add_plan_item(&db, &key, &task_key)
+    add_plan_items(&db, &key, std::slice::from_ref(&task_key))
         .await
         .expect("add item by key");
     assert_eq!(list_plan_items(&db, &key).await.expect("items").len(), 1);

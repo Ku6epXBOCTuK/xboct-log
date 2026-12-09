@@ -89,7 +89,7 @@ async fn hides_closed_plan_items_by_default_only_for_plans() {
     )
     .await
     .unwrap();
-    assert_eq!(plan.total, 2);
+    assert_eq!(plan.total, 4);
 
     let plan_all = list_tasks(
         &db,
@@ -97,7 +97,7 @@ async fn hides_closed_plan_items_by_default_only_for_plans() {
     )
     .await
     .unwrap();
-    assert_eq!(plan_all.total, 3);
+    assert_eq!(plan_all.total, 5);
 
     let plan_status = list_tasks(
         &db,

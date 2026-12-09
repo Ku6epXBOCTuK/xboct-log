@@ -266,16 +266,16 @@ fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
     }
     if let Some(plan_id) = &filters.plan_id {
         push_and(qb, &mut first);
-        qb.push("EXISTS (SELECT 1 FROM plan_items pi JOIN plans p ON p.id = pi.plan_id WHERE pi.task_id = tasks.id AND pi.plan_id = ")
+        qb.push("EXISTS (SELECT 1 FROM plan_members pi JOIN plans p ON p.id = pi.plan_id WHERE pi.task_id = tasks.id AND pi.plan_id = ")
             .push_bind(plan_id.as_str().to_owned())
             .push(" AND p.deleted_at IS NULL)");
     }
     if let Some(has_plan) = filters.has_plan {
         push_and(qb, &mut first);
         qb.push(if has_plan {
-            "EXISTS (SELECT 1 FROM plan_items pi JOIN plans p ON p.id = pi.plan_id WHERE pi.task_id = tasks.id AND p.deleted_at IS NULL)"
+            "EXISTS (SELECT 1 FROM plan_members pi JOIN plans p ON p.id = pi.plan_id WHERE pi.task_id = tasks.id AND p.deleted_at IS NULL)"
         } else {
-            "NOT EXISTS (SELECT 1 FROM plan_items pi JOIN plans p ON p.id = pi.plan_id WHERE pi.task_id = tasks.id AND p.deleted_at IS NULL)"
+            "NOT EXISTS (SELECT 1 FROM plan_members pi JOIN plans p ON p.id = pi.plan_id WHERE pi.task_id = tasks.id AND p.deleted_at IS NULL)"
         });
     }
     if let Some(has_scope) = filters.has_scope {
@@ -419,18 +419,6 @@ fn push_order(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
         }
         Sort::Title => {
             qb.push("ULOWER(tasks.title) ")
-                .push(order)
-                .push(", keys.key ASC");
-        }
-        Sort::PlanPosition => {
-            qb.push("(SELECT pi.position FROM plan_items pi WHERE pi.task_id = tasks.id AND pi.plan_id = ")
-                .push_bind(
-                    filters
-                        .plan_id
-                        .as_ref()
-                        .map_or_else(String::new, |id| id.as_str().to_owned()),
-                )
-                .push(") ")
                 .push(order)
                 .push(", keys.key ASC");
         }

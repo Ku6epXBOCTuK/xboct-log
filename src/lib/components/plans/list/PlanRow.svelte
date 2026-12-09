@@ -19,7 +19,7 @@
 		<span class="plan-meta">
 			<StatusDot status={plan.status} size="sm" />
 			{plan.status}
-			· {plan.tasks_count} tasks · {plan.epics_count} epics
+			· {plan.tasks_count} tasks
 		</span>
 	</button>
 	<div class="plan-copy">

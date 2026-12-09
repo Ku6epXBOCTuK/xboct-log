@@ -517,16 +517,9 @@ try {
 		ok(
 			await client.callTool("plans_items_add", {
 				plan_id: plan.id,
-				task_id: idOf(planLeft),
+				task_ids: [idOf(planLeft), idOf(planRight)],
 			}),
-			"plans_items_add e2e",
-		);
-		ok(
-			await client.callTool("plans_items_add", {
-				plan_id: plan.id,
-				task_id: idOf(planRight),
-			}),
-			"plans_items_add aux",
+			"plans_items_add batch",
 		);
 		const list = ok(await client.callTool("plans_list", {}), "plans_list");
 		const listed = items(list, "plans_list").find(
@@ -552,24 +545,30 @@ try {
 		);
 		assert.equal(detail.tasks_count, 2);
 	});
-	await check("tasks_list by plan with plan_position sort", async () => {
+	await check("plans_items_list follows the root order", async () => {
 		const page = ok(
-			await client.callTool("tasks_list", {
-				plan_id: plan.id,
-				sort: "plan_position",
-			}),
-			"tasks_list by plan",
+			await client.callTool("plans_items_list", { plan_id: plan.id }),
+			"plans_items_list",
 		);
 		assert.deepEqual(
 			page.items.map((item) => item.id),
 			[idOf(planRight), idOf(planLeft)],
 		);
-		assert.deepEqual(page.items[0].plan_ids, [plan.id]);
+		const first = ok(
+			await client.callTool("plans_items_list", {
+				plan_id: plan.id,
+				limit: 1,
+			}),
+			"take the current plan task",
+		);
+		assert.deepEqual(
+			first.items.map((item) => item.id),
+			[idOf(planRight)],
+		);
 		const named = ok(
 			await client.callTool("tasks_list", {
 				plan_id: plan.id,
 				include_plan_names: true,
-				sort: "plan_position",
 			}),
 			"tasks_list with plan_names",
 		);
@@ -619,11 +618,8 @@ try {
 		);
 		planLeft = moved.item ?? moved;
 		const page = ok(
-			await client.callTool("tasks_list", {
-				plan_id: plan.id,
-				sort: "plan_position",
-			}),
-			"tasks_list after the move",
+			await client.callTool("plans_items_list", { plan_id: plan.id }),
+			"plans_items_list after the move",
 		);
 		assert.deepEqual(
 			page.items.map((item) => item.id),
@@ -1395,35 +1391,26 @@ try {
 		ok(
 			await client.callTool("plans_items_add", {
 				plan_id: filterPlan.id,
-				task_id: closed,
+				task_ids: [closed, open],
 			}),
-			"add closed plan item",
-		);
-		ok(
-			await client.callTool("plans_items_add", {
-				plan_id: filterPlan.id,
-				task_id: open,
-			}),
-			"add open plan item",
+			"add plan items in one batch",
 		);
 		const planned = ok(
-			await client.callTool("tasks_list", {
+			await client.callTool("plans_items_list", {
 				plan_id: filterPlan.id,
-				sort: "plan_position",
 			}),
-			"tasks_list plan default",
+			"plans_items_list default",
 		);
 		assert.deepEqual(
 			planned.items.map((item) => item.id),
 			[open],
 		);
 		const plannedAll = ok(
-			await client.callTool("tasks_list", {
+			await client.callTool("plans_items_list", {
 				plan_id: filterPlan.id,
-				sort: "plan_position",
 				unfinished: false,
 			}),
-			"tasks_list plan all",
+			"plans_items_list all",
 		);
 		assert.deepEqual(
 			plannedAll.items.map((item) => item.id),

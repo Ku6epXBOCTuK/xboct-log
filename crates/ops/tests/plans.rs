@@ -156,13 +156,13 @@ async fn plan_ops_keep_mixed_items_and_notes_across_moves() {
     call(
         &ctx,
         "plans_items_add",
-        json!({"plan_id": plan_id, "task_id": "LOG-1"}),
+        json!({"plan_id": plan_id, "task_ids": ["LOG-1"]}),
     )
     .await;
     call(
         &ctx,
         "plans_items_add",
-        json!({"plan_id": plan_id, "task_id": "SPA-1"}),
+        json!({"plan_id": plan_id, "task_ids": ["SPA-1"]}),
     )
     .await;
     call(
@@ -256,7 +256,7 @@ async fn plan_note_history_and_restore_ops() {
     call(
         &ctx,
         "plans_items_add",
-        json!({"plan_id": plan_id, "task_id": "LOG-1"}),
+        json!({"plan_id": plan_id, "task_ids": ["LOG-1"]}),
     )
     .await;
     let note = call(

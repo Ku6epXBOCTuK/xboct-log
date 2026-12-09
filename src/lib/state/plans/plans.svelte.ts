@@ -318,7 +318,7 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 		loadDetail,
 		create: listStore.create,
 		open: listStore.open,
-		addItem: contentStore.addItem,
+		addItems: contentStore.addItems,
 		removeItem: contentStore.removeItem,
 		linkDocument: contentStore.linkDocument,
 		unlinkDocument: contentStore.unlinkDocument,

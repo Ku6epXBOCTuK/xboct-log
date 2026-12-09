@@ -4,7 +4,7 @@ import {
 	unlinkDocumentFromPlan,
 } from "#lib/api/plans/documents.ts";
 import {
-	addPlanItem,
+	addPlanItems,
 	addPlanNote,
 	deletePlanNote,
 	editPlanNote,
@@ -127,8 +127,10 @@ export function createPlanContent(
 	return {
 		showRevisions,
 		moveItem,
-		addItem(planId: string, id: string) {
-			return changeItems(() => addPlanItem({ plan_id: planId, task_id: id }));
+		addItems(planId: string, ids: string[]) {
+			return changeItems(() =>
+				addPlanItems({ plan_id: planId, task_ids: ids }),
+			);
 		},
 		removeItem(planId: string, id: string) {
 			return changeItems(() =>

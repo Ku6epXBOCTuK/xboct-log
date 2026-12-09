@@ -399,9 +399,10 @@ macro_rules! ops {
 
 pub use entities::backups::{BackupCreate, BackupListOp, BackupsInspect, BackupsRestore};
 pub use entities::plans::{
-    PlansCreate, PlansDelete, PlansGet, PlansItemsAdd, PlansItemsRemove, PlansList, PlansListInput,
-    PlansNotesAdd, PlansNotesDelete, PlansNotesDeletedList, PlansNotesEdit, PlansNotesList,
-    PlansNotesRestore, PlansNotesRevisionsList, PlansReorder, PlansRestore, PlansUpdate,
+    PlansCreate, PlansDelete, PlansGet, PlansItemsAdd, PlansItemsList, PlansItemsRemove, PlansList,
+    PlansListInput, PlansNotesAdd, PlansNotesDelete, PlansNotesDeletedList, PlansNotesEdit,
+    PlansNotesList, PlansNotesRestore, PlansNotesRevisionsList, PlansReorder, PlansRestore,
+    PlansUpdate,
 };
 pub use entities::projects::{ProjectsCreate, ProjectsGet, ProjectsList, ProjectsUpdate};
 pub use entities::scopes::{
@@ -494,6 +495,7 @@ crate::ops![
     PlansDelete,
     PlansRestore,
     PlansItemsAdd,
+    PlansItemsList,
     PlansItemsRemove,
     PlansReorder,
     PlansNotesList,

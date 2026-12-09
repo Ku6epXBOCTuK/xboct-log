@@ -11,7 +11,6 @@ import type { PlanData, PlanStatusFilter, PlansState } from "./types.ts";
 
 const ZERO_COUNTS = {
 	tasks_count: 0,
-	epics_count: 0,
 	closed_tasks_count: 0,
 };
 

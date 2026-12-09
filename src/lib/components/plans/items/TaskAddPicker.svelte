@@ -11,18 +11,31 @@
 	interface Props {
 		items: Task[];
 		value: string[];
-		onadd: (id: string) => void;
+		onadd: (ids: string[]) => void;
 	}
 
 	let { items, value, onadd }: Props = $props();
+	let selected = $state<string[]>([]);
 
 	const picker = createTaskPicker({
 		items: () => items,
-		value: () => value,
-		onadd: (id) => onadd(id),
+		value: () => [...value, ...selected],
+		onadd: (id) => {
+			selected = [...selected, id];
+			picker.select.setQuery("");
+		},
+		closeOnPick: true,
 	});
 	const uid = $props.id();
 	const listId = `${uid}-list`;
+
+	function addSelected(): void {
+		if (selected.length === 0) return;
+		const ids = selected;
+		selected = [];
+		picker.select.hide();
+		onadd(ids);
+	}
 </script>
 
 {#snippet trigger()}
@@ -38,13 +51,13 @@
 		<Button
 			data-part="trigger"
 			type="button"
-			aria-label="Add a task to the plan"
+			aria-label="Add tasks to the plan"
 			aria-controls={listId}
 			aria-expanded={picker.select.open}
 			aria-haspopup="listbox"
 			onclick={() => picker.select.toggle()}
 		>
-			Add task
+			Add tasks
 		</Button>
 	</div>
 {/snippet}
@@ -66,12 +79,41 @@
 	variant="field"
 />
 
+{#if selected.length > 0}
+	<div class="pending">
+		<span>{selected.length} selected</span>
+		<Button
+			type="button"
+			aria-label="Confirm adding tasks"
+			onclick={addSelected}
+		>
+			Add {selected.length}
+		</Button>
+		<Button
+			type="button"
+			aria-label="Clear selected tasks"
+			onclick={() => (selected = [])}
+		>
+			Clear
+		</Button>
+	</div>
+{/if}
+
 <style>
 	.add-row {
 		display: flex;
 		align-items: center;
 		gap: var(--ui-space-2);
 		margin-bottom: var(--ui-space-3);
+	}
+
+	.pending {
+		display: flex;
+		align-items: center;
+		gap: var(--ui-space-2);
+		margin-bottom: var(--ui-space-3);
+		color: var(--ui-fg-secondary);
+		font-size: var(--ui-fs-sm);
 	}
 
 	:global(.task-search) {

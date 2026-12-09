@@ -1,12 +1,12 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    IdempotencyKey, OneOrList, OpName, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId, PlanPatch,
-    PlanStatus, PlanWithCounts, Result, TaskKey, TextRevision, add_plan_item, add_plan_note,
-    create_plan, delete_plan, delete_plan_note, edit_plan_note, list_deleted_plan_notes,
-    list_deleted_plans, list_plan_note_revisions, list_plan_notes, list_plans, plan_counts,
-    remove_plan_item, reorder_plan_items, require_plan, resolve_plan_id, restore_plan,
-    restore_plan_note, update_plan,
+    IdempotencyKey, OneOrList, OpName, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId, PlanOrder,
+    PlanPatch, PlanStatus, PlanWithCounts, Result, TaskKey, TaskList, TaskListEntry, TextRevision,
+    add_plan_items, add_plan_note, create_plan, delete_plan, delete_plan_note, edit_plan_note,
+    get_task, list_deleted_plan_notes, list_deleted_plans, list_plan_note_revisions,
+    list_plan_notes, list_plans, plan_counts, remove_plan_item, reorder_plan_items, require_plan,
+    resolve_plan_id, restore_plan, restore_plan_note, update_plan, validate_limit, validate_offset,
 };
 
 use crate::{Ctx, Items, Kind, Op};
@@ -310,6 +310,15 @@ pub struct ItemInput {
     pub task_id: TaskKey,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemsInput {
+    #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
+    pub plan_id: PlanIdRef,
+    #[schemars(description = "Full task ids, e.g. ['LOG-42', 'LOG-43']. Existing roots are kept.")]
+    pub task_ids: Vec<TaskKey>,
+}
+
 pub struct PlansItemsAdd;
 
 impl Op for PlansItemsAdd {
@@ -317,15 +326,17 @@ impl Op for PlansItemsAdd {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 
-    type Input = ItemInput;
-    type Output = PlanItem;
+    type Input = ItemsInput;
+    type Output = Items<PlanItem>;
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let plan_id = input.plan_id.clone();
         crate::change(
             async {
                 let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-                add_plan_item(&ctx.db, &plan_id, &input.task_id).await
+                Ok(Items {
+                    items: add_plan_items(&ctx.db, &plan_id, &input.task_ids).await?,
+                })
             },
             move |output| {
                 Ok(crate::Change::changed(
@@ -339,6 +350,72 @@ impl Op for PlansItemsAdd {
                 ))
             },
         )
+        .await
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanItemsListInput {
+    #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
+    pub plan_id: PlanIdRef,
+    #[serde(default)]
+    #[schemars(
+        description = "Return only unfinished tasks. Epics are never returned. Defaults to true."
+    )]
+    pub unfinished: Option<bool>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+    #[serde(default)]
+    pub offset: Option<u32>,
+}
+
+pub struct PlansItemsList;
+
+impl Op for PlansItemsList {
+    const NAME: OpName = OpName::PlansItemsList;
+    const KIND: Kind = Kind::Query;
+    const MCP: bool = true;
+
+    type Input = PlanItemsListInput;
+    type Output = TaskList;
+
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+            require_plan(&ctx.db, &plan_id).await?;
+            let order = PlanOrder::load(&ctx.db, &plan_id).await?;
+            let mut tasks = Vec::new();
+            for key in order.keys() {
+                let task = get_task(&ctx.db, key.as_str()).await?;
+                if task.is_epic || (input.unfinished != Some(false) && task.status.is_closed()) {
+                    continue;
+                }
+                tasks.push(TaskListEntry::Full(task));
+            }
+            let total = tasks.len() as i64;
+            let limit = validate_limit(input.limit.map(i64::from), 100, 1000)?.get();
+            let offset = validate_offset(input.offset.map(i64::from))?.get();
+            let page = tasks
+                .into_iter()
+                .skip(offset as usize)
+                .take(limit as usize)
+                .collect::<Vec<_>>();
+            let size = page.len();
+            let next_offset = if offset + (size as i64) < total {
+                Some(offset + size as i64)
+            } else {
+                None
+            };
+            Ok(TaskList {
+                items: page,
+                total,
+                offset,
+                size,
+                page_size: limit,
+                next_offset,
+            })
+        })
         .await
     }
 }
@@ -385,7 +462,7 @@ pub struct ReorderInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
     pub plan_id: PlanIdRef,
     #[schemars(
-        description = "Every task id of the plan in the new order, full 'PREFIX-NUMBER' ids."
+        description = "Every root of the plan in the new order, full 'PREFIX-NUMBER' ids. Children and blockers follow from the task graph."
     )]
     pub task_ids: Vec<TaskKey>,
 }

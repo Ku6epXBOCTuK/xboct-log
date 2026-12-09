@@ -82,7 +82,7 @@ test("a plan note and a document link survive on the plans page", async ({
 	await page.getByRole("button", { name: "Create", exact: true }).click();
 	await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 
-	await page.getByRole("button", { name: "Add a task to the plan" }).click();
+	await page.getByRole("button", { name: "Add tasks to the plan" }).click();
 	await page
 		.getByPlaceholder("Search tasks", { exact: true })
 		.fill(created.open);
@@ -91,6 +91,7 @@ test("a plan note and a document link survive on the plans page", async ({
 		.filter({ hasText: created.open })
 		.first()
 		.click();
+	await page.getByRole("button", { name: "Confirm adding tasks" }).click();
 	await expect(
 		page.locator("ol.items li").filter({ hasText: created.open }),
 	).toBeVisible();

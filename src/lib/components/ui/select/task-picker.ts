@@ -21,6 +21,7 @@ export function createTaskPicker(options: {
 	value: () => string[];
 	onadd: (id: string) => void;
 	onsearch?: (query: string) => void;
+	closeOnPick?: boolean;
 }) {
 	const select = createSelect<Task>({
 		items: () =>
@@ -28,7 +29,7 @@ export function createTaskPicker(options: {
 		getLabel: taskLabel,
 		getKeywords: (task) => `${task.id} ${task.title}`,
 		filter: localMatch,
-		closeOnPick: false,
+		closeOnPick: options.closeOnPick ?? false,
 		onQuery: options.onsearch,
 		onPick: (task) => {
 			options.onadd(task.id);

@@ -68,12 +68,12 @@ mod tests {
             "tasks still stores a display key"
         );
         let views: Vec<String> = sqlx::query_scalar(
-            "select name from sqlite_master where type = 'view' and name in ('task_keys', 'document_keys') order by name",
+            "select name from sqlite_master where type = 'view' and name in ('task_keys', 'document_keys', 'plan_members') order by name",
         )
         .fetch_all(db.pool())
         .await
         .unwrap();
-        assert_eq!(views, vec!["document_keys", "task_keys"]);
+        assert_eq!(views, vec!["document_keys", "plan_members", "task_keys"]);
     }
 
     #[tokio::test]
@@ -94,7 +94,7 @@ mod tests {
 
         let tables: Vec<String> = sqlx::query_scalar(
             "select name from sqlite_master where type = 'table' and name in
-             ('plans', 'plan_items', 'plan_notes', 'documents', 'plan_documents', 'text_revisions')
+             ('plans', 'plan_roots', 'plan_notes', 'documents', 'plan_documents', 'text_revisions')
              order by name",
         )
         .fetch_all(db.pool())
@@ -105,14 +105,14 @@ mod tests {
             vec![
                 "documents",
                 "plan_documents",
-                "plan_items",
                 "plan_notes",
+                "plan_roots",
                 "plans",
                 "text_revisions"
             ]
         );
 
-        for table in ["plans", "plan_items", "plan_notes", "plan_documents"] {
+        for table in ["plans", "plan_roots", "plan_notes", "plan_documents"] {
             let columns: Vec<String> = sqlx::query_scalar("select name from pragma_table_info(?)")
                 .bind(table)
                 .fetch_all(db.pool())
@@ -125,7 +125,7 @@ mod tests {
         }
 
         let item_columns: Vec<String> =
-            sqlx::query_scalar("select name from pragma_table_info('plan_items')")
+            sqlx::query_scalar("select name from pragma_table_info('plan_roots')")
                 .fetch_all(db.pool())
                 .await
                 .unwrap();
@@ -169,7 +169,7 @@ mod tests {
         .unwrap();
 
         for (task, position) in [("t1", 1024), ("t2", 2048)] {
-            sqlx::query("insert into plan_items (plan_id, task_id, position) values ('p1', ?, ?)")
+            sqlx::query("insert into plan_roots (plan_id, task_id, position) values ('p1', ?, ?)")
                 .bind(task)
                 .bind(position)
                 .execute(db.pool())
@@ -177,7 +177,7 @@ mod tests {
                 .unwrap();
         }
 
-        let count: i64 = sqlx::query_scalar("select count(*) from plan_items where plan_id = 'p1'")
+        let count: i64 = sqlx::query_scalar("select count(*) from plan_roots where plan_id = 'p1'")
             .fetch_one(db.pool())
             .await
             .unwrap();

@@ -38,7 +38,7 @@ test("a plan is created and filled from the plans page", async ({ page }) => {
 	await page.getByRole("button", { name: "Create", exact: true }).click();
 	await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 
-	await page.getByRole("button", { name: "Add a task to the plan" }).click();
+	await page.getByRole("button", { name: "Add tasks to the plan" }).click();
 	await page
 		.getByPlaceholder("Search tasks", { exact: true })
 		.fill(created.open);
@@ -47,6 +47,7 @@ test("a plan is created and filled from the plans page", async ({ page }) => {
 		.filter({ hasText: created.open })
 		.first()
 		.click();
+	await page.getByRole("button", { name: "Confirm adding tasks" }).click();
 	await expect(
 		page.locator("ol.items li").filter({ hasText: created.open }),
 	).toBeVisible();
@@ -65,7 +66,7 @@ test("a plan shows blockers and asks before removing an item", async ({
 	await page.getByRole("button", { name: "Create", exact: true }).click();
 	await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 
-	await page.getByRole("button", { name: "Add a task to the plan" }).click();
+	await page.getByRole("button", { name: "Add tasks to the plan" }).click();
 	await page
 		.getByPlaceholder("Search tasks", { exact: true })
 		.fill(created.blocked);
@@ -74,7 +75,7 @@ test("a plan shows blockers and asks before removing an item", async ({
 		.filter({ hasText: created.blocked })
 		.first()
 		.click();
-	await page.keyboard.press("Escape");
+	await page.getByRole("button", { name: "Confirm adding tasks" }).click();
 
 	const card = page.locator("ol.items li").filter({ hasText: created.blocked });
 	await expect(card).toContainText("blocked");
@@ -112,7 +113,10 @@ test("a plan shows completion from its tasks", async ({ page, request }) => {
 		created.completionOpenA,
 		created.completionOpenB,
 	]) {
-		await callTool(request, "plans_items_add", { plan_id: key, task_id: task });
+		await callTool(request, "plans_items_add", {
+			plan_id: key,
+			task_ids: [task],
+		});
 	}
 	await page.reload();
 	const row = page.locator(".plan-row").filter({ hasText: name });

@@ -1,11 +1,10 @@
 import type { components } from "#lib/api/schema.d.ts";
 import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
+import { requireTasks } from "#lib/api/system/guards.ts";
+import type { TaskPage } from "#lib/api/tasks/tasks.ts";
 
 export type PlanWithCounts = components["schemas"]["PlanWithCounts"];
-export type Plan = Omit<
-	PlanWithCounts,
-	"tasks_count" | "epics_count" | "closed_tasks_count"
->;
+export type Plan = Omit<PlanWithCounts, "tasks_count" | "closed_tasks_count">;
 export type PlanStatus = components["schemas"]["PlanStatus"];
 export type PlanItem = components["schemas"]["PlanItem"];
 export type PlanNote = components["schemas"]["PlanNote"];
@@ -31,6 +30,11 @@ export interface PlanPatchInput {
 export interface PlanItemInput {
 	plan_id: string;
 	task_id: string;
+}
+
+export interface PlanItemsInput {
+	plan_id: string;
+	task_ids: string[];
 }
 
 export interface PlanListInput {
@@ -69,8 +73,21 @@ export async function restorePlan(input: { plan_id: string }): Promise<Plan> {
 	return unwrap(await client.POST(apiPath("plans_restore"), { body: input }));
 }
 
-export async function addPlanItem(input: PlanItemInput): Promise<PlanItem> {
-	return unwrap(await client.POST(apiPath("plans_items_add"), { body: input }));
+export async function addPlanItems(input: PlanItemsInput): Promise<PlanItem[]> {
+	const answer = await client.POST(apiPath("plans_items_add"), { body: input });
+	return unwrap(answer).items;
+}
+
+export async function listPlanItems(input: {
+	plan_id: string;
+	unfinished?: boolean;
+	limit?: number;
+	offset?: number;
+}): Promise<TaskPage> {
+	const page = unwrap(
+		await client.POST(apiPath("plans_items_list"), { body: input }),
+	);
+	return { ...page, items: requireTasks(page.items, "plans_items_list") };
 }
 
 export async function removePlanItem(

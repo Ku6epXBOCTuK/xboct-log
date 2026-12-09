@@ -91,12 +91,12 @@ pub use media::{
 pub use op_name::OpName;
 pub use pagination::{DEFAULT_LIMIT, Limit, MAX_LIMIT, Offset, validate_limit, validate_offset};
 pub use plans::items::{
-    PlanItem, PlanNote, add_plan_item, add_plan_note, delete_plan_note, edit_plan_note,
+    PlanItem, PlanNote, add_plan_items, add_plan_note, delete_plan_note, edit_plan_note,
     list_deleted_plan_notes, list_plan_items, list_plan_note_revisions, list_plan_notes,
-    remove_plan_item, reorder_plan_items, restore_plan_note,
+    list_plan_roots, remove_plan_item, reorder_plan_items, restore_plan_note,
 };
 pub use plans::{
-    Plan, PlanCounts, PlanPatch, PlanRef, PlanStatus, PlanWithCounts, count_plan_items,
+    Plan, PlanCounts, PlanOrder, PlanPatch, PlanRef, PlanStatus, PlanWithCounts, count_plan_items,
     create_plan, delete_plan, get_plan, get_plan_by_key, list_deleted_plans, list_plans,
     plan_counts, require_plan, resolve_plan_id, restore_plan, update_plan,
 };

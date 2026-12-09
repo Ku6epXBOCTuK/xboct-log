@@ -62,7 +62,6 @@ pub struct Plan {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PlanCounts {
     pub tasks: i64,
-    pub epics: i64,
     pub closed_tasks: i64,
 }
 
@@ -73,7 +72,6 @@ pub struct PlanWithCounts {
     #[serde(flatten)]
     pub plan: Plan,
     pub tasks_count: i64,
-    pub epics_count: i64,
     pub closed_tasks_count: i64,
 }
 
@@ -82,7 +80,6 @@ impl PlanWithCounts {
         Self {
             plan,
             tasks_count: counts.tasks,
-            epics_count: counts.epics,
             closed_tasks_count: counts.closed_tasks,
         }
     }
@@ -206,14 +203,13 @@ pub async fn list_deleted_plans(db: &Db) -> Result<Vec<Plan>> {
 pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<PlanId, PlanCounts>> {
     let (closed, statuses) = closed_status_sql();
     let sql = format!(
-        "SELECT pi.plan_id,
+        "SELECT pm.plan_id,
             SUM(CASE WHEN t.is_epic = 0 THEN 1 ELSE 0 END) AS tasks,
-            SUM(CASE WHEN t.is_epic = 1 THEN 1 ELSE 0 END) AS epics,
             SUM(CASE WHEN t.is_epic = 0 AND t.status IN ({closed}) THEN 1 ELSE 0 END) AS closed_tasks
-         FROM plan_items pi
-         JOIN tasks t ON t.id = pi.task_id
+         FROM plan_members pm
+         JOIN tasks t ON t.id = pm.task_id
          WHERE t.deleted_at IS NULL
-         GROUP BY pi.plan_id"
+         GROUP BY pm.plan_id"
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for status in statuses {
@@ -226,7 +222,6 @@ pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<PlanId, PlanCounts>> {
             PlanId::parse(&row.get::<String, _>("plan_id"))?,
             PlanCounts {
                 tasks: row.get("tasks"),
-                epics: row.get("epics"),
                 closed_tasks: row.get("closed_tasks"),
             },
         );
@@ -239,11 +234,10 @@ pub async fn plan_counts(db: &Db, id: &PlanId) -> Result<PlanCounts> {
     let sql = format!(
         "SELECT
             COALESCE(SUM(CASE WHEN t.is_epic = 0 THEN 1 ELSE 0 END), 0) AS tasks,
-            COALESCE(SUM(CASE WHEN t.is_epic = 1 THEN 1 ELSE 0 END), 0) AS epics,
             COALESCE(SUM(CASE WHEN t.is_epic = 0 AND t.status IN ({closed}) THEN 1 ELSE 0 END), 0) AS closed_tasks
-         FROM plan_items pi
-         JOIN tasks t ON t.id = pi.task_id
-         WHERE pi.plan_id = ? AND t.deleted_at IS NULL"
+         FROM plan_members pm
+         JOIN tasks t ON t.id = pm.task_id
+         WHERE pm.plan_id = ? AND t.deleted_at IS NULL"
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for status in statuses {
@@ -252,7 +246,6 @@ pub async fn plan_counts(db: &Db, id: &PlanId) -> Result<PlanCounts> {
     let row = query.bind(id.as_str()).fetch_one(db.pool()).await?;
     Ok(PlanCounts {
         tasks: row.get("tasks"),
-        epics: row.get("epics"),
         closed_tasks: row.get("closed_tasks"),
     })
 }
@@ -419,3 +412,6 @@ mod tests;
 
 pub mod items;
 pub use items::*;
+
+pub mod projection;
+pub use projection::*;

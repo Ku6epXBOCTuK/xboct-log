@@ -11,7 +11,8 @@ const createPlan = vi.fn();
 const updatePlan = vi.fn();
 const deletePlan = vi.fn();
 const restorePlan = vi.fn();
-const addPlanItem = vi.fn();
+const addPlanItems = vi.fn();
+const listPlanItems = vi.fn();
 const removePlanItem = vi.fn();
 const reorderPlanItems = vi.fn();
 const listPlanNotes = vi.fn();
@@ -34,7 +35,8 @@ vi.mock("#lib/api/plans/plans.ts", () => ({
 	updatePlan: (input: unknown) => updatePlan(input),
 	deletePlan: (input: unknown) => deletePlan(input),
 	restorePlan: (input: unknown) => restorePlan(input),
-	addPlanItem: (input: unknown) => addPlanItem(input),
+	addPlanItems: (input: unknown) => addPlanItems(input),
+	listPlanItems: (input: unknown) => listPlanItems(input),
 	removePlanItem: (input: unknown) => removePlanItem(input),
 	reorderPlanItems: (input: unknown) => reorderPlanItems(input),
 	listPlanNotes: (input: unknown) => listPlanNotes(input),
@@ -84,7 +86,6 @@ function listed(
 	return {
 		...entry,
 		tasks_count: 0,
-		epics_count: 0,
 		closed_tasks_count: 0,
 		...extra,
 	};
@@ -172,6 +173,7 @@ beforeEach(() => {
 		listed(plan("PL-1"), { tasks_count: 2, closed_tasks_count: 1 }),
 	);
 	getTasks.mockResolvedValue({ items: [task("SPA-1")], total: 1 });
+	listPlanItems.mockResolvedValue({ items: [task("SPA-1")], total: 1 });
 	getDocuments.mockResolvedValue([]);
 	getPlanDocuments.mockResolvedValue([]);
 	listPlanNotes.mockResolvedValue([]);
@@ -441,9 +443,9 @@ describe("plan store mutations", () => {
 	it("reports an item mutation and refreshes only the detail", async () => {
 		const onMutate = vi.fn();
 		const store = await loaded(onMutate);
-		addPlanItem.mockResolvedValue({ key: "SPA-1" });
+		addPlanItems.mockResolvedValue({ items: [{ key: "SPA-1" }] });
 
-		await store.addItem("PL-1", "SPA-1");
+		await store.addItems("PL-1", ["SPA-1"]);
 
 		expect(store.itemFailed).toBe(false);
 		expect(onMutate).toHaveBeenCalledTimes(1);
@@ -453,7 +455,7 @@ describe("plan store mutations", () => {
 
 	it("keeps the optimistic order on reorder and reloads the detail on failure", async () => {
 		const onMutate = vi.fn();
-		getTasks.mockResolvedValue({
+		listPlanItems.mockResolvedValue({
 			items: [task("SPA-1"), task("SPA-2")],
 			total: 2,
 		});

@@ -34,20 +34,20 @@ project except X'). The epic filter accepts a full epic id (e.g. 'LOG-5') or a
 list of them; scope_id likewise takes one scope id or a list, and null matches
 tasks without that link. has_epic and has_scope filter by the presence of an
 epic or a scope. plan_id accepts an id from plans_list and matches tasks in that
-plan; has_plan filters by the presence of any plan; sort=plan_position orders by
-item position in that plan and requires plan_id. plan_ids on a task is
-read-only: use plans_items_add/remove to change membership. Set
-include_plan_names to attach plan_names (id + name) to each task, or request the
-plan_names field; tasks_get always includes them. The estimate filter takes one
-size or a list of them ('S', 'M', 'L'); tasks without an estimate are not
-matched. The assignee filter takes one name or a list of them and matches
-case-insensitively; tasks without an assignee are not matched. The due_before
-and due_after filters take a date (YYYY-MM-DD) and select the tasks due before
-it or on and after it; tasks without a due date are not matched, so the two
-together give a due window. sort accepts updated_at, created_at, closed_at,
-priority, number and title. The blocked_by filter returns tasks whose blocked_by
-list contains the given task, the blocks filter returns tasks whose blocks list
-contains the given task. The source_file filter matches the source file path of
-a task partially and case-insensitively, so a fragment such as 'backlog' selects
-every task imported from that file. Every task carries blocked_by (tasks that
-block me) and blocks (tasks I block) as id lists.
+plan; has_plan filters by the presence of any plan. Use plans_items_list
+{plan_id} for the execution order. plan_ids on a task is read-only: use
+plans_items_add/remove to change membership. Set include_plan_names to attach
+plan_names (id + name) to each task, or request the plan_names field; tasks_get
+always includes them. The estimate filter takes one size or a list of them ('S',
+'M', 'L'); tasks without an estimate are not matched. The assignee filter takes
+one name or a list of them and matches case-insensitively; tasks without an
+assignee are not matched. The due_before and due_after filters take a date
+(YYYY-MM-DD) and select the tasks due before it or on and after it; tasks
+without a due date are not matched, so the two together give a due window. sort
+accepts updated_at, created_at, closed_at, priority, number and title. The
+blocked_by filter returns tasks whose blocked_by list contains the given task,
+the blocks filter returns tasks whose blocks list contains the given task. The
+source_file filter matches the source file path of a task partially and
+case-insensitively, so a fragment such as 'backlog' selects every task imported
+from that file. Every task carries blocked_by (tasks that block me) and blocks
+(tasks I block) as id lists.

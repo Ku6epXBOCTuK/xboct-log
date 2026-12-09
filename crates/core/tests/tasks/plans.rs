@@ -27,7 +27,13 @@ async fn task_reads_expose_plan_membership_only() {
         plan_ids(&db, "SPA-2").await,
         ["01900000-0000-7000-8000-000000000001"]
     );
-    assert!(get_task(&db, "LOG-4").await.unwrap().plan_ids.is_empty());
+    assert_eq!(
+        plan_ids(&db, "LOG-4").await,
+        [
+            "01900000-0000-7000-8000-000000000001",
+            "01900000-0000-7000-8000-000000000002"
+        ]
+    );
     let value = serde_json::to_value(get_task(&db, "LOG-1").await.unwrap()).unwrap();
     assert_eq!(
         value["plan_names"],
@@ -42,7 +48,7 @@ async fn task_reads_expose_plan_membership_only() {
         .await
         .unwrap()
         .total,
-        2
+        4
     );
     assert_eq!(
         list_tasks(
@@ -54,7 +60,7 @@ async fn task_reads_expose_plan_membership_only() {
         .await
         .unwrap()
         .total,
-        3
+        5
     );
     assert_eq!(
         list_tasks(
@@ -71,38 +77,15 @@ async fn task_reads_expose_plan_membership_only() {
             .await
             .unwrap()
             .total,
-        3
+        5
     );
     assert_eq!(
         list_tasks(&db, &filters(json!({"has_plan": false})))
             .await
             .unwrap()
             .total,
-        3
+        1
     );
-
-    let ordered = list_tasks(
-        &db,
-        &filters(
-            json!({"plan_id": "01900000-0000-7000-8000-000000000001", "sort": "plan_position"}),
-        ),
-    )
-    .await
-    .unwrap();
-    let ids: Vec<&str> = ordered
-        .items
-        .iter()
-        .map(|item| match item {
-            TaskListEntry::Full(task) => task.id.as_str(),
-            TaskListEntry::Projected(view) => view.id.as_str(),
-        })
-        .collect();
-    assert_eq!(ids, ["SPA-2", "LOG-1"]);
-
-    let error = list_tasks(&db, &filters(json!({"sort": "plan_position"})))
-        .await
-        .unwrap_err();
-    assert_eq!(error.kind(), AppErrorKind::Validation);
 
     let projected = list_tasks(
         &db,
@@ -156,7 +139,9 @@ async fn task_write_results_carry_readable_plan_references() {
     let created = create_task(&db, input).await.unwrap();
     let key = created.task.id.clone();
     let plan_id = PlanId::parse("01900000-0000-7000-8000-000000000001").unwrap();
-    add_plan_item(&db, &plan_id, &key).await.unwrap();
+    add_plan_items(&db, &plan_id, std::slice::from_ref(&key))
+        .await
+        .unwrap();
 
     let patch: TaskPatch = serde_json::from_value(json!({"status": "open"})).unwrap();
     let updated = update_task_detailed(&db, key.as_str(), patch)

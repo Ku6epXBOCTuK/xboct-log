@@ -12,10 +12,7 @@ export const FILTER_STATUSES: Record<
 
 export function withCounts(
 	plan: Plan,
-	counts: Pick<
-		PlanWithCounts,
-		"tasks_count" | "epics_count" | "closed_tasks_count"
-	>,
+	counts: Pick<PlanWithCounts, "tasks_count" | "closed_tasks_count">,
 ): PlanWithCounts {
 	return { ...plan, ...counts };
 }
@@ -25,7 +22,6 @@ export function listedPlan(plan: Plan | PlanWithCounts): PlanWithCounts {
 		? plan
 		: withCounts(plan, {
 				tasks_count: 0,
-				epics_count: 0,
 				closed_tasks_count: 0,
 			});
 }
@@ -37,7 +33,6 @@ export function mergePlan(
 	return {
 		...updated,
 		tasks_count: current.tasks_count,
-		epics_count: current.epics_count,
 		closed_tasks_count: current.closed_tasks_count,
 	};
 }

@@ -2,6 +2,7 @@ import { getDocuments, getPlanDocuments } from "#lib/api/plans/documents.ts";
 import {
 	getPlan,
 	listDeletedPlanNotes,
+	listPlanItems,
 	listPlanNotes,
 	type Plan,
 	type PlanPatchInput,
@@ -16,7 +17,6 @@ import type { PlanData, PlanField, PlansState } from "./types.ts";
 
 const ZERO_COUNTS = {
 	tasks_count: 0,
-	epics_count: 0,
 	closed_tasks_count: 0,
 };
 
@@ -56,12 +56,10 @@ export function createPlanDetail(
 				store.data.load(
 					dataKey("detail", "items", id),
 					() =>
-						getTasks({
+						listPlanItems({
 							plan_id: id,
-							sort: "plan_position",
 							limit: 1000,
 							unfinished: false,
-							include_deleted: true,
 						}),
 					(page) => store.items.set(page.items),
 					force,

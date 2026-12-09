@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { PlanStore } from "#lib/state/plans/plans.svelte.ts";
 	import PlanItemCard from "#lib/components/plans/items/PlanItemCard.svelte";
 	import TaskAddPicker from "#lib/components/plans/items/TaskAddPicker.svelte";
+	import type { PlanStore } from "#lib/state/plans/plans.svelte.ts";
 
 	interface Props {
 		store: PlanStore;
@@ -19,7 +19,7 @@
 <TaskAddPicker
 	items={store.candidates}
 	value={store.items.map((item) => item.id)}
-	onadd={(id) => void store.addItem(planId, id)}
+	onadd={(ids) => void store.addItems(planId, ids)}
 />
 
 {#if store.itemFailed}

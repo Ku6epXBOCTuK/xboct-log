@@ -42,10 +42,10 @@ async fn keeps_items_from_different_projects_in_one_order() {
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
         .expect("plan");
-    add_plan_item(&db, &plan.id, &TaskKey::parse("LOG-1").expect("task key"))
+    add_plan_items(&db, &plan.id, &[TaskKey::parse("LOG-1").expect("task key")])
         .await
         .expect("add log");
-    add_plan_item(&db, &plan.id, &TaskKey::parse("SPA-1").expect("task key"))
+    add_plan_items(&db, &plan.id, &[TaskKey::parse("SPA-1").expect("task key")])
         .await
         .expect("add spa");
 
@@ -88,7 +88,9 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
         .await
         .expect("plan");
     for key in ["LOG-1", "LOG-2", "SPA-1"].map(|raw| TaskKey::parse(raw).expect("task key")) {
-        add_plan_item(&db, &plan.id, &key).await.expect("add item");
+        add_plan_items(&db, &plan.id, &[key])
+            .await
+            .expect("add item");
     }
 
     let order = [
@@ -106,7 +108,6 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
             .collect::<Vec<_>>(),
         order
     );
-    assert!(first[0].is_epic);
     assert_eq!(
         first.iter().map(|item| item.position).collect::<Vec<_>>(),
         vec![1024, 2048, 3072]
@@ -162,7 +163,7 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
 }
 
 #[tokio::test]
-async fn moving_an_epic_and_soft_deleting_its_child_keep_plan_composition() {
+async fn epic_children_join_the_plan_and_a_new_child_appears_without_a_new_root() {
     let db = open().await;
     let epic_uuid: (String,) = sqlx::query_as(
         "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2')",
@@ -182,22 +183,24 @@ async fn moving_an_epic_and_soft_deleting_its_child_keep_plan_composition() {
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
         .expect("plan");
-    add_plan_item(&db, &plan.id, &TaskKey::parse("LOG-2").expect("task key"))
+    add_plan_items(&db, &plan.id, &[TaskKey::parse("LOG-2").expect("task key")])
         .await
-        .expect("epic item");
-    add_plan_item(&db, &plan.id, &TaskKey::parse("LOG-1").expect("task key"))
-        .await
-        .expect("child item");
-    reorder_plan_items(
-        &db,
-        &plan.id,
-        &[
-            TaskKey::parse("LOG-1").expect("task key"),
-            TaskKey::parse("LOG-2").expect("task key"),
-        ],
-    )
-    .await
-    .expect("reorder");
+        .expect("epic root");
+    let items = list_plan_items(&db, &plan.id).await.expect("items");
+    assert_eq!(
+        items
+            .iter()
+            .map(|item| item.key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["LOG-1", "LOG-2"]
+    );
+    assert_eq!(items[0].position, 0);
+    assert_eq!(items[1].position, 1024);
+    assert_eq!(
+        list_plan_roots(&db, &plan.id).await.expect("roots").len(),
+        1
+    );
+
     let note = add_plan_note(
         &db,
         &plan.id,
@@ -206,7 +209,6 @@ async fn moving_an_epic_and_soft_deleting_its_child_keep_plan_composition() {
     )
     .await
     .expect("note");
-
     let moved = crate::move_task(&db, "LOG-2", "spa")
         .await
         .expect("move epic");
@@ -219,57 +221,27 @@ async fn moving_an_epic_and_soft_deleting_its_child_keep_plan_composition() {
             .collect::<Vec<_>>(),
         vec!["SPA-3", "SPA-2"]
     );
-    assert_eq!(items[0].position, 1024);
-    assert_eq!(items[1].position, 2048);
-    let parent: Option<String> = sqlx::query_scalar(
-        "SELECT epic_id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = 'SPA-3')",
-    )
-    .fetch_one(db.pool())
-    .await
-    .expect("parent");
-    assert_eq!(parent.as_deref(), Some(epic_uuid.0.as_str()));
     let notes = list_plan_notes(&db, &plan.id).await.expect("notes");
     assert_eq!(notes[0].id, note.id);
     assert_eq!(notes[0].key, "SPA-3");
-    assert_eq!(
-        crate::plan_counts(&db, &plan.id)
-            .await
-            .expect("counts")
-            .tasks,
-        1
-    );
-    assert_eq!(
-        crate::plan_counts(&db, &plan.id)
-            .await
-            .expect("counts")
-            .epics,
-        1
-    );
-
-    crate::delete_task(&db, "SPA-3")
-        .await
-        .expect("delete child");
-    let items = list_plan_items(&db, &plan.id).await.expect("items");
-    assert!(items[0].deleted);
-    assert_eq!(items[0].position, 1024);
     let counts = crate::plan_counts(&db, &plan.id).await.expect("counts");
-    assert_eq!(counts.tasks, 0);
-    assert_eq!(counts.epics, 1);
-    assert_eq!(
-        list_plan_notes(&db, &plan.id).await.expect("notes").len(),
-        1
-    );
+    assert_eq!(counts.tasks, 1);
+    assert_eq!(counts.closed_tasks, 0);
 
-    crate::restore_task(&db, "SPA-3")
-        .await
-        .expect("restore child");
+    let child = TaskUuid::generate();
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, number, is_epic, epic_id, title, status, priority, created_at, updated_at)
+         VALUES (?, 'spa', 4, 0, ?, 'new child', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    )
+    .bind(child.as_str())
+    .bind(&epic_uuid.0)
+    .execute(db.pool())
+    .await
+    .expect("new child");
     let items = list_plan_items(&db, &plan.id).await.expect("items");
-    assert!(!items[0].deleted);
+    assert!(items.iter().any(|item| item.key.as_str() == "SPA-4"));
     assert_eq!(
-        crate::plan_counts(&db, &plan.id)
-            .await
-            .expect("counts")
-            .tasks,
+        list_plan_roots(&db, &plan.id).await.expect("roots").len(),
         1
     );
 
@@ -277,12 +249,12 @@ async fn moving_an_epic_and_soft_deleting_its_child_keep_plan_composition() {
     assert!(list_plans(&db).await.expect("plans").is_empty());
     assert_eq!(
         list_plan_items(&db, &plan.id).await.expect("items").len(),
-        2
+        3
     );
     restore_plan(&db, &plan.id).await.expect("restore plan");
     assert_eq!(
         list_plan_items(&db, &plan.id).await.expect("items").len(),
-        2
+        3
     );
     assert_eq!(
         list_plan_notes(&db, &plan.id).await.expect("notes").len(),
@@ -315,7 +287,7 @@ async fn notes_follow_the_task_key_and_survive_edits() {
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
         .expect("plan");
-    add_plan_item(&db, &plan.id, &TaskKey::parse("LOG-1").expect("task key"))
+    add_plan_items(&db, &plan.id, &[TaskKey::parse("LOG-1").expect("task key")])
         .await
         .expect("add");
     let note = add_plan_note(
@@ -358,7 +330,7 @@ async fn note_versions_revisions_and_restore_are_consistent() {
     let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
         .await
         .expect("plan");
-    add_plan_item(&db, &plan.id, &TaskKey::parse("LOG-1").expect("task key"))
+    add_plan_items(&db, &plan.id, &[TaskKey::parse("LOG-1").expect("task key")])
         .await
         .expect("add");
     let note = add_plan_note(

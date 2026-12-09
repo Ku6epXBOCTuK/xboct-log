@@ -52,7 +52,6 @@ pub enum Sort {
     Project,
     Number,
     Title,
-    PlanPosition,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -225,9 +224,6 @@ impl TaskFilters {
         if self.id_exact.as_ref().is_some_and(Vec::is_empty) {
             return Err(AppError::validation("id_exact needs at least one id"));
         }
-        if self.sort == Some(Sort::PlanPosition) && self.plan_id.is_none() {
-            return Err(AppError::validation("sort=plan_position requires plan_id"));
-        }
         if let Some(chars) = self.description_chars
             && !(1..=2000).contains(&chars)
         {
@@ -251,12 +247,7 @@ impl TaskFilters {
             Some(Order::Desc) => true,
             None => !matches!(
                 self.sort.unwrap_or(Sort::UpdatedAt),
-                Sort::Priority
-                    | Sort::Status
-                    | Sort::Project
-                    | Sort::Number
-                    | Sort::Title
-                    | Sort::PlanPosition
+                Sort::Priority | Sort::Status | Sort::Project | Sort::Number | Sort::Title
             ),
         }
     }

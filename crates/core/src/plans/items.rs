@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::Serialize;
 use sqlx::{FromRow, Row};
 
 use crate::{
-    AppError, Db, PlanId, PlanNoteId, Result, TaskKey, TaskUuid, TextRevision,
+    AppError, Db, PlanId, PlanNoteId, PlanOrder, Result, TaskKey, TaskUuid, TextRevision,
     common::{monotonic_now_iso, now_iso},
     fetch::fetch_by_id,
     require_plan, require_version, resolve_task_id,
@@ -14,9 +16,7 @@ pub struct PlanItem {
     pub key: TaskKey,
     pub title: String,
     pub project_id: String,
-    pub is_epic: bool,
     pub position: i64,
-    pub deleted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema, FromRow)]
@@ -33,80 +33,74 @@ pub struct PlanNote {
     pub deleted_at: Option<String>,
 }
 
-fn row_to_item(row: &sqlx::sqlite::SqliteRow) -> Result<PlanItem> {
-    Ok(PlanItem {
-        key: row.get::<String, _>("key").into(),
-        title: row.get("title"),
-        project_id: row.get("project_id"),
-        is_epic: row.get::<i64, _>("is_epic") == 1,
-        position: row.get("position"),
-        deleted: row.get::<Option<String>, _>("deleted_at").is_some(),
-    })
-}
-
 async fn task_uuid(db: &Db, key: &TaskKey) -> Result<TaskUuid> {
-    let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT id, deleted_at FROM tasks
-         WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
-    )
-    .bind(key.as_str())
-    .fetch_optional(db.pool())
-    .await?;
-    match row {
-        Some((id, None)) => TaskUuid::parse(&id),
-        Some((_, Some(_))) => Err(AppError::validation(format!("task {key} is deleted"))),
-        None => Err(AppError::not_found(format!("task {key} not found"))),
-    }
+    let id: Option<String> = sqlx::query_scalar("SELECT task_id FROM task_keys WHERE key = ?")
+        .bind(key.as_str())
+        .fetch_optional(db.pool())
+        .await?;
+    id.map(|id| TaskUuid::parse(&id))
+        .unwrap_or_else(|| Err(AppError::not_found(format!("task {key} not found"))))
 }
 
 pub async fn list_plan_items(db: &Db, plan_id: &PlanId) -> Result<Vec<PlanItem>> {
-    let rows = sqlx::query(
-        "SELECT (SELECT key FROM task_keys WHERE task_id = t.id) AS key, t.title, t.project_id,
-                t.is_epic, t.deleted_at, pi.position
-         FROM plan_items pi
-         JOIN tasks t ON t.id = pi.task_id
-         JOIN task_keys tk ON tk.task_id = t.id
-         WHERE pi.plan_id = ?
-         ORDER BY pi.position, tk.key",
-    )
-    .bind(plan_id.as_str())
-    .fetch_all(db.pool())
-    .await?;
-    rows.iter().map(row_to_item).collect()
+    let order = PlanOrder::load(db, plan_id).await?;
+    let mut items = Vec::with_capacity(order.keys().count());
+    for key in order.keys() {
+        let row: Option<(String, String)> = sqlx::query_as(
+            "SELECT title, project_id FROM tasks
+             WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+        )
+        .bind(key.as_str())
+        .fetch_optional(db.pool())
+        .await?;
+        if let Some((title, project_id)) = row {
+            items.push(PlanItem {
+                key: key.clone(),
+                title,
+                project_id,
+                position: order.position(key),
+            });
+        }
+    }
+    Ok(items)
 }
 
-pub async fn add_plan_item(db: &Db, plan_id: &PlanId, task_id: &TaskKey) -> Result<PlanItem> {
+pub async fn add_plan_items(
+    db: &Db,
+    plan_id: &PlanId,
+    task_ids: &[TaskKey],
+) -> Result<Vec<PlanItem>> {
     require_plan(db, plan_id).await?;
-    let key = resolve_task_id(db, task_id.as_str()).await?;
-    let uuid = task_uuid(db, &key).await?;
-    let existing: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM plan_items WHERE plan_id = ? AND task_id = ?")
-            .bind(plan_id.as_str())
-            .bind(uuid.as_str())
-            .fetch_optional(db.pool())
-            .await?;
-    if existing.is_some() {
-        return Err(AppError::conflict(format!(
-            "task {key} is already in plan {plan_id}"
-        )));
+    let mut uuids = Vec::with_capacity(task_ids.len());
+    for key in task_ids {
+        let key = resolve_task_id(db, key.as_str()).await?;
+        uuids.push(task_uuid(db, &key).await?);
     }
-    let position: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(MAX(position), 0) + 1024 FROM plan_items WHERE plan_id = ?",
-    )
-    .bind(plan_id.as_str())
-    .fetch_one(db.pool())
-    .await?;
-    sqlx::query("INSERT INTO plan_items (plan_id, task_id, position) VALUES (?, ?, ?)")
-        .bind(plan_id.as_str())
-        .bind(uuid.as_str())
-        .bind(position)
-        .execute(db.pool())
-        .await?;
-    list_plan_items(db, plan_id)
-        .await?
-        .into_iter()
-        .find(|item| item.key == key.as_str())
-        .ok_or_else(|| AppError::unexpected(format!("item {key} was not added")))
+    let mut tx = db.begin().await?;
+    let mut position: i64 =
+        sqlx::query_scalar("SELECT COALESCE(MAX(position), 0) FROM plan_roots WHERE plan_id = ?")
+            .bind(plan_id.as_str())
+            .fetch_one(&mut *tx)
+            .await?;
+    for uuid in uuids {
+        let exists: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM plan_roots WHERE plan_id = ? AND task_id = ?")
+                .bind(plan_id.as_str())
+                .bind(uuid.as_str())
+                .fetch_optional(&mut *tx)
+                .await?;
+        if exists.is_none() {
+            position += 1024;
+            sqlx::query("INSERT INTO plan_roots (plan_id, task_id, position) VALUES (?, ?, ?)")
+                .bind(plan_id.as_str())
+                .bind(uuid.as_str())
+                .bind(position)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    tx.commit().await?;
+    list_plan_items(db, plan_id).await
 }
 
 pub async fn remove_plan_item(
@@ -117,11 +111,20 @@ pub async fn remove_plan_item(
     require_plan(db, plan_id).await?;
     let key = resolve_task_id(db, task_id.as_str()).await?;
     let uuid = task_uuid(db, &key).await?;
+    let root: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM plan_roots WHERE plan_id = ? AND task_id = ?")
+            .bind(plan_id.as_str())
+            .bind(uuid.as_str())
+            .fetch_optional(db.pool())
+            .await?;
+    if root.is_none() {
+        return Ok(None);
+    }
     let removed = list_plan_items(db, plan_id)
         .await?
         .into_iter()
         .find(|item| item.key == key.as_str());
-    sqlx::query("DELETE FROM plan_items WHERE plan_id = ? AND task_id = ?")
+    sqlx::query("DELETE FROM plan_roots WHERE plan_id = ? AND task_id = ?")
         .bind(plan_id.as_str())
         .bind(uuid.as_str())
         .execute(db.pool())
@@ -135,31 +138,18 @@ pub async fn reorder_plan_items(
     keys: &[TaskKey],
 ) -> Result<Vec<PlanItem>> {
     require_plan(db, plan_id).await?;
-    let mut tx = db.begin().await?;
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT pi.task_id, (SELECT key FROM task_keys WHERE task_id = t.id) AS key
-         FROM plan_items pi
-         JOIN tasks t ON t.id = pi.task_id
-         WHERE pi.plan_id = ?",
-    )
-    .bind(plan_id.as_str())
-    .fetch_all(&mut *tx)
-    .await?;
-    if rows.len() != keys.len() {
+    let roots = list_plan_roots(db, plan_id).await?;
+    if roots.len() != keys.len() {
         return Err(AppError::validation(format!(
-            "plan {plan_id} has {} items, reorder lists {}",
-            rows.len(),
+            "plan {plan_id} has {} roots, reorder lists {}",
+            roots.len(),
             keys.len()
         )));
     }
-    let by_key: std::collections::BTreeMap<TaskKey, TaskUuid> = rows
-        .into_iter()
-        .map(|(id, key)| Ok((TaskKey::from(key), TaskUuid::parse(&id)?)))
-        .collect::<Result<_>>()?;
-    let mut ids: Vec<&TaskUuid> = Vec::with_capacity(keys.len());
+    let mut ids = Vec::with_capacity(keys.len());
     for key in keys {
-        let id = by_key.get(key).ok_or_else(|| {
-            AppError::validation(format!("key {key} is not an item of plan {plan_id}"))
+        let id = roots.get(key).ok_or_else(|| {
+            AppError::validation(format!("key {key} is not a root of plan {plan_id}"))
         })?;
         if ids.contains(&id) {
             return Err(AppError::validation(format!(
@@ -168,12 +158,16 @@ pub async fn reorder_plan_items(
         }
         ids.push(id);
     }
-    sqlx::query("UPDATE plan_items SET position = -1 WHERE plan_id = ?")
+    let order = PlanOrder::load(db, plan_id).await?;
+    order.validate_root_order(keys)?;
+
+    let mut tx = db.begin().await?;
+    sqlx::query("UPDATE plan_roots SET position = -1 WHERE plan_id = ?")
         .bind(plan_id.as_str())
         .execute(&mut *tx)
         .await?;
     for (index, id) in ids.iter().enumerate() {
-        sqlx::query("UPDATE plan_items SET position = ? WHERE plan_id = ? AND task_id = ?")
+        sqlx::query("UPDATE plan_roots SET position = ? WHERE plan_id = ? AND task_id = ?")
             .bind((index as i64 + 1) * 1024)
             .bind(plan_id.as_str())
             .bind(id.as_str())
@@ -182,6 +176,21 @@ pub async fn reorder_plan_items(
     }
     tx.commit().await?;
     list_plan_items(db, plan_id).await
+}
+
+pub async fn list_plan_roots(db: &Db, plan_id: &PlanId) -> Result<BTreeMap<TaskKey, TaskUuid>> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT keys.key, roots.task_id
+         FROM plan_roots roots
+         JOIN task_keys keys ON keys.task_id = roots.task_id
+         WHERE roots.plan_id = ?",
+    )
+    .bind(plan_id.as_str())
+    .fetch_all(db.pool())
+    .await?;
+    rows.into_iter()
+        .map(|(key, id)| Ok((TaskKey::from(key), TaskUuid::parse(&id)?)))
+        .collect()
 }
 
 pub async fn list_plan_notes(db: &Db, plan_id: &PlanId) -> Result<Vec<PlanNote>> {
@@ -203,7 +212,7 @@ async fn require_plan_item(db: &Db, plan_id: &PlanId, task_id: &TaskKey) -> Resu
     let key = resolve_task_id(db, task_id.as_str()).await?;
     let uuid = task_uuid(db, &key).await?;
     let member: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM plan_items WHERE plan_id = ? AND task_id = ?")
+        sqlx::query_scalar("SELECT 1 FROM plan_members WHERE plan_id = ? AND task_id = ?")
             .bind(plan_id.as_str())
             .bind(uuid.as_str())
             .fetch_optional(db.pool())

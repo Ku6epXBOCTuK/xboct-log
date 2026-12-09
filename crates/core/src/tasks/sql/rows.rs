@@ -76,7 +76,7 @@ pub(crate) async fn plan_ids_for(db: &Db, keys: &[String]) -> Result<HashMap<Str
         return Ok(plans);
     }
     let mut qb = QueryBuilder::new(
-        "SELECT keys.key AS task_key, pi.plan_id FROM plan_items pi JOIN tasks ON tasks.id = pi.task_id JOIN task_keys keys ON keys.task_id = tasks.id JOIN plans ON plans.id = pi.plan_id WHERE plans.deleted_at IS NULL AND keys.key IN (",
+        "SELECT keys.key AS task_key, pi.plan_id FROM plan_members pi JOIN tasks ON tasks.id = pi.task_id JOIN task_keys keys ON keys.task_id = tasks.id JOIN plans ON plans.id = pi.plan_id WHERE plans.deleted_at IS NULL AND keys.key IN (",
     );
     let mut separated = qb.separated(", ");
     for key in keys {
@@ -99,7 +99,7 @@ pub(crate) async fn plan_names_for(
         return Ok(plans);
     }
     let mut qb = QueryBuilder::new(
-        "SELECT keys.key AS task_key, plans.id, plans.name FROM plan_items pi JOIN tasks ON tasks.id = pi.task_id JOIN task_keys keys ON keys.task_id = tasks.id JOIN plans ON plans.id = pi.plan_id WHERE plans.deleted_at IS NULL AND keys.key IN (",
+        "SELECT keys.key AS task_key, plans.id, plans.name FROM plan_members pi JOIN tasks ON tasks.id = pi.task_id JOIN task_keys keys ON keys.task_id = tasks.id JOIN plans ON plans.id = pi.plan_id WHERE plans.deleted_at IS NULL AND keys.key IN (",
     );
     let mut separated = qb.separated(", ");
     for key in keys {
