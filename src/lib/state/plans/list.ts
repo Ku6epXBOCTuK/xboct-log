@@ -1,7 +1,6 @@
 import {
 	createPlan,
 	deletePlan,
-	getDeletedPlans,
 	getPlan,
 	getPlans,
 	restorePlan,
@@ -84,7 +83,7 @@ export function createPlanList(
 		try {
 			await store.data.load(
 				dataKey("plans", "deleted"),
-				() => getDeletedPlans({}),
+				() => getPlans({ deleted_only: true }),
 				(items) => {
 					for (const item of items) store.deleted.put(item);
 					store.deletedIds.set(items.map((item) => item.id));

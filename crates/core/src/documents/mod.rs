@@ -403,15 +403,6 @@ pub async fn list_documents(db: &Db, project_id: Option<&str>) -> Result<Vec<Doc
     Ok(rows)
 }
 
-pub async fn list_deleted_documents(db: &Db) -> Result<Vec<Document>> {
-    let rows = sqlx::query_as::<_, Document>(
-        "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
-         FROM documents WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC",
-    )
-    .fetch_all(db.pool())
-    .await?;
-    Ok(rows)
-}
 mod query;
 pub use query::{
     create_document, delete_document, documents_for_plan, link_document_to_plan,

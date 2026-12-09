@@ -225,7 +225,7 @@ async fn plan_ops_keep_mixed_items_and_notes_across_moves() {
         0
     );
     assert_eq!(
-        call(&ctx, "plans_deleted_list", json!({})).await["items"]
+        call(&ctx, "plans_list", json!({"deleted_only": true})).await["items"]
             .as_array()
             .unwrap()
             .len(),

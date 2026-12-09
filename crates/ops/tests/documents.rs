@@ -128,7 +128,7 @@ async fn document_ops_keep_revisions_cross_project_links_and_soft_delete() {
     call(&ctx, "documents_delete", json!({"document_id": second_id})).await;
     let all = call(&ctx, "documents_list", json!({})).await;
     assert_eq!(all["items"].as_array().unwrap().len(), 1);
-    let deleted = call(&ctx, "documents_deleted_list", json!({})).await;
+    let deleted = call(&ctx, "documents_list", json!({"deleted_only": true})).await;
     assert_eq!(deleted["items"][0]["id"], second_id);
     call(&ctx, "documents_restore", json!({"document_id": second_id})).await;
     let all = call(&ctx, "documents_list", json!({})).await;

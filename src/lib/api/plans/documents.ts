@@ -67,13 +67,6 @@ export async function getDocument(input: {
 	return unwrap(await client.POST(apiPath("documents_get"), { body: input }));
 }
 
-export async function getDeletedDocuments(): Promise<Document[]> {
-	const answer = await client.POST(apiPath("documents_deleted_list"), {
-		body: {},
-	});
-	return requireDocuments(unwrap(answer).items, "documents_deleted_list");
-}
-
 export async function createDocument(
 	input: NewDocumentInput,
 ): Promise<Document> {

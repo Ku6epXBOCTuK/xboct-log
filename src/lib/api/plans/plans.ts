@@ -1,8 +1,11 @@
 import type { components } from "#lib/api/schema.d.ts";
 import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
 
-export type Plan = components["schemas"]["Plan"];
 export type PlanWithCounts = components["schemas"]["PlanWithCounts"];
+export type Plan = Omit<
+	PlanWithCounts,
+	"tasks_count" | "epics_count" | "closed_tasks_count"
+>;
 export type PlanStatus = components["schemas"]["PlanStatus"];
 export type PlanItem = components["schemas"]["PlanItem"];
 export type PlanNote = components["schemas"]["PlanNote"];
@@ -48,15 +51,6 @@ export async function getPlan(input: {
 	plan_id: string;
 }): Promise<PlanWithCounts> {
 	return unwrap(await client.POST(apiPath("plans_get"), { body: input }));
-}
-
-export async function getDeletedPlans(
-	input: Record<string, never> = {},
-): Promise<Plan[]> {
-	const answer = await client.POST(apiPath("plans_deleted_list"), {
-		body: input,
-	});
-	return unwrap(answer).items;
 }
 
 export async function createPlan(input: NewPlanInput): Promise<Plan> {

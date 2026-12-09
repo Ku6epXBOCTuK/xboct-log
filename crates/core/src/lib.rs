@@ -74,9 +74,8 @@ pub use documents::{
     Document, DocumentKind, DocumentList, DocumentListEntry, DocumentPatch, DocumentQuery,
     DocumentSort, DocumentStatus, DocumentView, TextRevision, create_document, delete_document,
     documents_for_plan, get_document, get_document_by_key, link_document_to_plan,
-    list_deleted_documents, list_document_revisions, list_documents, query_documents,
-    require_document, resolve_document_id, restore_document, unlink_document_from_plan,
-    update_document,
+    list_document_revisions, list_documents, query_documents, require_document,
+    resolve_document_id, restore_document, unlink_document_from_plan, update_document,
 };
 pub use error::{AppError, AppErrorKind, ErrorStatus, Result};
 pub use events::{ActivitySource, ChangeEvent, Entity, Events, entity_of};

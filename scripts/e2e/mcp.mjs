@@ -753,37 +753,31 @@ try {
 		assert.equal(updated.name, "E2E plan renamed");
 		assert.equal(updated.status, "active");
 	});
-	await check("plans_delete, deleted_list and restore", async () => {
+	await check("plans_delete and deleted_list", async () => {
 		ok(
 			await client.callTool("plans_delete", { plan_id: plan.id }),
 			"plans_delete",
 		);
-		const deleted = ok(
-			await client.callTool("plans_deleted_list", {}),
-			"plans_deleted_list",
-		);
-		assert.ok(
-			items(deleted, "plans_deleted_list").some((item) => item.id === plan.id),
-		);
+		for (const [label, args] of [
+			["deleted_only", { deleted_only: true }],
+			["include_deleted", { include_deleted: true }],
+		]) {
+			const result = ok(
+				await client.callTool("plans_list", { ...args, q: plan.key }),
+				`plans_list ${label}`,
+			);
+			assert.deepEqual(
+				items(result, "plans_list").map((item) => item.id),
+				[plan.id],
+			);
+		}
 		const active = ok(
-			await client.callTool("plans_list", {}),
+			await client.callTool("plans_list", { q: plan.key }),
 			"plans_list without deleted",
 		);
-		assert.ok(!items(active, "plans_list").some((item) => item.id === plan.id));
-		const withDeleted = ok(
-			await client.callTool("plans_list", { include_deleted: true }),
-			"plans_list with deleted",
-		);
-		assert.ok(
-			items(withDeleted, "plans_list").some((item) => item.id === plan.id),
-		);
-		const onlyDeleted = ok(
-			await client.callTool("plans_list", { deleted_only: true }),
-			"plans_list deleted_only",
-		);
-		assert.ok(
-			items(onlyDeleted, "plans_list").some((item) => item.id === plan.id),
-		);
+		assert.deepEqual(items(active, "plans_list"), []);
+	});
+	await check("plans_restore", async () => {
 		ok(
 			await client.callTool("plans_restore", { plan_id: plan.id }),
 			"plans_restore",
@@ -1030,7 +1024,7 @@ try {
 			);
 		},
 	);
-	await check("documents_delete, deleted_list and restore", async () => {
+	await check("documents_delete and deleted_list", async () => {
 		ok(
 			await client.callTool("documents_delete", {
 				document_id: document.id,
@@ -1038,26 +1032,29 @@ try {
 			"documents_delete",
 		);
 		const deleted = ok(
-			await client.callTool("documents_deleted_list", {}),
-			"documents_deleted_list",
-		);
-		assert.ok(
-			items(deleted, "documents_deleted_list").some(
-				(item) => item.id === document.id,
-			),
-		);
-		const onlyDeleted = ok(
 			await client.callTool("documents_list", {
 				deleted_only: true,
+				project_id: "e2e",
+				q: document.key,
 				fields: "id,key,deleted_at",
 			}),
 			"documents_list deleted_only",
 		);
-		assert.ok(
-			items(onlyDeleted, "documents_list").some(
-				(item) => item.id === document.id,
-			),
+		assert.deepEqual(
+			items(deleted, "documents_list").map((item) => item.id),
+			[document.id],
 		);
+		const active = ok(
+			await client.callTool("documents_list", {
+				project_id: "e2e",
+				q: document.key,
+				fields: "id,key",
+			}),
+			"documents_list without deleted",
+		);
+		assert.deepEqual(items(active, "documents_list"), []);
+	});
+	await check("documents_restore", async () => {
 		ok(
 			await client.callTool("documents_restore", {
 				document_id: document.id,

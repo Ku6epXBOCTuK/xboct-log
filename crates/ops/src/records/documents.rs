@@ -3,12 +3,12 @@ use serde::{Deserialize, Serialize};
 use xboct_log_core::{
     Document, DocumentIdRef, DocumentKind, DocumentList, DocumentPatch, DocumentQuery,
     IdempotencyKey, OpName, PlanIdRef, Result, TextRevision, create_document, delete_document,
-    link_document_to_plan, list_deleted_documents, list_document_revisions, query_documents,
-    require_document, resolve_document_id, resolve_plan_id, restore_document,
-    unlink_document_from_plan, update_document,
+    link_document_to_plan, list_document_revisions, query_documents, require_document,
+    resolve_document_id, resolve_plan_id, restore_document, unlink_document_from_plan,
+    update_document,
 };
 
-use crate::{Ctx, EmptyInput, Items, Kind, Op};
+use crate::{Ctx, Items, Kind, Op};
 
 pub struct DocumentsList;
 
@@ -254,27 +254,6 @@ impl Op for DocumentsRestore {
                 Ok(crate::Change::changed(output, __entries, __entities))
             },
         )
-        .await
-    }
-}
-
-pub struct DocumentsDeletedList;
-
-impl Op for DocumentsDeletedList {
-    const NAME: OpName = OpName::DocumentsDeletedList;
-    const KIND: Kind = Kind::Query;
-    const MCP: bool = true;
-    const LAZY: bool = true;
-
-    type Input = EmptyInput;
-    type Output = Items<Document>;
-
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::plain(async {
-            Ok(Items {
-                items: list_deleted_documents(&ctx.db).await?,
-            })
-        })
         .await
     }
 }

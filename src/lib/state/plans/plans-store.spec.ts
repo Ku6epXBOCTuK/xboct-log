@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "#lib/api/system/client.ts";
 import type { Document } from "#lib/api/plans/documents.ts";
 import type { Plan, PlanNote, PlanWithCounts } from "#lib/api/plans/plans.ts";
+import { ApiError } from "#lib/api/system/client.ts";
 import { createDataLayer } from "#lib/data/data.svelte.ts";
 import type { Task } from "#lib/types.ts";
 
 const getPlans = vi.fn();
-const getDeletedPlans = vi.fn();
 const getPlan = vi.fn();
 const createPlan = vi.fn();
 const updatePlan = vi.fn();
@@ -30,7 +29,6 @@ const unlinkDocumentFromPlan = vi.fn();
 
 vi.mock("#lib/api/plans/plans.ts", () => ({
 	getPlans: (input: unknown) => getPlans(input),
-	getDeletedPlans: (input: unknown) => getDeletedPlans(input),
 	getPlan: (input: unknown) => getPlan(input),
 	createPlan: (input: unknown) => createPlan(input),
 	updatePlan: (input: unknown) => updatePlan(input),
@@ -163,10 +161,13 @@ function document(id: string, extra: Partial<Document> = {}): Document {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	getPlans.mockResolvedValue([
-		listed(plan("PL-1"), { tasks_count: 2, closed_tasks_count: 1 }),
-	]);
-	getDeletedPlans.mockResolvedValue([]);
+	getPlans.mockImplementation((input: { deleted_only?: boolean } = {}) =>
+		Promise.resolve(
+			input.deleted_only
+				? []
+				: [listed(plan("PL-1"), { tasks_count: 2, closed_tasks_count: 1 })],
+		),
+	);
 	getPlan.mockResolvedValue(
 		listed(plan("PL-1"), { tasks_count: 2, closed_tasks_count: 1 }),
 	);

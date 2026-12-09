@@ -9,7 +9,7 @@ use xboct_log_core::{
     restore_plan_note, update_plan,
 };
 
-use crate::{Ctx, EmptyInput, Items, Kind, Op};
+use crate::{Ctx, Items, Kind, Op};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -297,27 +297,6 @@ impl Op for PlansRestore {
                 Ok(crate::Change::changed(output, __entries, __entities))
             },
         )
-        .await
-    }
-}
-
-pub struct PlansDeletedList;
-
-impl Op for PlansDeletedList {
-    const NAME: OpName = OpName::PlansDeletedList;
-    const KIND: Kind = Kind::Query;
-    const MCP: bool = true;
-    const LAZY: bool = true;
-
-    type Input = EmptyInput;
-    type Output = Items<Plan>;
-
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::plain(async {
-            Ok(Items {
-                items: list_deleted_plans(&ctx.db).await?,
-            })
-        })
         .await
     }
 }

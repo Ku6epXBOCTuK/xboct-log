@@ -65,7 +65,17 @@ async fn creates_updates_and_soft_deletes_a_document() {
             .expect("list")
             .is_empty()
     );
-    assert_eq!(list_deleted_documents(&db).await.expect("deleted").len(), 1);
+    let deleted = query_documents(
+        &db,
+        None,
+        &DocumentQuery {
+            deleted_only: Some(true),
+            ..DocumentQuery::default()
+        },
+    )
+    .await
+    .expect("deleted");
+    assert_eq!(deleted.items.len(), 1);
 
     restore_document(&db, &doc.id).await.expect("restore");
     assert_eq!(
