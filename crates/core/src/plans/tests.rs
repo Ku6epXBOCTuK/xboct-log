@@ -1,5 +1,6 @@
 use super::*;
-use crate::{DocumentIdRef, TaskKey, TaskUuid, resolve_document_id};
+use crate::{ConflictReason, DocumentIdRef, TaskKey, TaskUuid, resolve_document_id};
+use xboct_log_test_support::scratch_dir;
 
 async fn resolve(db: &Db, raw: &str) -> Result<PlanId> {
     resolve_plan_id(db, &PlanIdRef::try_from(raw)?).await
@@ -53,6 +54,7 @@ async fn creates_updates_and_soft_deletes_a_plan() {
         .await
         .expect_err("stale update");
     assert_eq!(stale.kind(), crate::AppErrorKind::Conflict);
+    assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
 
     delete_plan(&db, &plan.id).await.expect("delete");
     assert!(list_plans(&db).await.expect("list").is_empty());
@@ -61,6 +63,45 @@ async fn creates_updates_and_soft_deletes_a_plan() {
     restore_plan(&db, &plan.id).await.expect("restore");
     assert_eq!(list_plans(&db).await.expect("list").len(), 1);
     assert!(list_deleted_plans(&db).await.expect("deleted").is_empty());
+}
+
+#[tokio::test]
+async fn a_parallel_update_with_one_version_has_one_loser() {
+    let db = Db::open(scratch_dir("plan-version").join("tasks.db"))
+        .await
+        .expect("open");
+    db.migrate().await.expect("migrate");
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(db.pool())
+        .await
+        .expect("project");
+    let plan = create_plan(&db, "Roadmap", "", PlanStatus::Backlog)
+        .await
+        .expect("create");
+
+    let first = PlanPatch {
+        name: Some("First".into()),
+        ..PlanPatch::default()
+    };
+    let second = PlanPatch {
+        name: Some("Second".into()),
+        ..PlanPatch::default()
+    };
+    let (left, right) = tokio::join!(
+        update_plan(&db, &plan.id, &first, Some(&plan.updated_at)),
+        update_plan(&db, &plan.id, &second, Some(&plan.updated_at)),
+    );
+    let outcomes = [left, right];
+    assert_eq!(outcomes.iter().filter(|result| result.is_ok()).count(), 1);
+    let stale = outcomes.into_iter().find_map(Result::err).expect("loser");
+    assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
+
+    let stored = get_plan(&db, &plan.id)
+        .await
+        .expect("stored")
+        .expect("plan");
+    assert!(stored.updated_at > plan.updated_at);
+    assert!(["First", "Second"].contains(&stored.name.as_str()));
 }
 
 #[tokio::test]

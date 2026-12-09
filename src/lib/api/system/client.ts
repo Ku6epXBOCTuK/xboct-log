@@ -1,5 +1,5 @@
 import createClient from "openapi-fetch";
-import { OP_KIND } from "#lib/api/enums.ts";
+import { CONFLICT_REASON, OP_KIND } from "#lib/api/enums.ts";
 import type { components, paths } from "#lib/api/schema.d.ts";
 import { CLIENT_ID } from "#lib/client/id.ts";
 import {
@@ -14,9 +14,14 @@ const RETRY_DELAYS_MS = [300, 900] as const;
 export class ApiError extends Error {
 	readonly status: number;
 	readonly kind: string;
-	readonly reason?: string;
+	readonly reason?: components["schemas"]["Error"]["reason"];
 
-	constructor(status: number, kind: string, message: string, reason?: string) {
+	constructor(
+		status: number,
+		kind: string,
+		message: string,
+		reason?: components["schemas"]["Error"]["reason"],
+	) {
 		super(message);
 		this.name = "ApiError";
 		this.status = status;
@@ -26,7 +31,9 @@ export class ApiError extends Error {
 }
 
 export function isStaleWrite(error: unknown): boolean {
-	return error instanceof ApiError && error.reason === "stale_version";
+	return (
+		error instanceof ApiError && error.reason === CONFLICT_REASON.StaleVersion
+	);
 }
 
 function delay(ms: number): Promise<void> {

@@ -1,5 +1,6 @@
 use super::*;
 use crate::common::{NumberSequence, allocate_number_tx};
+use crate::require_version;
 
 fn add_field(parsed: &mut Vec<String>, field: &str) {
     let field = field.trim();
@@ -287,13 +288,11 @@ pub async fn update_document(
     if current.deleted_at.is_some() {
         return Err(AppError::not_found(format!("document {id} not found")));
     }
-    if let Some(expected) = expected_updated_at
-        && expected != current.updated_at
-    {
-        return Err(AppError::conflict(format!(
-            "document {id} changed since {expected}"
-        )));
-    }
+    require_version(
+        &format!("document {id}"),
+        &current.updated_at,
+        expected_updated_at,
+    )?;
 
     let title = match &patch.title {
         Some(raw) => {

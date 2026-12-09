@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CONFLICT_REASON } from "#lib/api/enums.ts";
 import {
 	ApiError,
 	canRetry,
@@ -157,7 +158,10 @@ describe("unwrap", () => {
 
 		expect(thrown).toBeInstanceOf(ApiError);
 		expect(isStaleWrite(thrown)).toBe(true);
-		expect(thrown).toMatchObject({ status: 409, reason: "stale_version" });
+		expect(thrown).toMatchObject({
+			status: 409,
+			reason: CONFLICT_REASON.StaleVersion,
+		});
 	});
 
 	it("does not classify a duplicate key conflict as stale", () => {

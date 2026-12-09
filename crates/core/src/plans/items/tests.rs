@@ -1,5 +1,5 @@
 use super::*;
-use crate::{PlanStatus, create_plan, delete_plan, list_plans, restore_plan};
+use crate::{ConflictReason, PlanStatus, create_plan, delete_plan, list_plans, restore_plan};
 
 async fn open() -> Db {
     let db = Db::open(":memory:").await.expect("open");
@@ -374,6 +374,7 @@ async fn note_versions_revisions_and_restore_are_consistent() {
         .await
         .expect_err("stale version");
     assert_eq!(stale.kind(), crate::AppErrorKind::Conflict);
+    assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
     assert_eq!(
         list_plan_notes(&db, &plan.id).await.expect("notes")[0].body,
         "first"
@@ -400,6 +401,7 @@ async fn note_versions_revisions_and_restore_are_consistent() {
         .await
         .expect_err("stale after edit");
     assert_eq!(stale.kind(), crate::AppErrorKind::Conflict);
+    assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
     assert_eq!(
         list_plan_notes(&db, &plan.id).await.expect("notes")[0].body,
         "second"

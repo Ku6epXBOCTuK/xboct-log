@@ -77,7 +77,7 @@ pub use documents::{
     list_document_revisions, list_documents, query_documents, require_document,
     resolve_document_id, restore_document, unlink_document_from_plan, update_document,
 };
-pub use error::{AppError, AppErrorKind, ErrorStatus, Result};
+pub use error::{AppError, AppErrorKind, ConflictReason, ErrorStatus, Result, require_version};
 pub use events::{ActivitySource, ChangeEvent, Entity, Events, entity_of};
 pub use idempotency::{IdempotencyKey, find_fresh, fingerprint, store};
 pub use ids::{

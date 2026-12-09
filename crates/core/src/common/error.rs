@@ -3,16 +3,39 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictReason {
+    StaleVersion,
+}
+
+impl ConflictReason {
+    pub const ALL: [Self; 1] = [Self::StaleVersion];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::StaleVersion => "StaleVersion",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::StaleVersion => "stale_version",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AppError {
     #[error("{0}")]
     Validation(String),
     #[error("{0}")]
     NotFound(String),
-    #[error("{0}")]
-    Conflict(String),
-    #[error("{0}")]
-    Stale(String),
+    #[error("{message}")]
+    Conflict {
+        message: String,
+        reason: Option<ConflictReason>,
+    },
     #[error("{0}")]
     Unexpected(String),
 }
@@ -22,7 +45,7 @@ impl AppError {
         match self {
             Self::Validation(_) => AppErrorKind::Validation,
             Self::NotFound(_) => AppErrorKind::NotFound,
-            Self::Conflict(_) | Self::Stale(_) => AppErrorKind::Conflict,
+            Self::Conflict { .. } => AppErrorKind::Conflict,
             Self::Unexpected(_) => AppErrorKind::Unexpected,
         }
     }
@@ -40,15 +63,14 @@ impl AppError {
         match self {
             Self::Validation(message)
             | Self::NotFound(message)
-            | Self::Conflict(message)
-            | Self::Stale(message)
-            | Self::Unexpected(message) => message,
+            | Self::Unexpected(message)
+            | Self::Conflict { message, .. } => message,
         }
     }
 
-    pub fn reason(&self) -> Option<&'static str> {
+    pub fn reason(&self) -> Option<ConflictReason> {
         match self {
-            Self::Stale(_) => Some("stale_version"),
+            Self::Conflict { reason, .. } => *reason,
             _ => None,
         }
     }
@@ -62,16 +84,34 @@ impl AppError {
     }
 
     pub fn conflict(message: impl Into<String>) -> Self {
-        Self::Conflict(message.into())
+        Self::Conflict {
+            message: message.into(),
+            reason: None,
+        }
     }
 
-    pub fn stale(message: impl Into<String>) -> Self {
-        Self::Stale(message.into())
+    pub fn conflict_reason(reason: ConflictReason, message: impl Into<String>) -> Self {
+        Self::Conflict {
+            message: message.into(),
+            reason: Some(reason),
+        }
     }
 
     pub fn unexpected(message: impl Into<String>) -> Self {
         Self::Unexpected(message.into())
     }
+}
+
+pub fn require_version(entity: &str, current: &str, expected: Option<&str>) -> Result<()> {
+    if let Some(expected) = expected
+        && expected != current
+    {
+        return Err(AppError::conflict_reason(
+            ConflictReason::StaleVersion,
+            format!("{entity} changed since {expected}"),
+        ));
+    }
+    Ok(())
 }
 
 fn is_sqlite_lock_code(code: i32) -> bool {
@@ -105,7 +145,7 @@ impl From<sqlx::Error> for AppError {
             || is_sqlite_project_prefix_conflict(&error);
 
         if conflict {
-            Self::Conflict(message)
+            Self::conflict(message)
         } else {
             Self::Unexpected(message)
         }
@@ -120,7 +160,7 @@ impl<T> SqliteWriteResult<T> for std::result::Result<T, sqlx::Error> {
     fn conflict_with(self, message: impl Into<String>) -> Result<T> {
         self.map_err(|error| {
             if is_sqlite_unique_violation(&error) || is_sqlite_project_prefix_conflict(&error) {
-                AppError::Conflict(message.into())
+                AppError::conflict(message)
             } else {
                 AppError::from(error)
             }
@@ -191,10 +231,21 @@ mod tests {
         assert_eq!(AppError::unexpected("x").status().as_u16(), 500);
         assert_eq!(AppError::unexpected("x").kind(), AppErrorKind::Unexpected);
         assert_eq!(AppError::validation("x").message(), "x");
-        assert_eq!(AppError::stale("x").status().as_u16(), 409);
-        assert_eq!(AppError::stale("x").kind(), AppErrorKind::Conflict);
-        assert_eq!(AppError::stale("x").reason(), Some("stale_version"));
+        let stale = AppError::conflict_reason(ConflictReason::StaleVersion, "x");
+        assert_eq!(stale.status().as_u16(), 409);
+        assert_eq!(stale.kind(), AppErrorKind::Conflict);
+        assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
+        assert_eq!(stale.message(), "x");
         assert_eq!(AppError::conflict("x").reason(), None);
+    }
+
+    #[test]
+    fn classifies_only_mismatched_versions_as_stale() {
+        assert!(require_version("plan PL-1", "v2", None).is_ok());
+        assert!(require_version("plan PL-1", "v2", Some("v2")).is_ok());
+        let stale = require_version("plan PL-1", "v2", Some("v1")).expect_err("stale version");
+        assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
+        assert_eq!(stale.message(), "plan PL-1 changed since v1");
     }
 
     #[test]

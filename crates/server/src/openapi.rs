@@ -1,5 +1,5 @@
 use serde_json::{Map, Value, json};
-use xboct_log_core::contract_constants;
+use xboct_log_core::{ConflictReason, contract_constants};
 use xboct_log_ops::schema::{self, Surface};
 use xboct_log_ops::{metadata, operation_schema};
 
@@ -46,9 +46,16 @@ pub fn document() -> Value {
             "properties": {
                 "kind": {"type": "string"},
                 "message": {"type": "string"},
-                "reason": {"type": "string"},
+                "reason": {"$ref": "#/components/schemas/ConflictReason"},
             },
             "required": ["kind", "message"],
+        }),
+    );
+    schemas.insert(
+        "ConflictReason".to_string(),
+        json!({
+            "type": "string",
+            "enum": ConflictReason::ALL.map(|reason| reason.as_str()),
         }),
     );
     for (name, schema) in defs {
@@ -122,6 +129,14 @@ mod tests {
             );
         }
         assert_eq!(document["components"]["schemas"]["Error"]["type"], "object");
+        assert_eq!(
+            document["components"]["schemas"]["Error"]["properties"]["reason"]["$ref"],
+            json!("#/components/schemas/ConflictReason")
+        );
+        assert_eq!(
+            document["components"]["schemas"]["ConflictReason"]["enum"],
+            json!(["stale_version"])
+        );
     }
 
     #[test]
@@ -137,6 +152,10 @@ mod tests {
         assert_eq!(constants["inboxProjectId"], "inbox");
         assert_eq!(constants["inboxProjectPrefix"], "INB");
         assert_eq!(constants["reservedProjectPrefixes"], json!(["PL"]));
+        assert_eq!(
+            constants["conflictReasons"]["StaleVersion"],
+            "stale_version"
+        );
         assert_eq!(constants["blockedReasonMaxLength"], 200);
         assert_eq!(constants["clientHeader"], "x-xboct-client");
         assert_eq!(

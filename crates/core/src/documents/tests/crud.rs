@@ -1,4 +1,5 @@
 use super::*;
+use crate::ConflictReason;
 use serde_json::json;
 
 async fn resolve(db: &Db, raw: &str) -> Result<DocumentId> {
@@ -57,6 +58,7 @@ async fn creates_updates_and_soft_deletes_a_document() {
     .await
     .expect_err("stale update");
     assert_eq!(stale.kind(), crate::AppErrorKind::Conflict);
+    assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
 
     delete_document(&db, &doc.id).await.expect("delete");
     assert!(

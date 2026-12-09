@@ -1,4 +1,5 @@
 use super::*;
+use xboct_log_core::{AppError, ConflictReason};
 
 #[tokio::test]
 async fn passes_the_operation_result_through_unchanged() {
@@ -117,6 +118,22 @@ async fn reports_operation_errors_as_json() {
     assert_eq!(error["kind"], "validation");
 
     app.stop().await;
+}
+
+#[tokio::test]
+async fn reports_a_stale_conflict_reason_as_json() {
+    let response = error_response(&AppError::conflict_reason(
+        ConflictReason::StaleVersion,
+        "plan note changed",
+    ));
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let error: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(error["kind"], "conflict");
+    assert_eq!(error["reason"], "stale_version");
+    assert_eq!(error["message"], "plan note changed");
 }
 
 #[tokio::test]

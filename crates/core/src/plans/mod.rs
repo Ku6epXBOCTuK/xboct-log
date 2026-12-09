@@ -8,6 +8,7 @@ use crate::{
     AppError, Db, Overlay, PlanId, PlanIdRef, PlanKey, Result, Status,
     common::{NumberSequence, allocate_number_tx, bump_number_tx},
     fetch::{fetch_by_id, unexpected},
+    require_version,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -159,16 +160,19 @@ pub async fn resolve_plan_id(db: &Db, id: &PlanIdRef) -> Result<PlanId> {
     crate::common::resolve_plan_id(db.pool(), id).await
 }
 
-async fn plan_by_id(db: &Db, id: &PlanId) -> Result<Option<Plan>> {
+async fn plan_by_id<'e, E>(executor: E, id: &PlanId) -> Result<Option<Plan>>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
     fetch_by_id(
         sqlx::query(plan_row!(" WHERE p.id = ?")).bind(id.as_str()),
-        db.pool(),
+        executor,
     )
     .await
 }
 
 pub async fn get_plan(db: &Db, id: &PlanId) -> Result<Option<Plan>> {
-    plan_by_id(db, id).await
+    plan_by_id(db.pool(), id).await
 }
 
 pub async fn require_plan(db: &Db, id: &PlanId) -> Result<Plan> {
@@ -176,7 +180,7 @@ pub async fn require_plan(db: &Db, id: &PlanId) -> Result<Plan> {
 }
 
 async fn require_plan_id(db: &Db, id: &PlanId) -> Result<Plan> {
-    plan_by_id(db, id)
+    plan_by_id(db.pool(), id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("plan {id} not found")))
 }
@@ -302,17 +306,18 @@ pub async fn update_plan(
     patch: &PlanPatch,
     expected_updated_at: Option<&str>,
 ) -> Result<Plan> {
-    let current = require_plan_id(db, id).await?;
+    let mut tx = db.begin().await?;
+    let current = plan_by_id(&mut *tx, id)
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("plan {id} not found")))?;
     if current.deleted_at.is_some() {
         return Err(AppError::not_found(format!("plan {id} not found")));
     }
-    if let Some(expected) = expected_updated_at
-        && expected != current.updated_at
-    {
-        return Err(AppError::stale(format!(
-            "plan {id} changed since {expected}"
-        )));
-    }
+    require_version(
+        &format!("plan {id}"),
+        &current.updated_at,
+        expected_updated_at,
+    )?;
 
     let name = match &patch.name {
         Some(raw) => {
@@ -335,7 +340,6 @@ pub async fn update_plan(
         _ => None,
     };
 
-    let mut tx = db.begin().await?;
     let (key, number) = match &patch.key {
         Some(raw) => {
             let parsed = PlanKey::parse(raw)?;

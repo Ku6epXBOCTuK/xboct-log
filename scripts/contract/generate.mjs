@@ -43,6 +43,24 @@ if (!constants || typeof constants !== "object") {
 	throw new Error("openapi.json: x-xboct-constants is missing");
 }
 
+const conflictReasons = schemas.ConflictReason?.enum;
+if (!Array.isArray(conflictReasons)) {
+	throw new Error(
+		"openapi.json: components.schemas.ConflictReason.enum is missing",
+	);
+}
+const publishedConflictReasons = Object.values(constants.conflictReasons ?? {});
+if (
+	publishedConflictReasons.length !== conflictReasons.length ||
+	publishedConflictReasons.some(
+		(value, index) => value !== conflictReasons[index],
+	)
+) {
+	throw new Error(
+		"openapi.json: conflict reason constants disagree with ConflictReason.enum",
+	);
+}
+
 const opNames = schemas.OpName?.enum;
 if (!Array.isArray(opNames)) {
 	throw new Error("openapi.json: components.schemas.OpName.enum is missing");
@@ -157,6 +175,7 @@ lines.push(
 	`export const STATUS_RANK = ${record("statusRanks")};`,
 	`export const PRIORITY_RANK = ${record("priorityRanks")};`,
 	`export const STATUS_BY_REASON = ${record("statusByReason")};`,
+	`export const CONFLICT_REASON = ${record("conflictReasons")};`,
 	`export const INBOX_PROJECT_ID = ${scalar("inboxProjectId")};`,
 	`export const INBOX_PROJECT_PREFIX = ${scalar("inboxProjectPrefix")};`,
 	`export const RESERVED_PROJECT_PREFIXES = ${list("reservedProjectPrefixes")};`,

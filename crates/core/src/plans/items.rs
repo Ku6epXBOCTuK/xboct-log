@@ -6,7 +6,7 @@ use crate::{
     AppError, Db, PlanId, PlanNoteId, Result, TaskKey, TaskUuid, TextRevision,
     common::{monotonic_now_iso, now_iso},
     fetch::fetch_by_id,
-    require_plan, resolve_task_id,
+    require_plan, require_version, resolve_task_id,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -291,13 +291,7 @@ pub async fn edit_plan_note(
         .edited_at
         .as_deref()
         .unwrap_or(current.created_at.as_str());
-    if let Some(expected) = expected_edited_at
-        && expected != version
-    {
-        return Err(AppError::conflict(format!(
-            "plan note {id} changed since {expected}"
-        )));
-    }
+    require_version(&format!("plan note {id}"), version, expected_edited_at)?;
     if current.body != body {
         let now = monotonic_now_iso(version);
         sqlx::query(

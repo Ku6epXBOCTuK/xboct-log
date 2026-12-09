@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::workspace::projects::{
     INBOX_PROJECT_ID, INBOX_PROJECT_PREFIX, RESERVED_PROJECT_PREFIXES,
 };
-use crate::{ClosedReason, Priority, Status};
+use crate::{ClosedReason, ConflictReason, Priority, Status};
 
 pub const BLOCKED_REASON_MAX_LENGTH: usize = 200;
 pub const CLIENT_HEADER: &str = "x-xboct-client";
@@ -19,6 +19,7 @@ pub struct ContractConstants {
     pub closed_statuses: Vec<&'static str>,
     pub default_statuses: Vec<&'static str>,
     pub status_by_reason: BTreeMap<&'static str, &'static str>,
+    pub conflict_reasons: BTreeMap<&'static str, &'static str>,
     pub priorities: Vec<&'static str>,
     pub priority_ranks: BTreeMap<&'static str, i64>,
     pub inbox_project_id: &'static str,
@@ -44,6 +45,10 @@ pub fn contract_constants() -> ContractConstants {
         status_by_reason: ClosedReason::ALL
             .into_iter()
             .map(|reason| (reason.as_str(), reason.status().as_str()))
+            .collect(),
+        conflict_reasons: ConflictReason::ALL
+            .into_iter()
+            .map(|reason| (reason.key(), reason.as_str()))
             .collect(),
         priorities: Priority::ALL.into_iter().map(Priority::as_str).collect(),
         priority_ranks: Priority::ALL
@@ -82,5 +87,11 @@ mod tests {
                 "{status} is not closed"
             );
         }
+    }
+
+    #[test]
+    fn conflict_reasons_publish_their_wire_values() {
+        let constants = contract_constants();
+        assert_eq!(constants.conflict_reasons["StaleVersion"], "stale_version");
     }
 }
