@@ -2582,7 +2582,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xboct-log-cli"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "axum",
  "chrono",
@@ -2600,7 +2600,7 @@ dependencies = [
 
 [[package]]
 name = "xboct-log-clipboard"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "arboard",
  "base64 0.23.1",
@@ -2609,7 +2609,7 @@ dependencies = [
 
 [[package]]
 name = "xboct-log-core"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "chrono",
  "icu_casemap",
@@ -2630,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "xboct-log-ops"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "chrono",
  "schemars",
@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "xboct-log-server"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -2669,7 +2669,7 @@ dependencies = [
 
 [[package]]
 name = "xboct-log-test-support"
-version = "0.21.0"
+version = "0.22.0"
 
 [[package]]
 name = "yoke"

@@ -2,6 +2,22 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.22.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/f5e29af4ac1a191b3e1a13c52356b7d7f7afb672..v0.22.0) - 2026-12-09
+#### Features
+- (**plans**) derive plan membership and order from task graph - ([bed2561](https://github.com/Ku6epXBOCTuK/xboct-log/commit/bed2561d8e1d6ba4bb496fd80f99aa1720553ceb)) - Ku6epXBOCTuK
+- (**projects**) give projects immutable ids and renameable slugs - ([eeef0b0](https://github.com/Ku6epXBOCTuK/xboct-log/commit/eeef0b08deafada09e8985d8b05fedb28cef5e44)) - Ku6epXBOCTuK
+#### Bug Fixes
+- (**core**) expose stale write reason across plans, notes and documents - ([e7d2e52](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e7d2e523eca104c2c1b91f800e0ff3b9947eff21)) - Ku6epXBOCTuK
+- (**tasks**) release blocked tasks with unknown previous status - ([44e1ce7](https://github.com/Ku6epXBOCTuK/xboct-log/commit/44e1ce7749dbfe7414e53219e8abdf83b9c67bae)) - Ku6epXBOCTuK
+#### Refactoring
+- (**core**) unify three state patch fields in PatchField - ([bb175b0](https://github.com/Ku6epXBOCTuK/xboct-log/commit/bb175b0819e151bd5eaefabeb4161fdf281f8e80)) - Ku6epXBOCTuK
+- (**mcp**) compose tool descriptions at build time - ([df2463f](https://github.com/Ku6epXBOCTuK/xboct-log/commit/df2463f4cf1f19d7c69b94dff4ae009d11e211c9)) - Ku6epXBOCTuK
+- (**mcp**) serve tool docs from one typed markdown registry - ([39d9ff2](https://github.com/Ku6epXBOCTuK/xboct-log/commit/39d9ff25b0ef293baeca87bc263c52a47fe45ffb)) - Ku6epXBOCTuK
+- (**ops**) remove duplicate deleted list operations - ([0d80086](https://github.com/Ku6epXBOCTuK/xboct-log/commit/0d800866f1814c2e6b69036a839988f4174775eb)) - Ku6epXBOCTuK
+- (**projects**) generate project ids in one place - ([c2ce25d](https://github.com/Ku6epXBOCTuK/xboct-log/commit/c2ce25db1d34865966219d088b2680ff2dcdd5a2)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.21.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/1eb5b76dfa0d88ab6623e3a6fb9f338baa945869..v0.21.0) - 2026-12-06
 #### Features
 - (**plans**) protect plan edits from stale writes - ([c19492f](https://github.com/Ku6epXBOCTuK/xboct-log/commit/c19492f8d4c3246bb399c3f86006aeb5f89c0fa7)) - Ku6epXBOCTuK
