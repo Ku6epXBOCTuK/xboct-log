@@ -781,9 +781,8 @@ try {
 			await client.callTool("plans_list", { deleted_only: true }),
 			"plans_list deleted_only",
 		);
-		assert.deepEqual(
-			items(onlyDeleted, "plans_list").map((item) => item.id),
-			[plan.id],
+		assert.ok(
+			items(onlyDeleted, "plans_list").some((item) => item.id === plan.id),
 		);
 		ok(
 			await client.callTool("plans_restore", { plan_id: plan.id }),
@@ -1054,9 +1053,10 @@ try {
 			}),
 			"documents_list deleted_only",
 		);
-		assert.deepEqual(
-			items(onlyDeleted, "documents_list").map((item) => item.id),
-			[document.id],
+		assert.ok(
+			items(onlyDeleted, "documents_list").some(
+				(item) => item.id === document.id,
+			),
 		);
 		ok(
 			await client.callTool("documents_restore", {

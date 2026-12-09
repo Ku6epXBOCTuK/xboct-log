@@ -22,8 +22,7 @@ export function newestSeed() {
 export function databaseArg(argv = process.argv) {
 	const flag = argv.find((arg) => arg.startsWith("--db="));
 	const value = flag?.slice("--db=".length) ?? process.env.E2E_SEED_DB;
-	if (value) return value;
-	return newestSeed();
+	return value || null;
 }
 
 export async function backupSeed(source, target, { checkpoint = false } = {}) {
