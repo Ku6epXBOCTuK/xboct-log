@@ -49,6 +49,14 @@ async fn database() -> Db {
             .await
             .unwrap();
     }
+    for assignee in ["Ivan"] {
+        sqlx::query("INSERT INTO assignees (name, created_at) VALUES (?, ?)")
+            .bind(assignee)
+            .bind("2026-01-01T00:00:00.000Z")
+            .execute(pool)
+            .await
+            .unwrap();
+    }
     let tasks = [
         (
             "t1",

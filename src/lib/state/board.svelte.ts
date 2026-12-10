@@ -17,6 +17,7 @@ import { createTaskStore } from "#lib/state/tasks/tasks.svelte.ts";
 import { createFilters } from "#lib/state/ui/filters.svelte.ts";
 import { createTheme, type ThemeName } from "#lib/state/ui/theme.svelte.ts";
 import { createUiStore } from "#lib/state/ui/ui.svelte.ts";
+import { createAssigneeStore } from "#lib/state/workspace/assignees.svelte.ts";
 import { createEpicProgress } from "#lib/state/workspace/epic-progress.svelte.ts";
 import { createProjectData } from "#lib/state/workspace/project-data.svelte.ts";
 import { createProjectStore } from "#lib/state/workspace/projects.svelte.ts";
@@ -50,6 +51,7 @@ function createBoardState(input: BoardInput) {
 	const projectData = createProjectData(data);
 	const epicProgress = createEpicProgress(data);
 	const tags = createTagStore(data);
+	const assignees = createAssigneeStore(data);
 	const comments = createCommentsStore(data);
 	const filters = createFilters(input.project);
 	const theme = createTheme(input.theme);
@@ -68,6 +70,7 @@ function createBoardState(input: BoardInput) {
 		projectData,
 		epicProgress,
 		tags,
+		assignees,
 		comments,
 		filters,
 		theme,
@@ -156,6 +159,7 @@ export function createBoard(input: BoardInput) {
 		projectData,
 		epicProgress,
 		tags,
+		assignees,
 		comments,
 		filters,
 		theme,
@@ -168,6 +172,7 @@ export function createBoard(input: BoardInput) {
 		projects: (force) => projects.load(force),
 		scopes: (force) => scopes.load(force),
 		tags: (force) => tags.load(force),
+		assignees: (force) => assignees.load(force),
 	};
 
 	async function loadWorkspace(): Promise<void> {
@@ -218,6 +223,7 @@ export function createBoard(input: BoardInput) {
 		projectData,
 		epicProgress,
 		tags,
+		assignees,
 		comments,
 		filters,
 		theme,

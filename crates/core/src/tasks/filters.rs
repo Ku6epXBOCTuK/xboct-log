@@ -3,7 +3,7 @@ use serde::Deserialize;
 
 use crate::{
     AppError, Limit, Offset, PlanIdRef, Result,
-    ids::{ProjectId, ScopeId, Seq, TagName, TaskKey},
+    ids::{AssigneeName, ProjectId, ScopeId, Seq, TagName, TaskKey},
     validate_limit, validate_offset,
 };
 
@@ -78,7 +78,7 @@ pub struct TaskFilters {
     #[schemars(
         description = "Filter by assignee: one name or a list of them, matched case-insensitively. Tasks without an assignee are not matched."
     )]
-    pub assignee: Option<OneOrList<String>>,
+    pub assignee: Option<OneOrList<AssigneeName>>,
     #[schemars(
         description = "Filter by due date: only tasks due strictly before this date (YYYY-MM-DD). Tasks without a due date are not matched."
     )]

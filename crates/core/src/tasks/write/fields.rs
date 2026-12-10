@@ -69,7 +69,7 @@ pub(crate) struct TaskColumns {
     pub source_file: Option<String>,
     pub tags: Vec<TagName>,
     pub estimate: Option<Estimate>,
-    pub assignee: Option<String>,
+    pub assignee: Option<AssigneeName>,
     pub due_at: Option<String>,
     pub blocked_reason: Option<String>,
     pub closed_at: Option<String>,

@@ -72,6 +72,7 @@ export const ENTITIES = [
 	"projects",
 	"scopes",
 	"tags",
+	"assignees",
 	"comments",
 ] as const;
 

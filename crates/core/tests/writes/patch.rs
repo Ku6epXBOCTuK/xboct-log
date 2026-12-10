@@ -66,7 +66,10 @@ async fn a_missing_field_keeps_its_value() {
         .expect("rename");
 
     assert_eq!(updated.task.title, "Renamed");
-    assert_eq!(updated.task.assignee.as_deref(), Some("Ada"));
+    assert_eq!(
+        updated.task.assignee.as_ref().map(|name| name.as_str()),
+        Some("Ada")
+    );
     assert!(updated.task.estimate.is_some());
 }
 

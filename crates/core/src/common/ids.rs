@@ -110,6 +110,27 @@ impl ProjectId {
 
 text_newtype!(TagName);
 text_newtype!(TaskKey, parse);
+
+const ASSIGNEE_NAME_MAX_LENGTH: usize = 120;
+
+text_newtype!(AssigneeName, parse);
+
+impl AssigneeName {
+    pub fn parse(value: &str) -> Result<Self, AppError> {
+        let name = value.trim();
+        if name.is_empty() {
+            return Err(AppError::validation("assignee name is empty"));
+        }
+        let length = name.chars().count();
+        if length > ASSIGNEE_NAME_MAX_LENGTH {
+            return Err(AppError::validation(format!(
+                "assignee name is too long: {length} characters, max {ASSIGNEE_NAME_MAX_LENGTH}"
+            )));
+        }
+        Ok(Self(name.to_owned()))
+    }
+}
+
 text_newtype!(DocumentKey);
 text_newtype!(PlanKey);
 text_newtype!(Prefix);

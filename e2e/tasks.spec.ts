@@ -32,6 +32,32 @@ test("a task is created from the new task form", async ({ page }) => {
 	await expect(page.getByText("Created through the UI").first()).toBeVisible();
 });
 
+test("an assignee is created and selected from the task form", async ({
+	page,
+}) => {
+	await page.goto(`/tasks/project/${f.project}`);
+	await page
+		.locator("header")
+		.getByRole("button", { name: "New task" })
+		.click();
+	await page.getByRole("button", { name: /Advanced/ }).click();
+	await page.locator('[data-role="assignee-manage"]').click();
+	const dialog = page.getByRole("dialog", { name: "Assignees" });
+	await expect(dialog).toBeVisible();
+	const name = `UI Artist ${suffix}`;
+	await dialog.getByLabel("New assignee name").fill(name);
+	await dialog.getByRole("button", { name: "Add", exact: true }).click();
+	await expect(dialog.getByLabel(`Rename ${name}`)).toHaveValue(name);
+	await dialog.getByRole("button", { name: "Close", exact: true }).click();
+	await expect(dialog).toBeHidden();
+
+	await page.getByRole("button", { name: "Assignee" }).click();
+	await page.getByRole("option", { name }).click();
+	await expect(page.getByRole("button", { name: "Assignee" })).toContainText(
+		name,
+	);
+});
+
 test("a task is closed and reopened from its panel", async ({ page }) => {
 	await page.goto(`/tasks/project/${f.project}`);
 	await page.locator(`[data-task-id="${created.closeable}"]`).click();

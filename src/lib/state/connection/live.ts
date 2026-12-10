@@ -14,12 +14,13 @@ const COUNTERS = "counters" as const;
 type Target = Entity | typeof COUNTERS;
 
 const DEPENDENCIES: Record<Entity, readonly Target[]> = {
-	tasks: ["plans", "projects", "scopes", "tags", COUNTERS],
+	tasks: ["plans", "projects", "scopes", "tags", "assignees", COUNTERS],
 	plans: [],
 	documents: ["plans"],
 	projects: ["tasks", COUNTERS],
 	scopes: ["tasks"],
 	tags: ["tasks"],
+	assignees: ["tasks"],
 	comments: [],
 };
 

@@ -1,3 +1,4 @@
+pub mod assignees;
 pub mod backups;
 pub mod hooks;
 pub mod plans;

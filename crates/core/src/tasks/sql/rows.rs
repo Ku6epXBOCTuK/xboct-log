@@ -1,5 +1,5 @@
 use super::*;
-use crate::PlanId;
+use crate::{AssigneeName, PlanId};
 
 pub(crate) fn row_to_task(
     row: TaskRow,
@@ -24,7 +24,7 @@ pub(crate) fn row_to_task(
         source_file: row.source_file,
         tags,
         estimate: row.estimate.as_deref().and_then(Estimate::from_db),
-        assignee: row.assignee,
+        assignee: row.assignee.map(AssigneeName::new),
         due_at: row.due_at,
         attachments_count: row.attachments_count,
         created_at: row.created_at,

@@ -207,6 +207,38 @@ try {
 		assert.equal(scope.name, "backend");
 	});
 
+	await check("assignees_create, list, rename and delete", async () => {
+		for (const name of ["me", "you"]) {
+			const assignee = ok(
+				await client.callTool("assignees_create", { name }),
+				"assignees_create",
+			);
+			assert.equal(assignee.name, name);
+		}
+		const listed = ok(
+			await client.callTool("assignees_list", {}),
+			"assignees_list",
+		);
+		assert.ok(listed.items.some((item) => item.name === "me"));
+		const temporary = ok(
+			await client.callTool("assignees_create", { name: "temp" }),
+			"assignees_create temp",
+		);
+		assert.equal(temporary.name, "temp");
+		const renamed = ok(
+			await client.callTool("assignees_rename", {
+				name: "temp",
+				new_name: "temp-2",
+			}),
+			"assignees_rename",
+		);
+		assert.equal(renamed.name, "temp-2");
+		ok(
+			await client.callTool("assignees_delete", { name: "temp-2" }),
+			"assignees_delete",
+		);
+	});
+
 	let root;
 	let child;
 	let epic;

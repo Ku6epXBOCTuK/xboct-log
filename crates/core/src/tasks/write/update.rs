@@ -128,7 +128,10 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         next.estimate = patch.estimate.get().cloned();
     }
     if patch.assignee.is_set() {
-        next.assignee = empty_to_null(patch.assignee.get().map(String::as_str));
+        next.assignee = match patch.assignee.get() {
+            Some(name) => Some(crate::resolve_assignee(db, name).await?),
+            None => None,
+        };
     }
     if let Some(is_epic) = patch.is_epic {
         if current.is_epic && !is_epic {
@@ -212,7 +215,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     update = update.bind(next.scope_id.map(ScopeId::get));
     update = update.bind(next.source_file.as_deref());
     update = update.bind(next.estimate.as_ref().map(|value| value.as_str()));
-    update = update.bind(next.assignee.as_deref());
+    update = update.bind(next.assignee.as_ref().map(AssigneeName::as_str));
     update = update.bind(next.due_at.as_deref());
     update = update.bind(next.blocked_reason.as_deref());
     update = update.bind(next.closed_at.as_deref());

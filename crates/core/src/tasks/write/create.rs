@@ -19,7 +19,7 @@ pub struct PreparedTask {
     pub source_file: Option<String>,
     pub tags: Vec<TagName>,
     pub estimate: Option<Estimate>,
-    pub assignee: Option<String>,
+    pub assignee: Option<AssigneeName>,
     pub due_at: Option<String>,
     pub blocked_reason: Option<String>,
     pub closed_at: Option<String>,
@@ -46,7 +46,10 @@ pub async fn prepare_task(db: &Db, input: NewTask) -> Result<PreparedTask> {
             .and_then(|value| value.as_deref()),
     );
     let estimate = input.estimate.flatten();
-    let assignee = empty_to_null(input.assignee.as_ref().and_then(|value| value.as_deref()));
+    let assignee = match input.assignee.as_ref().and_then(Option::as_ref) {
+        Some(name) => Some(crate::resolve_assignee(db, name).await?),
+        None => None,
+    };
     let epic_id = input.epic_id.as_ref().and_then(|value| value.as_ref());
     let resolved_epic = match epic_id {
         Some(epic) => {
@@ -119,7 +122,7 @@ async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<
     .bind(task.scope_id)
     .bind(task.source_file.as_deref())
     .bind(task.estimate.as_ref().map(|value| value.as_str()))
-    .bind(task.assignee.as_deref())
+    .bind(task.assignee.as_ref().map(AssigneeName::as_str))
     .bind(task.due_at.as_deref())
     .bind(task.blocked_reason.as_deref())
     .bind(now)

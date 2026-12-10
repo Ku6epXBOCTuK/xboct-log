@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crate::common::{PlanRef, Status};
-use crate::ids::{PlanId, ProjectId, ScopeId, Seq, TagName, TaskKey};
+use crate::ids::{AssigneeName, PlanId, ProjectId, ScopeId, Seq, TagName, TaskKey};
 use crate::{AppError, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -138,7 +138,7 @@ pub struct Task {
     pub source_file: Option<String>,
     pub tags: Vec<TagName>,
     pub estimate: Option<Estimate>,
-    pub assignee: Option<String>,
+    pub assignee: Option<AssigneeName>,
     pub due_at: Option<String>,
     pub attachments_count: i64,
     pub created_at: String,
@@ -191,7 +191,7 @@ pub struct TaskView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub estimate: Option<Estimate>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub assignee: Option<String>,
+    pub assignee: Option<AssigneeName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

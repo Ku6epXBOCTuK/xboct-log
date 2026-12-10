@@ -18,6 +18,7 @@ mod middleware;
 pub mod records;
 pub mod schema;
 pub mod validation;
+pub use entities::assignees;
 pub use entities::backups;
 pub use entities::plans;
 pub use entities::projects;
@@ -400,6 +401,9 @@ macro_rules! ops {
 	};
 }
 
+pub use entities::assignees::{
+    AssigneesCreate, AssigneesDelete, AssigneesList, AssigneesRename, DeleteInput, DeleteOutput,
+};
 pub use entities::backups::{BackupCreate, BackupListOp, BackupsInspect, BackupsRestore};
 pub use entities::hooks::{HookClose, HookCloseInput, TaskRef};
 pub use entities::plans::{
@@ -492,6 +496,10 @@ crate::ops![
     TagsCreate,
     TagsUpdate,
     TagsRename,
+    AssigneesList,
+    AssigneesCreate,
+    AssigneesRename,
+    AssigneesDelete,
     PlansList,
     PlansGet,
     PlansCreate,

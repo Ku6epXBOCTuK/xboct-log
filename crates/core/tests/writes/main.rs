@@ -18,6 +18,15 @@ async fn open() -> Db {
             .await
             .expect("tag");
     }
+    for assignee in ["Ada", "Grace"] {
+        sqlx::query(
+            "INSERT INTO assignees (name, created_at) VALUES (?, '2026-01-01T00:00:00.000Z')",
+        )
+        .bind(assignee)
+        .execute(db.pool())
+        .await
+        .expect("assignee");
+    }
     db
 }
 

@@ -414,6 +414,11 @@ async fn seeded_task(ctx: &Ctx) -> serde_json::Value {
         .execute(ctx.db.pool())
         .await
         .unwrap();
+    for name in ["Ada", "Grace"] {
+        dispatch(ctx, "assignees_create", json!({"name": name}))
+            .await
+            .expect("assignee");
+    }
     dispatch(
         ctx,
         "tasks_create",

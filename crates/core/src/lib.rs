@@ -14,6 +14,23 @@ mod sql;
 pub mod tasks;
 pub mod workspace;
 
+pub(crate) const ASSIGNEES_CREATE_DESCRIPTION: &str = concat!(
+    "Name of an existing assignee: ",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/rules/assignees.md"
+    )),
+    " null leaves the task unassigned."
+);
+pub(crate) const ASSIGNEES_UPDATE_DESCRIPTION: &str = concat!(
+    "Name of an existing assignee: ",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/rules/assignees.md"
+    )),
+    " null clears the assignee."
+);
+
 pub(crate) const RULE_SOURCE_FILE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/docs/rules/source-file.md"
@@ -38,6 +55,10 @@ pub use activity::{ActivityEntry, EntityId, prune_activity, record_activity};
 pub use activity_read::{
     ActivityEntity, ActivityItem, ActivityPage, ActivitySearch, HistoryItem, HistoryPage,
     list_activity, search_activity, validate_activity_search,
+};
+pub use assignees::{
+    AssigneeRecord, create_assignee, delete_assignee, find_assignee, list_assignees,
+    rename_assignee, resolve_assignee, validate_assignee,
 };
 pub use attachments::{
     ATTACHMENT_PURGE_KEEP_DAYS, Attachment, AttachmentCheck, DeletedAttachment,
@@ -81,8 +102,9 @@ pub use error::{AppError, AppErrorKind, ConflictReason, ErrorStatus, Result, req
 pub use events::{ActivitySource, ChangeEvent, Entity, Events, entity_of};
 pub use idempotency::{IdempotencyKey, find_fresh, fingerprint, store};
 pub use ids::{
-    AttachmentId, CommentId, DocumentId, DocumentIdRef, DocumentKey, PlanId, PlanIdRef, PlanKey,
-    PlanNoteId, Prefix, ProjectId, ScopeId, Seq, TagName, TaskKey, TaskOrd, TaskUuid,
+    AssigneeName, AttachmentId, CommentId, DocumentId, DocumentIdRef, DocumentKey, PlanId,
+    PlanIdRef, PlanKey, PlanNoteId, Prefix, ProjectId, ScopeId, Seq, TagName, TaskKey, TaskOrd,
+    TaskUuid,
 };
 pub use media::{
     AttachmentContents, AttachmentFormat, AttachmentKind, attachment_format, read_attachment_file,
@@ -140,6 +162,7 @@ pub use tasks::{
     remove_blocker, remove_link, resolve_task_id, resolve_task_id_any, restore_task, task_options,
     task_stats, update_task, update_task_detailed, warnings_for,
 };
+pub use workspace::assignees;
 pub use workspace::comments;
 pub use workspace::projects;
 pub use workspace::scheduler;

@@ -21,6 +21,16 @@ export interface TasksByIds {
 	missing: string[];
 }
 
+export interface AssigneeRecord {
+	name: string;
+	created_at: string;
+	tasks: number;
+}
+
+export interface DeleteAssigneeOutcome {
+	name: string;
+}
+
 export interface TagCount {
 	tag: string;
 	count: number;

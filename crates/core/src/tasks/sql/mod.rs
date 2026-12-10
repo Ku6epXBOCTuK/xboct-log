@@ -202,7 +202,7 @@ fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
             .clone()
             .into_vec()
             .into_iter()
-            .map(|value| value.to_lowercase())
+            .map(|value| value.as_str().to_lowercase())
             .collect();
         push_in_text(qb, "ULOWER(tasks.assignee)", &values);
     }

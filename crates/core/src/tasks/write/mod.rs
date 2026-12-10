@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 
-use crate::ids::{CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
+use crate::ids::{AssigneeName, CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
 use crate::{AppError, Db, Overlay, PatchField, Result};
 
 use super::model::{
@@ -18,6 +18,42 @@ use super::sql::{count_epic_children_by_status, task_by_key};
 
 pub use crate::BLOCKED_REASON_MAX_LENGTH;
 const REVISION_MERGE_MS: i64 = 30 * 60_000;
+
+fn deserialize_new_assignee<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<AssigneeName>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<Option<String>>::deserialize(deserializer)?;
+    Ok(match raw {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(value)) if value.trim().is_empty() => Some(None),
+        Some(Some(value)) => Some(Some(
+            AssigneeName::parse(&value).map_err(serde::de::Error::custom)?,
+        )),
+    })
+}
+
+fn deserialize_assignee_patch<'de, D>(
+    deserializer: D,
+) -> std::result::Result<PatchField<AssigneeName>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    let Some(raw) = raw else {
+        return Ok(PatchField::Null);
+    };
+    let value = raw.trim();
+    if value.is_empty() {
+        return Ok(PatchField::Null);
+    }
+    Ok(PatchField::Value(
+        AssigneeName::parse(value).map_err(serde::de::Error::custom)?,
+    ))
+}
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -63,10 +99,10 @@ pub struct NewTask {
     #[serde(default)]
     pub estimate: Option<Option<Estimate>>,
     #[schemars(
-        description = "Person responsible for the task, a free-form name. null leaves the task unassigned."
+        description = crate::ASSIGNEES_CREATE_DESCRIPTION
     )]
-    #[serde(default)]
-    pub assignee: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_new_assignee")]
+    pub assignee: Option<Option<AssigneeName>>,
     #[schemars(
         description = "Due date of the task as YYYY-MM-DD; a full ISO timestamp is accepted and cut to the day. null leaves the task without a due date."
     )]
@@ -123,10 +159,10 @@ pub struct TaskPatch {
     #[serde(default)]
     pub estimate: PatchField<Estimate>,
     #[schemars(
-        description = "Person responsible for the task, a free-form name. null clears the assignee."
+        description = crate::ASSIGNEES_UPDATE_DESCRIPTION
     )]
-    #[serde(default)]
-    pub assignee: PatchField<String>,
+    #[serde(default, deserialize_with = "deserialize_assignee_patch")]
+    pub assignee: PatchField<AssigneeName>,
     #[schemars(
         description = "Due date of the task as YYYY-MM-DD; a full ISO timestamp is accepted and cut to the day. null clears the due date."
     )]
