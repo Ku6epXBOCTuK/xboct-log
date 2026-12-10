@@ -40,18 +40,20 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
             )));
         }
     }
-    let mut changes: Vec<Change> = Vec::new();
-    let mut sets: Vec<String> = Vec::new();
-    let mut params: Vec<Option<String>> = Vec::new();
-    let now = now_iso();
 
-    let push_text = |sets: &mut Vec<String>,
-                     params: &mut Vec<Option<String>>,
-                     sql: &str,
-                     value: Option<String>| {
-        sets.push(sql.to_string());
-        params.push(value);
-    };
+    let now = now_iso();
+    let (blocked_from_status, auto_closed): (Option<String>, i64) = sqlx::query_as(
+        "SELECT blocked_from_status, auto_closed FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+    )
+    .bind(target.as_str())
+    .fetch_one(db.pool())
+    .await?;
+    let mut before = TaskColumns::from(&current);
+    before.blocked_from_status = blocked_from_status;
+    before.auto_closed = auto_closed != 0;
+    let mut next = before.clone();
+    next.updated_at = now.clone();
+    let status_touched = patch.status.is_some() || patch.closed_reason.get().is_some();
 
     let next_epic_id = patch.epic_id.get().or(current.epic_id.as_ref());
     let fields = NormalizedTaskFields::from_values(TaskFieldValues {
@@ -63,44 +65,23 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         epic_id: next_epic_id,
     })?;
 
-    if patch.title.is_some() {
-        push_text(
-            &mut sets,
-            &mut params,
-            "title = ?",
-            Some(fields.title.clone()),
-        );
-        if fields.title != current.title {
-            changes.push(change(
-                "title",
-                json!(current.title),
-                json!(fields.title.as_str()),
-            ));
-        }
+    next.title = fields.title;
+    if fields.due_at.is_set() {
+        next.due_at = fields.due_at.get().cloned();
     }
-    let description_changed = match &patch.description {
-        Some(description) => {
-            push_text(
-                &mut sets,
-                &mut params,
-                "description = ?",
-                Some(description.clone()),
-            );
-            description != current.description.as_deref().unwrap_or_default()
-        }
-        None => false,
-    };
+    if fields.blocked_reason.is_set() {
+        next.blocked_reason = fields.blocked_reason.get().cloned();
+    }
+    if let Some(description) = &patch.description {
+        next.description = description.clone();
+    }
 
-    if patch.status.is_some() || patch.closed_reason.get().is_some() {
-        push_text(
-            &mut sets,
-            &mut params,
-            "status = ?",
-            Some(next_status.as_str().to_string()),
-        );
-        if next_status != current.status {
-            sets.push("auto_closed = 0".to_string());
-            changes.push(change("status", json!(current.status), json!(next_status)));
+    if status_touched {
+        next.status = next_status;
+        if next_status.is_closed() && current.closed_at.is_none() {
+            next.closed_at = Some(now.clone());
+        } else if !next_status.is_closed() {
+            next.closed_at = None;
         }
         if next_status == Status::Blocked {
             if current.status != Status::Blocked {
@@ -109,27 +90,19 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
                 } else {
                     None
                 };
-                push_text(&mut sets, &mut params, "blocked_from_status = ?", previous);
+                next.blocked_from_status = previous;
             }
         } else {
-            sets.push("blocked_from_status = NULL".to_string());
-            if let Some(reason) = &current.blocked_reason
-                && !patch.blocked_reason.is_set()
-            {
-                sets.push("blocked_reason = NULL".to_string());
-                changes.push(change("blocked_reason", json!(reason), Value::Null));
+            next.blocked_from_status = None;
+            if current.blocked_reason.is_some() && !patch.blocked_reason.is_set() {
+                next.blocked_reason = None;
             }
+        }
+        if next_status != current.status {
+            next.auto_closed = false;
         }
     }
 
-    let closed_at = if next_status.is_closed() {
-        (current.closed_at.is_none()).then(|| Some(now.clone()))
-    } else {
-        current.closed_at.is_some().then_some(None)
-    };
-    if let Some(closed_at) = closed_at {
-        push_text(&mut sets, &mut params, "closed_at = ?", closed_at);
-    }
     let next_closed_reason = if !next_status.is_closed() {
         Some(None)
     } else if patch.status.is_some_and(|status| status != current.status)
@@ -144,71 +117,18 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     } else {
         None
     };
-    if let Some(reason) = next_closed_reason
-        && reason != current.closed_reason
-    {
-        push_text(&mut sets, &mut params, "closed_reason = ?", reason.clone());
-        changes.push(change(
-            "closed_reason",
-            json!(current.closed_reason),
-            json!(reason),
-        ));
-    }
-
-    if fields.blocked_reason.is_set() {
-        let blocked_reason = fields.blocked_reason.get().cloned();
-        if blocked_reason != current.blocked_reason {
-            push_text(
-                &mut sets,
-                &mut params,
-                "blocked_reason = ?",
-                blocked_reason.clone(),
-            );
-            changes.push(change(
-                "blocked_reason",
-                json!(current.blocked_reason),
-                json!(blocked_reason),
-            ));
-        }
+    if let Some(reason) = next_closed_reason {
+        next.closed_reason = reason;
     }
 
     if let Some(priority) = patch.priority {
-        push_text(
-            &mut sets,
-            &mut params,
-            "priority = ?",
-            Some(priority.as_str().to_string()),
-        );
-        if priority != current.priority {
-            changes.push(change("priority", json!(current.priority), json!(priority)));
-        }
+        next.priority = priority;
     }
     if patch.estimate.is_set() {
-        let next = patch.estimate.get().map(|value| value.as_str());
-        push_text(
-            &mut sets,
-            &mut params,
-            "estimate = ?",
-            next.map(str::to_string),
-        );
-        let was = current.estimate.as_ref().map(|value| value.as_str());
-        if next != was {
-            changes.push(change("estimate", json!(was), json!(next)));
-        }
+        next.estimate = patch.estimate.get().cloned();
     }
     if patch.assignee.is_set() {
-        let assignee = empty_to_null(patch.assignee.get().map(String::as_str));
-        push_text(&mut sets, &mut params, "assignee = ?", assignee.clone());
-        if assignee != current.assignee {
-            changes.push(change("assignee", json!(current.assignee), json!(assignee)));
-        }
-    }
-    if fields.due_at.is_set() {
-        let due_at = fields.due_at.get().cloned();
-        push_text(&mut sets, &mut params, "due_at = ?", due_at.clone());
-        if due_at != current.due_at {
-            changes.push(change("due_at", json!(current.due_at), json!(due_at)));
-        }
+        next.assignee = empty_to_null(patch.assignee.get().map(String::as_str));
     }
     if let Some(is_epic) = patch.is_epic {
         if current.is_epic && !is_epic {
@@ -224,44 +144,13 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
                 )));
             }
         }
-        push_text(
-            &mut sets,
-            &mut params,
-            "is_epic = ?",
-            Some(i64::from(is_epic).to_string()),
-        );
-        if is_epic != current.is_epic {
-            changes.push(change("is_epic", json!(current.is_epic), json!(is_epic)));
-        }
+        next.is_epic = is_epic;
     }
-
-    let mut next_tags: Option<Vec<TagName>> = None;
-    if let Some(tags) = &patch.tags {
-        let tags = normalize_tags(Some(tags));
-        crate::tags::validate_tags(db, &tags).await?;
-        let unchanged = tags.len() == current.tags.len()
-            && tags
-                .iter()
-                .all(|tag| current.tags.iter().any(|known| known == tag));
-        if !unchanged {
-            let mut sorted = tags.clone();
-            sorted.sort();
-            changes.push(change("tags", json!(current.tags), json!(sorted)));
-        }
-        next_tags = Some(tags);
-    }
-
     if patch.source_file.is_set() {
-        push_text(
-            &mut sets,
-            &mut params,
-            "source_file = ?",
-            empty_to_null(patch.source_file.get().map(String::as_str)),
-        );
+        next.source_file = empty_to_null(patch.source_file.get().map(String::as_str));
     }
-
     if patch.epic_id.is_set() {
-        let resolved = match patch.epic_id.get() {
+        next.epic_id = match patch.epic_id.get() {
             Some(epic) => Some(
                 resolve_epic_id(
                     db,
@@ -273,19 +162,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
             ),
             None => None,
         };
-        push_text(
-            &mut sets,
-            &mut params,
-            "epic_id = (SELECT task_id FROM task_keys WHERE key = ?)",
-            resolved.as_ref().map(|key| key.as_str().to_string()),
-        );
-        let was = current.epic_id.as_ref().map(TaskKey::as_str);
-        let next = resolved.as_ref().map(TaskKey::as_str);
-        if was != next {
-            changes.push(change("epic_id", json!(was), json!(next)));
-        }
     }
-
     if patch.scope_id.is_set() || patch.scope.is_set() {
         let scope_id = resolve_scope_ref(
             db,
@@ -294,19 +171,15 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
             current.project_id.as_str(),
         )
         .await?;
-        let scope_id = scope_id.map(ScopeId::from);
-        push_text(
-            &mut sets,
-            &mut params,
-            "scope_id = ?",
-            scope_id.map(|value| value.get().to_string()),
-        );
-        if scope_id != current.scope_id {
-            changes.push(change("scope_id", json!(current.scope_id), json!(scope_id)));
-        }
+        next.scope_id = scope_id.map(ScopeId::from);
+    }
+    if let Some(tags) = &patch.tags {
+        let tags = normalize_tags(Some(tags));
+        crate::tags::validate_tags(db, &tags).await?;
+        next.tags = tags;
     }
 
-    push_text(&mut sets, &mut params, "updated_at = ?", Some(now.clone()));
+    let description_changed = TaskColumns::diff(&before, &next).description_changed;
 
     let closed_now = patch.status.is_some_and(Status::is_closed) && !current.status.is_closed();
     let reopened_now =
@@ -327,24 +200,36 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         .await?;
     }
     let mut tx = db.begin().await?;
-    let sql = format!(
-        "UPDATE tasks SET {} WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
-        sets.join(", ")
+    let mut update = sqlx::query(
+        "UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, is_epic = ?, epic_id = (SELECT task_id FROM task_keys WHERE key = ?), scope_id = ?, source_file = ?, estimate = ?, assignee = ?, due_at = ?, blocked_reason = ?, closed_at = ?, closed_reason = ?, blocked_from_status = ?, auto_closed = ?, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
     );
-    let mut update = sqlx::query(sqlx::AssertSqlSafe(sql));
-    for param in &params {
-        update = update.bind(param.clone());
-    }
+    update = update.bind(next.title.as_str());
+    update = update.bind(next.description.as_str());
+    update = update.bind(next.status.as_str());
+    update = update.bind(next.priority.as_str());
+    update = update.bind(i64::from(next.is_epic));
+    update = update.bind(next.epic_id.as_ref().map(TaskKey::as_str));
+    update = update.bind(next.scope_id.map(ScopeId::get));
+    update = update.bind(next.source_file.as_deref());
+    update = update.bind(next.estimate.as_ref().map(|value| value.as_str()));
+    update = update.bind(next.assignee.as_deref());
+    update = update.bind(next.due_at.as_deref());
+    update = update.bind(next.blocked_reason.as_deref());
+    update = update.bind(next.closed_at.as_deref());
+    update = update.bind(next.closed_reason.as_deref());
+    update = update.bind(next.blocked_from_status.as_deref());
+    update = update.bind(i64::from(next.auto_closed));
+    update = update.bind(next.updated_at.as_str());
     update.bind(target.as_str()).execute(&mut *tx).await?;
 
-    if let Some(tags) = &next_tags {
+    if patch.tags.is_some() {
         sqlx::query(
             "DELETE FROM task_tags WHERE task_id = (SELECT task_id FROM task_keys WHERE key = ?)",
         )
         .bind(target.as_str())
         .execute(&mut *tx)
         .await?;
-        for tag in tags {
+        for tag in &next.tags {
             sqlx::query(
                 "INSERT INTO task_tags (task_id, tag) SELECT id, ? FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
             )
@@ -363,16 +248,11 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     } else {
         &affected[1..]
     };
-    let mut shifts = sync_blocking_status(&mut tx, checked).await?;
+    let shifts = sync_blocking_status(&mut tx, checked).await?;
     tx.commit().await?;
 
-    let mut changes = changes;
-    if let Some(index) = shifts.iter().position(|shift| shift.task_id == target) {
-        let shift = shifts.remove(index);
-        if let Some(change) = changes.iter_mut().find(|change| change.field == "status") {
-            change.to = json!(shift.to);
-        }
-    }
+    let task = read_task(db, &target).await?;
+    let changes = TaskColumns::diff(&before, &TaskColumns::from(&task)).changes;
 
     let closed_epic = if closed_now {
         auto_close_epic(db, &target, &now).await?
@@ -385,7 +265,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         None
     };
     Ok(UpdateOutcome {
-        task: read_task(db, &target).await?,
+        task,
         changes,
         released: shifts_to_released(shifts),
         closed_epic,

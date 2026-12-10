@@ -11,7 +11,7 @@ use crate::{AppError, Db, Overlay, PatchField, Result};
 
 use super::model::{
     Change, Closed, ClosedReason, Created, Deleted, Estimate, Priority, ReleasedLink, Status, Task,
-    Updated,
+    TaskField, Updated,
 };
 use super::resolve::{resolve_epic_id, resolve_scope_ref};
 use super::sql::{count_epic_children_by_status, task_by_key};
@@ -219,12 +219,8 @@ pub fn normalize_tags(tags: Option<&[TagName]>) -> Vec<TagName> {
 
 pub use crate::common::now_iso;
 
-fn change(field: &str, from: Value, to: Value) -> Change {
-    Change {
-        field: field.to_string(),
-        from,
-        to,
-    }
+fn change(field: TaskField, from: Value, to: Value) -> Change {
+    Change { field, from, to }
 }
 
 async fn project_prefix(db: &Db, project_id: &str) -> Result<Option<String>> {
@@ -309,7 +305,7 @@ mod lifecycle;
 mod status;
 mod update;
 pub use create::{PreparedTask, create_task, prepare_task};
-pub(crate) use fields::{NormalizedTaskFields, TaskFieldValues};
+pub(crate) use fields::{NormalizedTaskFields, TaskColumns, TaskFieldValues};
 pub use lifecycle::{
     close_task, close_task_detailed, delete_task, move_task, restore_task, update_task,
 };

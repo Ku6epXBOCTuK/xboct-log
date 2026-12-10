@@ -298,9 +298,82 @@ pub struct TaskList {
     pub next_offset: Option<i64>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename_all = "snake_case")]
+pub enum TaskField {
+    Title,
+    Description,
+    Status,
+    Priority,
+    IsEpic,
+    EpicId,
+    ScopeId,
+    SourceFile,
+    Tags,
+    Estimate,
+    Assignee,
+    DueAt,
+    ClosedAt,
+    ClosedReason,
+    BlockedReason,
+    BlockedBy,
+    RelatesTo,
+    Duplicates,
+    DeletedAt,
+}
+
+impl TaskField {
+    pub const ALL: &[Self] = &[
+        Self::Title,
+        Self::Description,
+        Self::Status,
+        Self::Priority,
+        Self::IsEpic,
+        Self::EpicId,
+        Self::ScopeId,
+        Self::SourceFile,
+        Self::Tags,
+        Self::Estimate,
+        Self::Assignee,
+        Self::DueAt,
+        Self::ClosedAt,
+        Self::ClosedReason,
+        Self::BlockedReason,
+        Self::BlockedBy,
+        Self::RelatesTo,
+        Self::Duplicates,
+        Self::DeletedAt,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Description => "description",
+            Self::Status => "status",
+            Self::Priority => "priority",
+            Self::IsEpic => "is_epic",
+            Self::EpicId => "epic_id",
+            Self::ScopeId => "scope_id",
+            Self::SourceFile => "source_file",
+            Self::Tags => "tags",
+            Self::Estimate => "estimate",
+            Self::Assignee => "assignee",
+            Self::DueAt => "due_at",
+            Self::ClosedAt => "closed_at",
+            Self::ClosedReason => "closed_reason",
+            Self::BlockedReason => "blocked_reason",
+            Self::BlockedBy => "blocked_by",
+            Self::RelatesTo => "relates_to",
+            Self::Duplicates => "duplicates",
+            Self::DeletedAt => "deleted_at",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Change {
-    pub field: String,
+    pub field: TaskField,
     pub from: Value,
     pub to: Value,
 }

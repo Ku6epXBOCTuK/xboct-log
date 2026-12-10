@@ -108,7 +108,10 @@ pub fn entity(
 }
 
 pub fn change_fields(changes: &[xboct_log_core::Change]) -> Vec<String> {
-    changes.iter().map(|change| change.field.clone()).collect()
+    changes
+        .iter()
+        .map(|change| change.field.as_str().to_string())
+        .collect()
 }
 
 pub fn values(changes: &[xboct_log_core::Change]) -> Vec<Value> {
@@ -149,7 +152,7 @@ pub fn released(links: &[ReleasedLink]) -> Vec<ActivityEntry> {
             let fields = link
                 .changes
                 .iter()
-                .map(|change| change.field.clone())
+                .map(|change| change.field.as_str().to_string())
                 .collect::<Vec<_>>();
             ActivityEntry::task(link.task_id.clone(), fields, changes)
         })

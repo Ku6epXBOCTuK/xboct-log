@@ -43,6 +43,7 @@ async fn an_explicit_null_clears_string_enum_and_date_fields() {
     assert!(fields.contains(&"assignee"), "{fields:?}");
     assert!(fields.contains(&"estimate"), "{fields:?}");
     assert!(fields.contains(&"due_at"), "{fields:?}");
+    assert!(fields.contains(&"source_file"), "{fields:?}");
 }
 
 #[tokio::test]

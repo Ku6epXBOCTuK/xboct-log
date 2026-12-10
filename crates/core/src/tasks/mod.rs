@@ -18,7 +18,8 @@ pub use links::{
 };
 pub use model::{
     BlockingInfo, Change, Closed, ClosedReason, Created, Deleted, EpicSummary, Estimate, Linked,
-    Priority, ReleasedLink, Status, Task, TaskList, TaskListEntry, TaskStats, TaskView, Updated,
+    Priority, ReleasedLink, Status, Task, TaskField, TaskList, TaskListEntry, TaskStats, TaskView,
+    Updated,
 };
 pub use resolve::{resolve_task_id, resolve_task_id_any};
 pub use sql::{count_epic_children_by_status, get_task, list_tasks};

@@ -97,7 +97,11 @@ pub(crate) fn shifts_to_released(shifts: Vec<StatusShift>) -> Vec<ReleasedLink> 
         .into_iter()
         .map(|shift| ReleasedLink {
             task_id: shift.task_id,
-            changes: vec![change("status", json!(shift.from), json!(shift.to))],
+            changes: vec![change(
+                TaskField::Status,
+                json!(shift.from),
+                json!(shift.to),
+            )],
         })
         .collect()
 }

@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use xboct_log_core::{
     AppError, Change, Closed, ClosedReason, Created, Deleted, FieldSelection, IdempotencyKey,
-    Linked, NewTask, OpName, ProjectId, ReleasedLink, Result, RevisionsPage, Task, TaskKey,
-    TaskList, TaskMany, TaskPatch, TaskStats, Updated, close_task, close_task_detailed,
+    Linked, NewTask, OpName, ProjectId, ReleasedLink, Result, RevisionsPage, Task, TaskField,
+    TaskKey, TaskList, TaskMany, TaskPatch, TaskStats, Updated, close_task, close_task_detailed,
     count_epic_children_by_status, create_task, get_task, list_tasks, update_task, validate_limit,
     validate_offset, warnings_for,
 };

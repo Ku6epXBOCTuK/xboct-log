@@ -7,7 +7,7 @@ use sqlx::SqliteConnection;
 use crate::ids::{TaskKey, TaskUuid};
 use crate::{AppError, Db, Result};
 
-use super::model::{Change, ReleasedLink, Task};
+use super::model::{Change, ReleasedLink, Task, TaskField};
 use super::resolve::resolve_task_id;
 use super::sql::get_task;
 use super::write::{StatusShift, blocking_downstream, shifts_to_released, sync_blocking_status};
@@ -261,23 +261,19 @@ pub async fn remove_blocker(
     remove_link(db, LinkType::Blocks, blocker_key, blocked_key).await
 }
 
-pub fn link_changes(before: &Task, after: &Task, field: &str) -> Vec<Change> {
+pub fn link_changes(before: &Task, after: &Task, field: TaskField) -> Vec<Change> {
     let (from, to) = match field {
-        "relates_to" => (json!(before.relates_to), json!(after.relates_to)),
-        "duplicates" => (json!(before.duplicates), json!(after.duplicates)),
+        TaskField::RelatesTo => (json!(before.relates_to), json!(after.relates_to)),
+        TaskField::Duplicates => (json!(before.duplicates), json!(after.duplicates)),
         _ => (json!(before.blocked_by), json!(after.blocked_by)),
     };
     let mut changes = Vec::new();
     if from != to {
-        changes.push(Change {
-            field: field.to_string(),
-            from,
-            to,
-        });
+        changes.push(Change { field, from, to });
     }
     if before.status != after.status {
         changes.push(Change {
-            field: "status".to_string(),
+            field: TaskField::Status,
             from: json!(before.status),
             to: json!(after.status),
         });

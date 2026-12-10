@@ -51,16 +51,18 @@ impl Op for TasksAddLink {
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let field = match input.link_type {
-            LinkKindInput::RelatesTo => "relates_to",
-            LinkKindInput::Duplicates => "duplicates",
+            LinkKindInput::RelatesTo => TaskField::RelatesTo,
+            LinkKindInput::Duplicates => TaskField::Duplicates,
         };
         crate::change(
             async {
                 let before = get_task(&ctx.db, input.task_id.as_str()).await?;
                 let (kind, field) = match input.link_type {
-                    LinkKindInput::RelatesTo => (xboct_log_core::LinkType::RelatesTo, "relates_to"),
+                    LinkKindInput::RelatesTo => {
+                        (xboct_log_core::LinkType::RelatesTo, TaskField::RelatesTo)
+                    }
                     LinkKindInput::Duplicates => {
-                        (xboct_log_core::LinkType::Duplicates, "duplicates")
+                        (xboct_log_core::LinkType::Duplicates, TaskField::Duplicates)
                     }
                 };
                 xboct_log_core::add_link(
@@ -77,7 +79,7 @@ impl Op for TasksAddLink {
             move |output| {
                 let activity = vec![crate::effects::task(
                     output.task.id.clone(),
-                    crate::effects::strings(&[field]),
+                    crate::effects::strings(&[field.as_str()]),
                     crate::effects::values(&output.changes),
                 )];
                 Ok(crate::Change::changed(
@@ -104,16 +106,18 @@ impl Op for TasksRemoveLink {
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
         let field = match input.link_type {
-            LinkKindInput::RelatesTo => "relates_to",
-            LinkKindInput::Duplicates => "duplicates",
+            LinkKindInput::RelatesTo => TaskField::RelatesTo,
+            LinkKindInput::Duplicates => TaskField::Duplicates,
         };
         crate::change(
             async {
                 let before = get_task(&ctx.db, input.task_id.as_str()).await?;
                 let (kind, field) = match input.link_type {
-                    LinkKindInput::RelatesTo => (xboct_log_core::LinkType::RelatesTo, "relates_to"),
+                    LinkKindInput::RelatesTo => {
+                        (xboct_log_core::LinkType::RelatesTo, TaskField::RelatesTo)
+                    }
                     LinkKindInput::Duplicates => {
-                        (xboct_log_core::LinkType::Duplicates, "duplicates")
+                        (xboct_log_core::LinkType::Duplicates, TaskField::Duplicates)
                     }
                 };
                 xboct_log_core::remove_link(
@@ -130,7 +134,7 @@ impl Op for TasksRemoveLink {
             move |output| {
                 let activity = vec![crate::effects::task(
                     output.task.id.clone(),
-                    crate::effects::strings(&[field]),
+                    crate::effects::strings(&[field.as_str()]),
                     crate::effects::values(&output.changes),
                 )];
                 Ok(crate::Change::changed(
@@ -166,7 +170,7 @@ impl Op for TasksAddBlocker {
                 )
                 .await?;
                 let after = get_task(&ctx.db, input.task_id.as_str()).await?;
-                let changes = xboct_log_core::link_changes(&before, &after, "blocked_by");
+                let changes = xboct_log_core::link_changes(&before, &after, TaskField::BlockedBy);
                 let released = released
                     .into_iter()
                     .filter(|link| link.task_id != input.task_id)
@@ -213,7 +217,7 @@ impl Op for TasksRemoveBlocker {
                 )
                 .await?;
                 let after = get_task(&ctx.db, input.task_id.as_str()).await?;
-                let changes = xboct_log_core::link_changes(&before, &after, "blocked_by");
+                let changes = xboct_log_core::link_changes(&before, &after, TaskField::BlockedBy);
                 let released = released
                     .into_iter()
                     .filter(|link| link.task_id != input.task_id)

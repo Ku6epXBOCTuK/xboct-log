@@ -106,7 +106,7 @@ pub async fn delete_task(db: &Db, id: &str) -> Result<Deleted> {
             .filter(|blocker| blocker.as_str() != target.as_str())
             .cloned()
             .collect();
-        let changes = vec![change("blocked_by", json!(before), json!(after))];
+        let changes = vec![change(TaskField::BlockedBy, json!(before), json!(after))];
         match released.iter_mut().find(|link| link.task_id == *blocked) {
             Some(link) => {
                 link.changes.splice(0..0, changes);
@@ -120,15 +120,15 @@ pub async fn delete_task(db: &Db, id: &str) -> Result<Deleted> {
     for (child,) in children {
         released.push(ReleasedLink {
             task_id: TaskKey::from(child),
-            changes: vec![change("epic_id", json!(target), Value::Null)],
+            changes: vec![change(TaskField::EpicId, json!(target), Value::Null)],
         });
     }
     Ok(Deleted {
         id: target,
         deleted_at: now.clone(),
         changes: vec![
-            change("deleted_at", Value::Null, json!(now)),
-            change("blocked_by", json!(blocker_ids), json!([])),
+            change(TaskField::DeletedAt, Value::Null, json!(now)),
+            change(TaskField::BlockedBy, json!(blocker_ids), json!([])),
         ],
         released,
     })
