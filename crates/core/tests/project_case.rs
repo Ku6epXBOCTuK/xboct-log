@@ -234,7 +234,10 @@ async fn a_duplicate_project_prefix_reports_a_conflict() {
     .await
     .expect_err("the prefix is taken");
     assert_eq!(error.kind(), AppErrorKind::Conflict);
-    assert_eq!(error.message(), "project id, slug or prefix already exists");
+    assert_eq!(
+        error.message(),
+        "project id, slug, prefix or repository already exists"
+    );
 }
 
 #[tokio::test]

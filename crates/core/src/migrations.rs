@@ -356,4 +356,47 @@ mod tests {
         .await
         .unwrap();
     }
+
+    #[tokio::test]
+    async fn refuses_to_migrate_duplicate_repositories() {
+        let db = fresh_db().await;
+        for statement in [
+            "DROP INDEX idx_projects_repo_identity",
+            "DELETE FROM _sqlx_migrations WHERE version = 13",
+        ] {
+            sqlx::query(statement).execute(db.pool()).await.unwrap();
+        }
+        for (id, slug, name, prefix, repo) in [
+            ("first", "first", "First", "FIR", "github.com/acme/hooks"),
+            ("second", "second", "Second", "SEC", "GitHub.com/acme/hooks"),
+        ] {
+            sqlx::query(
+                "INSERT INTO projects (id, slug, name, prefix, repo, created_at)
+                 VALUES (?, ?, ?, ?, ?, '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(id)
+            .bind(slug)
+            .bind(name)
+            .bind(prefix)
+            .bind(repo)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        }
+
+        let error = db.migrate().await.unwrap_err();
+
+        assert!(
+            error.message().contains("duplicate project repository"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            error.message().contains("first"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            error.message().contains("second"),
+            "unexpected error: {error}"
+        );
+    }
 }

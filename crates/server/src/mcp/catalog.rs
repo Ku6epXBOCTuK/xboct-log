@@ -6,6 +6,7 @@ pub(crate) fn tool_catalog() -> Vec<OpInfo> {
         name: "attachments_read",
         kind: Kind::Query,
         mcp: true,
+        webhook: false,
         lazy: true,
         doc: mcp_text::tool_doc("attachments_read"),
     });

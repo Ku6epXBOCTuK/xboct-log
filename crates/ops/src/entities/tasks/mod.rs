@@ -55,7 +55,7 @@ pub struct BatchSummary {
     pub failed: i64,
 }
 
-fn summary(items: Vec<BatchItem>) -> BatchSummary {
+pub(crate) fn summary(items: Vec<BatchItem>) -> BatchSummary {
     let succeeded = items
         .iter()
         .filter(|item| matches!(item, BatchItem::Ok(_)))
@@ -68,7 +68,7 @@ fn summary(items: Vec<BatchItem>) -> BatchSummary {
     }
 }
 
-fn validate_items(count: usize) -> Result<()> {
+pub(crate) fn validate_items(count: usize) -> Result<()> {
     if (1..=100).contains(&count) {
         Ok(())
     } else {
@@ -78,7 +78,7 @@ fn validate_items(count: usize) -> Result<()> {
     }
 }
 
-fn batch_error(index: usize, id: Option<&str>, error: &AppError) -> BatchItem {
+pub(crate) fn batch_error(index: usize, id: Option<&str>, error: &AppError) -> BatchItem {
     BatchItem::Failed(BatchFailure {
         index,
         id: id.map(str::to_string),
@@ -90,7 +90,7 @@ fn batch_error(index: usize, id: Option<&str>, error: &AppError) -> BatchItem {
     })
 }
 
-fn update_item(
+pub(crate) fn update_item(
     index: usize,
     id: &str,
     outcome: xboct_log_core::tasks::UpdateOutcome,

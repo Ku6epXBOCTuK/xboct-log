@@ -24,7 +24,7 @@ async fn backlog() -> Backlog {
 #[test]
 fn tool_bodies_match_openapi_and_have_no_placeholders() {
     let document = crate::openapi::document();
-    for info in metadata() {
+    for info in metadata().into_iter().filter(|info| !info.webhook) {
         assert!(
             !info.doc.body.contains("{{"),
             "{} still has a placeholder",
@@ -429,7 +429,7 @@ async fn rest_and_mcp_validate_arguments_identically() {
         "nope": 1
     });
 
-    let response = crate::app(state)
+    let response = crate::app(state, true)
         .oneshot(
             Request::builder()
                 .method("POST")

@@ -136,6 +136,7 @@ op_names![
     PlansDocumentsList => "plans_documents_list", "List the documents linked to a plan.",
     PlansDocumentsLink => "plans_documents_link", "Link a document to a plan.",
     PlansDocumentsUnlink => "plans_documents_unlink", "Remove a document link from a plan; the document stays.",
+    Hook => "hook", "Close tasks found by repository from a hook payload.",
 ];
 
 #[cfg(test)]

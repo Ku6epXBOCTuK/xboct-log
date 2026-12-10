@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use xboct_log_core::{
     AppError, IdempotencyKey, NewProject, OpName, PatchField, Project, ProjectDetails,
     ProjectPatch, ProjectWithCounts, Result, create_project, get_project, list_projects,
-    normalize_repo, project_details, project_with_counts, repo_error, update_project,
+    project_details, project_with_counts, require_repo, update_project,
 };
 
 use crate::{Ctx, Items, Kind, Op};
@@ -38,19 +38,7 @@ impl Op for ProjectsList {
         crate::plain(async {
             let repo = match input.repo {
                 None => None,
-                Some(raw) => {
-                    if let Some(message) = repo_error(&raw) {
-                        return Err(AppError::validation(message));
-                    }
-                    match normalize_repo(&raw) {
-                        Some(normalized) => Some(normalized.to_lowercase()),
-                        None => {
-                            return Err(AppError::validation(
-                                "Repository must look like host/owner/name",
-                            ));
-                        }
-                    }
-                }
+                Some(raw) => Some(require_repo(&raw)?.to_lowercase()),
             };
             let query = input
                 .q

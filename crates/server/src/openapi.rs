@@ -10,7 +10,11 @@ pub fn document() -> Value {
         let Some((_, input, output)) = operation_schema(info.name) else {
             continue;
         };
-        let path = format!("/api/{}", info.name);
+        let path = if info.webhook {
+            "/api/hook".to_owned()
+        } else {
+            format!("/api/{}", info.name)
+        };
         paths.insert(
             path.clone(),
             json!({

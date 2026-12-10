@@ -91,6 +91,7 @@ fn lists_the_registered_operations() {
             "plans_documents_list",
             "plans_documents_link",
             "plans_documents_unlink",
+            "hook",
         ]
     );
 
@@ -145,6 +146,7 @@ fn lists_the_registered_operations() {
         "documents_restore",
         "plans_documents_link",
         "plans_documents_unlink",
+        "hook",
     ];
     let common = [
         "tasks_list",
@@ -166,9 +168,15 @@ fn lists_the_registered_operations() {
         "plans_notes_list",
         "plans_notes_add",
         "plans_notes_edit",
+        "hook",
     ];
     for op in &ops {
-        let hidden = ["tags_inventory", "backups_inspect", "backups_restore"];
+        let hidden = [
+            "tags_inventory",
+            "backups_inspect",
+            "backups_restore",
+            "hook",
+        ];
         assert_eq!(op.mcp, !hidden.contains(&op.name), "{} mcp", op.name);
         assert_eq!(op.lazy, !common.contains(&op.name), "{} lazy", op.name);
         assert!(!op.doc.body.is_empty(), "{} has a description", op.name);

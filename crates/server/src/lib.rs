@@ -22,8 +22,9 @@ use rmcp::transport::streamable_http_server::{
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db, Events, attachment_format,
-    media::AttachmentKind as Kind, read_attachment_file, read_deleted_attachment_file, run_backup,
+    AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db, Events, OpName,
+    attachment_format, media::AttachmentKind as Kind, read_attachment_file,
+    read_deleted_attachment_file, run_backup,
 };
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
@@ -46,11 +47,19 @@ pub struct AppState {
     pub instance_id: String,
 }
 
-pub fn app(state: AppState) -> Router {
+pub fn app(state: AppState, hook_enabled: bool) -> Router {
     let service = mcp_service(&state);
     let web_dir = state.config.web_dir.clone();
     Router::new()
         .merge(ops_router())
+        .route(
+            "/api/hook",
+            post(
+                move |State(state): State<AppState>, headers: HeaderMap, body: Bytes| async move {
+                    hook_endpoint(&state, &headers, &body, hook_enabled).await
+                },
+            ),
+        )
         .route("/api/health", get(health))
         .route("/api/openapi.json", get(openapi_document))
         .route("/api/events", get(events))
@@ -68,7 +77,7 @@ pub fn app(state: AppState) -> Router {
 
 fn ops_router() -> Router<AppState> {
     let mut router = Router::new();
-    for info in metadata() {
+    for info in metadata().into_iter().filter(|info| !info.webhook) {
         let path = format!("/api/{}", info.name);
         let name = info.name;
         router = router.route(
@@ -83,26 +92,51 @@ fn ops_router() -> Router<AppState> {
     router
 }
 
-async fn op_endpoint(state: &AppState, headers: &HeaderMap, body: &[u8], name: &str) -> Response {
-    let input = if body.is_empty() {
-        serde_json::json!({})
-    } else {
-        match serde_json::from_slice::<serde_json::Value>(body) {
-            Ok(value) => value,
-            Err(error) => {
-                return error_response(&AppError::validation(format!(
-                    "the request body is not json: {error}"
-                )));
-            }
-        }
-    };
+fn parse_body(body: &[u8]) -> xboct_log_core::Result<serde_json::Value> {
+    if body.is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    serde_json::from_slice(body)
+        .map_err(|error| AppError::validation(format!("the request body is not json: {error}")))
+}
+
+fn request_ctx(state: &AppState, headers: &HeaderMap) -> Ctx {
     let client = headers
         .get(CLIENT_HEADER)
         .and_then(|value| value.to_str().ok())
         .and_then(client_label);
-    let ctx =
-        Ctx::new(state.db.clone(), state.events.clone(), state.config.clone()).with_client(client);
+    Ctx::new(state.db.clone(), state.events.clone(), state.config.clone()).with_client(client)
+}
+
+async fn op_endpoint(state: &AppState, headers: &HeaderMap, body: &[u8], name: &str) -> Response {
+    let input = match parse_body(body) {
+        Ok(input) => input,
+        Err(error) => return error_response(&error),
+    };
+    let ctx = request_ctx(state, headers);
     match dispatch(&ctx, name, input).await {
+        Ok(value) => ok_response(value),
+        Err(error) => error_response(&error),
+    }
+}
+
+async fn hook_endpoint(
+    state: &AppState,
+    headers: &HeaderMap,
+    body: &[u8],
+    hook_enabled: bool,
+) -> Response {
+    if !hook_enabled {
+        return error_response(&AppError::not_found(
+            "the hook endpoint is disabled on a non-loopback address",
+        ));
+    }
+    let input = match parse_body(body) {
+        Ok(input) => input,
+        Err(error) => return error_response(&error),
+    };
+    let ctx = request_ctx(state, headers);
+    match dispatch(&ctx, OpName::Hook.as_str(), input).await {
         Ok(value) => ok_response(value),
         Err(error) => error_response(&error),
     }

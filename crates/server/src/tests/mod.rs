@@ -21,39 +21,51 @@ async fn test_app() -> TestApp {
 }
 
 async fn test_app_with_events(events: Events) -> TestApp {
+    test_app_with(events, false).await
+}
+
+async fn test_migrated_app() -> TestApp {
+    test_app_with(Events::new(), true).await
+}
+
+async fn test_app_with(events: Events, migrated: bool) -> TestApp {
     let dir = xboct_log_test_support::scratch_dir("server");
 
     let db = Db::open(":memory:").await.unwrap();
-    sqlx::query("CREATE TABLE tasks (id TEXT PRIMARY KEY, key TEXT NOT NULL)")
+    if migrated {
+        db.migrate().await.unwrap();
+    } else {
+        sqlx::query("CREATE TABLE tasks (id TEXT PRIMARY KEY, key TEXT NOT NULL)")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE tags (
+                name TEXT PRIMARY KEY,
+                archived INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )",
+        )
         .execute(db.pool())
         .await
         .unwrap();
-    sqlx::query(
-        "CREATE TABLE tags (
-            name TEXT PRIMARY KEY,
-            archived INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL
-        )",
-    )
-    .execute(db.pool())
-    .await
-    .unwrap();
-    sqlx::query(
-        "CREATE TABLE task_attachments (
-            id TEXT PRIMARY KEY,
-            task_id TEXT NOT NULL,
-            file_name TEXT NOT NULL,
-            stored_name TEXT NOT NULL,
-            deleted_at TEXT
-        )",
-    )
-    .execute(db.pool())
-    .await
-    .unwrap();
-    sqlx::query("INSERT INTO tasks (id, key) VALUES ('t1', 'SPA-1')")
+        sqlx::query(
+            "CREATE TABLE task_attachments (
+                id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL,
+                file_name TEXT NOT NULL,
+                stored_name TEXT NOT NULL,
+                deleted_at TEXT
+            )",
+        )
         .execute(db.pool())
         .await
         .unwrap();
+        sqlx::query("INSERT INTO tasks (id, key) VALUES ('t1', 'SPA-1')")
+            .execute(db.pool())
+            .await
+            .unwrap();
+    }
 
     let config = Config {
         db_path: dir.join("data/xboct-log.db"),
@@ -81,7 +93,7 @@ async fn test_app_with_events(events: Events) -> TestApp {
         tags_hint: String::new(),
         instance_id: TEST_INSTANCE_ID.to_owned(),
     };
-    let router = app(state.clone());
+    let router = app(state.clone(), true);
 
     TestApp { dir, state, router }
 }

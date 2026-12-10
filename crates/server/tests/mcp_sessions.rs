@@ -81,13 +81,16 @@ async fn router(dir: &Path) -> Router {
         .unwrap(),
     );
     let db = Arc::new(Db::open(&config.db_path).await.unwrap());
-    app(AppState {
-        db,
-        config,
-        events: Arc::new(Events::new()),
-        tags_hint: String::new(),
-        instance_id: "test-instance".to_owned(),
-    })
+    app(
+        AppState {
+            db,
+            config,
+            events: Arc::new(Events::new()),
+            tags_hint: String::new(),
+            instance_id: "test-instance".to_owned(),
+        },
+        true,
+    )
 }
 
 async fn rpc(

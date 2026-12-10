@@ -160,6 +160,7 @@ pub struct OpInfo {
     pub name: &'static str,
     pub kind: Kind,
     pub mcp: bool,
+    pub webhook: bool,
     pub lazy: bool,
     pub doc: ToolDoc,
 }
@@ -253,6 +254,7 @@ pub trait Op {
     const NAME: OpName;
     const KIND: Kind;
     const MCP: bool;
+    const WEBHOOK: bool = false;
     const LAZY: bool = false;
 
     type Input: DeserializeOwned + Send + JsonSchema;
@@ -336,6 +338,7 @@ macro_rules! ops {
 					name: <$op as $crate::Op>::NAME.as_str(),
 					kind: <$op as $crate::Op>::KIND,
 					mcp: <$op as $crate::Op>::MCP,
+					webhook: <$op as $crate::Op>::WEBHOOK,
 					lazy: <$op as $crate::Op>::LAZY,
 					doc: <$op as $crate::Op>::NAME.doc(),
 				}),+
@@ -398,6 +401,7 @@ macro_rules! ops {
 }
 
 pub use entities::backups::{BackupCreate, BackupListOp, BackupsInspect, BackupsRestore};
+pub use entities::hooks::{HookClose, HookCloseInput, TaskRef};
 pub use entities::plans::{
     PlansCreate, PlansDelete, PlansGet, PlansItemsAdd, PlansItemsList, PlansItemsRemove, PlansList,
     PlansListInput, PlansNotesAdd, PlansNotesDelete, PlansNotesDeletedList, PlansNotesEdit,
@@ -515,6 +519,7 @@ crate::ops![
     PlansDocumentsList,
     PlansDocumentsLink,
     PlansDocumentsUnlink,
+    HookClose,
 ];
 
 #[cfg(test)]

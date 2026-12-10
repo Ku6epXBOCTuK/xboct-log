@@ -50,6 +50,44 @@ rolled back.
 Every operation is an MCP tool at `http://127.0.0.1:<port>/mcp`. There is no
 authentication. Assume a network boundary in front of the deployment.
 
+## Hooks
+
+A git hook or CI job closes tasks with one POST to the loopback address. The
+server finds the project by its repository, so the hook does not need an
+operation name, a project id or the task prefix. Set `repo` on the project with
+`projects_update` first. A repository may be omitted, but it must be unique; the
+migration refuses to start when two projects share one.
+
+```sh
+curl -fsS -X POST http://127.0.0.1:45883/api/hook \
+  -H 'content-type: application/json' \
+  -H 'x-xboct-client: post-commit' \
+  -d '{"remote":"https://github.com/acme/demo.git","tasks":[152,"LOG-153"],"reason":"fixed"}'
+```
+
+`tasks` accepts bare numbers and full task ids. A bare number belongs to the
+project selected by `remote`; a full id from another project is rejected before
+any task is closed. `reason` is `fixed`, `wontfix`, `obsolete`, `duplicate` or
+`not-reproduced`. The response reports one item per task with `ok` or an
+`error`. A task that does not exist fails only its own item.
+
+The `x-xboct-client` header records the caller in activity. Use a short ASCII
+name such as `post-commit`; no token or secret belongs in the URL or payload.
+There is no authentication yet, so the endpoint is available only when the
+server binds a loopback address. On `0.0.0.0` and other non-loopback addresses
+it returns 404.
+
+A post-commit hook can read the remote from git and pass a task number:
+
+```sh
+#!/bin/sh
+REMOTE=$(git remote get-url origin)
+curl -fsS -X POST http://127.0.0.1:45883/api/hook \
+  -H 'content-type: application/json' \
+  -H 'x-xboct-client: post-commit' \
+  --data "{\"remote\":\"$REMOTE\",\"tasks\":[152],\"reason\":\"fixed\"}"
+```
+
 ## More
 
 - [Architecture](./docs/architecture.md): design decisions.

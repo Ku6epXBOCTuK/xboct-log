@@ -182,6 +182,7 @@ async fn run(options: Options) -> Result<(), String> {
     let db = Arc::new(db);
     start_scheduler(db.clone(), config.backup_dir.clone(), config.backup.clone());
 
+    let hook_enabled = hook_enabled(&options.host);
     let state = AppState {
         db: db.clone(),
         config: Arc::new(config),
@@ -213,7 +214,7 @@ async fn run(options: Options) -> Result<(), String> {
     }
 
     let shutdown_log = log_file.clone();
-    axum::serve(listener, app(state))
+    axum::serve(listener, app(state, hook_enabled))
         .with_graceful_shutdown(async move {
             let signal = wait_for_signal().await;
             log_line(&shutdown_log, &format!("stopping on {signal}"));
@@ -259,6 +260,14 @@ fn resolve_web_dir(options: &Options) -> PathBuf {
         Some(dir) => dir,
         None => PathBuf::from("build"),
     }
+}
+
+fn hook_enabled(host: &str) -> bool {
+    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
 }
 
 fn install_tracing(log_file: &Path) {
@@ -384,5 +393,20 @@ async fn wait_for_signal() -> &'static str {
     {
         let _ = tokio::signal::ctrl_c().await;
         "SIGINT"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hook_enabled;
+
+    #[test]
+    fn enables_the_hook_only_on_loopback_addresses() {
+        for host in ["127.0.0.1", "localhost", "[::1]", "::1"] {
+            assert!(hook_enabled(host), "{host}");
+        }
+        for host in ["0.0.0.0", "192.168.1.2", "example.local"] {
+            assert!(!hook_enabled(host), "{host}");
+        }
     }
 }

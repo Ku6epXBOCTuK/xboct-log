@@ -1,6 +1,16 @@
 use super::*;
 use xboct_log_core::{AppError, ConflictReason};
 
+async fn json_post(
+    app: &TestApp,
+    uri: &str,
+    body: Value,
+    client: Option<&str>,
+) -> (StatusCode, Value) {
+    let (status, _, bytes) = app.post_json(uri, &body.to_string(), client).await;
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
 #[tokio::test]
 async fn passes_the_operation_result_through_unchanged() {
     let response = ok_response(serde_json::json!([{"id": "a"}]));
@@ -167,4 +177,218 @@ async fn keeps_other_internal_errors_unchanged() {
     assert_eq!(header(response.headers(), "content-type"), "text/plain");
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     assert_eq!(&bytes[..], b"boom");
+}
+
+#[tokio::test]
+async fn closes_hook_tasks_and_records_the_caller() {
+    let app = test_migrated_app().await;
+    let (status, project) = json_post(
+        &app,
+        "/api/projects_create",
+        serde_json::json!({
+            "name": "Hook",
+            "prefix": "HOK",
+            "repo": "github.com/acme/hooks"
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let project_id = project["id"].as_str().unwrap();
+
+    let mut tasks = Vec::new();
+    for title in ["First", "Second"] {
+        let (status, task) = json_post(
+            &app,
+            "/api/tasks_create",
+            serde_json::json!({"project_id": project_id, "title": title}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        tasks.push(task);
+    }
+
+    let (status, result) = json_post(
+        &app,
+        "/api/hook",
+        serde_json::json!({
+            "remote": "git@github.com:acme/hooks.git",
+            "tasks": [tasks[0]["number"], tasks[1]["id"]],
+            "reason": "fixed"
+        }),
+        Some("git-hook"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result["succeeded"], 2);
+    assert_eq!(result["failed"], 0);
+
+    for task in &tasks {
+        let (status, closed) = json_post(
+            &app,
+            "/api/tasks_get",
+            serde_json::json!({"task_id": task["id"]}),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(closed["status"], "done");
+    }
+
+    let clients: Vec<String> =
+        sqlx::query_scalar("SELECT client FROM activity WHERE op = 'hook' ORDER BY id")
+            .fetch_all(app.state.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(clients, vec!["git-hook".to_owned(), "git-hook".to_owned()]);
+
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn rejects_hook_payloads_before_any_write() {
+    let app = test_migrated_app().await;
+    let (_, project) = json_post(
+        &app,
+        "/api/projects_create",
+        serde_json::json!({
+            "name": "Hook",
+            "prefix": "HOK",
+            "repo": "github.com/acme/hooks"
+        }),
+        None,
+    )
+    .await;
+    let (_, foreign) = json_post(
+        &app,
+        "/api/projects_create",
+        serde_json::json!({"name": "Foreign", "prefix": "FRN"}),
+        None,
+    )
+    .await;
+    let (_, task) = json_post(
+        &app,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": project["id"], "title": "Hook task"}),
+        None,
+    )
+    .await;
+    let (_, foreign_task) = json_post(
+        &app,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": foreign["id"], "title": "Foreign task"}),
+        None,
+    )
+    .await;
+
+    let (status, error) = json_post(
+        &app,
+        "/api/hook",
+        serde_json::json!({
+            "remote": "github.com/acme",
+            "tasks": [task["number"]],
+            "reason": "fixed"
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["kind"], "validation");
+
+    let (status, error) = json_post(
+        &app,
+        "/api/hook",
+        serde_json::json!({
+            "remote": "github.com/acme/unknown",
+            "tasks": [task["number"]],
+            "reason": "fixed"
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("set repo on the target project")
+    );
+
+    let (status, error) = json_post(
+        &app,
+        "/api/hook",
+        serde_json::json!({
+            "remote": "github.com/acme/hooks",
+            "tasks": [foreign_task["id"]],
+            "reason": "fixed"
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        error["message"],
+        format!(
+            "task {} does not belong to project HOK",
+            foreign_task["id"].as_str().unwrap()
+        )
+    );
+
+    let (status, _, _) = app.post_json("/api/hook", "not json", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, result) = json_post(
+        &app,
+        "/api/hook",
+        serde_json::json!({
+            "remote": "github.com/acme/hooks",
+            "tasks": [task["number"], 999999],
+            "reason": "fixed"
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result["succeeded"], 1);
+    assert_eq!(result["failed"], 1);
+    assert_eq!(result["items"][1]["error"]["kind"], "not_found");
+
+    let (status, current) = json_post(
+        &app,
+        "/api/tasks_get",
+        serde_json::json!({"task_id": foreign_task["id"]}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(current["status"], "backlog");
+
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn disables_the_hook_on_a_non_loopback_address() {
+    let app = test_app().await;
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/hook")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+    let response = crate::app(app.state.clone(), false)
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let error: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("disabled on a non-loopback address")
+    );
+
+    app.stop().await;
 }

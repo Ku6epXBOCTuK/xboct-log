@@ -1,4 +1,5 @@
 pub mod backups;
+pub mod hooks;
 pub mod plans;
 pub mod projects;
 pub mod scopes;

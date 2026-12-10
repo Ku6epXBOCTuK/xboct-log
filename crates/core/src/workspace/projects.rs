@@ -268,6 +268,22 @@ pub fn normalize_repo(value: &str) -> Option<String> {
     split_repo(value).map(|(host, path)| format!("{host}/{path}"))
 }
 
+pub fn optional_repo(value: &str) -> Result<Option<String>> {
+    if value.trim().is_empty() {
+        return Ok(None);
+    }
+    require_repo(value).map(Some)
+}
+
+pub fn require_repo(value: &str) -> Result<String> {
+    if let Some(message) = repo_error(value) {
+        return Err(AppError::validation(message));
+    }
+    normalize_repo(value).ok_or_else(|| {
+        AppError::validation("Repository must look like host/owner/name".to_string())
+    })
+}
+
 pub fn repo_error(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -390,6 +406,40 @@ pub async fn list_projects(db: &Db, include_archived: bool) -> Result<Vec<Projec
     Ok(rows)
 }
 
+async fn repo_owner(
+    connection: &mut SqliteConnection,
+    repo: &str,
+    except_id: Option<&str>,
+) -> Result<Option<(String, String)>> {
+    sqlx::query_as(
+        "SELECT id, name FROM projects
+         WHERE repo = ? COLLATE NOCASE AND (? IS NULL OR id <> ?)",
+    )
+    .bind(repo)
+    .bind(except_id)
+    .bind(except_id)
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(AppError::from)
+}
+
+fn repo_conflict(repo: &str, owner: (String, String)) -> AppError {
+    AppError::conflict(format!(
+        "repository {repo} already belongs to project \"{}\" ({})",
+        owner.1, owner.0
+    ))
+}
+
+pub async fn project_by_repo(db: &Db, repo: &str) -> Result<Option<Project>> {
+    let normalized = require_repo(repo)?;
+    let mut connection = db.pool().acquire().await?;
+    fetch_by_id(
+        sqlx::query("SELECT * FROM projects WHERE repo = ? COLLATE NOCASE").bind(normalized),
+        &mut *connection,
+    )
+    .await
+}
+
 pub async fn create_project(db: &Db, input: NewProject) -> Result<Project> {
     let name = input.name.trim().to_string();
     let prefix = normalize_prefix(&input.prefix);
@@ -401,12 +451,14 @@ pub async fn create_project(db: &Db, input: NewProject) -> Result<Project> {
     if let Some(message) = project_prefix_error(&prefix) {
         return Err(AppError::validation(message));
     }
-    if let Some(message) = repo_error(&raw_repo) {
-        return Err(AppError::validation(message));
-    }
-    let repo = normalize_repo(&raw_repo);
+    let repo = optional_repo(&raw_repo)?;
 
     let mut connection = db.pool().acquire().await?;
+    if let Some(repo) = &repo
+        && let Some(owner) = repo_owner(&mut connection, repo, None).await?
+    {
+        return Err(repo_conflict(repo, owner));
+    }
     let id = loop {
         let candidate = ProjectId::generate();
         let found: Option<(String,)> =
@@ -431,7 +483,7 @@ pub async fn create_project(db: &Db, input: NewProject) -> Result<Project> {
     .bind(now_iso())
     .execute(&mut *connection)
     .await
-    .conflict_with("project id, slug or prefix already exists")?;
+    .conflict_with("project id, slug, prefix or repository already exists")?;
 
     project_by_id(&mut connection, id.as_str())
         .await?
@@ -453,10 +505,13 @@ pub async fn update_project(db: &Db, id: &str, patch: ProjectPatch) -> Result<Pr
     let mut prefix = current.prefix.as_str().to_string();
     let repo = if patch.repo.is_set() {
         let raw = patch.repo.get().map(String::as_str).unwrap_or_default();
-        if let Some(message) = repo_error(raw) {
-            return Err(AppError::validation(message));
+        let repo = optional_repo(raw)?;
+        if let Some(repo) = &repo
+            && let Some(owner) = repo_owner(&mut tx, repo, Some(id)).await?
+        {
+            return Err(repo_conflict(repo, owner));
         }
-        normalize_repo(raw)
+        repo
     } else {
         current.repo.clone()
     };
@@ -510,7 +565,8 @@ pub async fn update_project(db: &Db, id: &str, patch: ProjectPatch) -> Result<Pr
     .bind(&archived_at)
     .bind(id)
     .execute(&mut *tx)
-    .await?;
+    .await
+    .conflict_with("project repository already exists")?;
 
     tx.commit().await?;
 
