@@ -403,4 +403,89 @@ mod tests {
             "unexpected error: {error}"
         );
     }
+
+    #[tokio::test]
+    async fn rewrites_legacy_comment_ids() {
+        let db = fresh_db().await;
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 17")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO projects (id, prefix, name, created_at)
+             VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO tasks (id, project_id, number, title, status, priority, created_at, updated_at)
+             VALUES ('t1', 'log', 1, 'Task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+        let legacy = ["0mvih6vsa000-b209917aaedc", "0mvih6vsb000-b209917aaedd"];
+        for id in legacy {
+            sqlx::query(
+                "INSERT INTO task_comments (id, task_id, body, created_at)
+                 VALUES (?, 't1', 'old', '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO task_revisions (task_id, field, ref_id, body, created_at)
+                 VALUES ('t1', 'comment', ?, 'old', '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        }
+
+        db.migrate().await.unwrap();
+
+        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM task_comments ORDER BY rowid")
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(ids.len(), legacy.len());
+        for id in &ids {
+            assert!(crate::CommentId::parse(id).is_ok(), "{id} is not a uuid");
+            assert!(!legacy.contains(&id.as_str()), "{id} was not rewritten");
+        }
+        let refs: Vec<(Option<String>,)> =
+            sqlx::query_as("SELECT ref_id FROM task_revisions ORDER BY id")
+                .fetch_all(db.pool())
+                .await
+                .unwrap();
+        let refs: Vec<&str> = refs.iter().map(|row| row.0.as_deref().unwrap()).collect();
+        assert_eq!(refs, ids.iter().map(String::as_str).collect::<Vec<_>>());
+
+        let comments = crate::list_comments(&db, &crate::TaskKey::parse("LOG-1").unwrap())
+            .await
+            .unwrap();
+        assert_eq!(comments.len(), legacy.len());
+        for comment in &comments {
+            assert!(crate::CommentId::parse(comment.id.as_str()).is_ok());
+        }
+        let revisions = crate::list_revisions(&db, "LOG-1", None, None)
+            .await
+            .unwrap();
+        assert_eq!(revisions.total, legacy.len() as i64);
+
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 17")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        db.migrate().await.unwrap();
+        let repeated: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM task_comments ORDER BY rowid")
+                .fetch_all(db.pool())
+                .await
+                .unwrap();
+        assert_eq!(repeated, ids);
+    }
 }
