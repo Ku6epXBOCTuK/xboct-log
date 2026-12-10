@@ -81,6 +81,7 @@ export async function addPlanItems(input: PlanItemsInput): Promise<PlanItem[]> {
 export async function listPlanItems(input: {
 	plan_id: string;
 	unfinished?: boolean;
+	include_epics?: boolean;
 	limit?: number;
 	offset?: number;
 }): Promise<TaskPage> {

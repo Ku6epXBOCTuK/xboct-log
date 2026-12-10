@@ -1,5 +1,7 @@
 use super::*;
-use crate::{ConflictReason, PlanStatus, create_plan, delete_plan, list_plans, restore_plan};
+use crate::{
+    ConflictReason, PlanStatus, TaskUuid, create_plan, delete_plan, list_plans, restore_plan,
+};
 
 async fn open() -> Db {
     let db = Db::open(":memory:").await.expect("open");
@@ -194,7 +196,7 @@ async fn epic_children_join_the_plan_and_a_new_child_appears_without_a_new_root(
             .collect::<Vec<_>>(),
         vec!["LOG-1", "LOG-2"]
     );
-    assert_eq!(items[0].position, 0);
+    assert_eq!(items[0].position, 1023);
     assert_eq!(items[1].position, 1024);
     assert_eq!(
         list_plan_roots(&db, &plan.id).await.expect("roots").len(),
@@ -427,4 +429,122 @@ async fn note_versions_revisions_and_restore_are_consistent() {
         list_plan_notes(&db, &plan.id).await.expect("notes").len(),
         1
     );
+}
+
+#[tokio::test]
+async fn reorder_covers_every_member_and_keeps_the_order_after_changes() {
+    let db = open().await;
+    let epic_id: (String,) = sqlx::query_as(
+        "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2')",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("epic");
+    sqlx::query(
+        "UPDATE tasks SET epic_id = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = 'LOG-1')",
+    )
+    .bind(&epic_id.0)
+    .execute(db.pool())
+    .await
+    .expect("child");
+    let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
+        .await
+        .expect("plan");
+    add_plan_items(
+        &db,
+        &plan.id,
+        &[
+            TaskKey::parse("LOG-2").expect("key"),
+            TaskKey::parse("SPA-1").expect("key"),
+        ],
+    )
+    .await
+    .expect("roots");
+
+    let order = [
+        TaskKey::parse("SPA-1").expect("key"),
+        TaskKey::parse("LOG-1").expect("key"),
+        TaskKey::parse("LOG-2").expect("key"),
+    ];
+    let reordered = reorder_plan_items(&db, &plan.id, &order)
+        .await
+        .expect("reorder");
+    assert_eq!(
+        reordered
+            .iter()
+            .map(|item| item.key.clone())
+            .collect::<Vec<_>>(),
+        order
+    );
+
+    let epic_first = [
+        TaskKey::parse("LOG-2").expect("key"),
+        TaskKey::parse("LOG-1").expect("key"),
+        TaskKey::parse("SPA-1").expect("key"),
+    ];
+    let error = reorder_plan_items(&db, &plan.id, &epic_first)
+        .await
+        .expect_err("epic before child");
+    assert_eq!(error.kind(), crate::AppErrorKind::Validation);
+    assert_eq!(
+        list_plan_items(&db, &plan.id).await.expect("items"),
+        reordered
+    );
+
+    let child = TaskUuid::generate();
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, number, is_epic, epic_id, title, status, priority, created_at, updated_at)
+         VALUES (?, 'log', 5, 0, ?, 'child', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    )
+    .bind(child.as_str())
+    .bind(&epic_id.0)
+    .execute(db.pool())
+    .await
+    .expect("new child");
+    assert_eq!(
+        list_plan_items(&db, &plan.id)
+            .await
+            .expect("items")
+            .iter()
+            .map(|item| item.key.as_str())
+            .collect::<Vec<_>>(),
+        ["SPA-1", "LOG-1", "LOG-5", "LOG-2"]
+    );
+}
+
+#[tokio::test]
+async fn reorder_rejects_a_task_before_its_blocker() {
+    let db = open().await;
+    sqlx::query(
+        "INSERT INTO task_links (source_task_id, target_task_id, link_type, created_at)
+         SELECT blocker.id, blocked.id, 'blocks', '2026-01-01T00:00:00.000Z'
+         FROM tasks blocker, tasks blocked
+         WHERE blocker.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-1')
+           AND blocked.id = (SELECT task_id FROM task_keys WHERE key = 'SPA-1')",
+    )
+    .execute(db.pool())
+    .await
+    .expect("link");
+    let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
+        .await
+        .expect("plan");
+    add_plan_items(
+        &db,
+        &plan.id,
+        std::slice::from_ref(&TaskKey::parse("SPA-1").expect("key")),
+    )
+    .await
+    .expect("root");
+
+    let error = reorder_plan_items(
+        &db,
+        &plan.id,
+        &[
+            TaskKey::parse("SPA-1").expect("key"),
+            TaskKey::parse("LOG-1").expect("key"),
+        ],
+    )
+    .await
+    .expect_err("blocker inversion");
+    assert_eq!(error.kind(), crate::AppErrorKind::Validation);
 }

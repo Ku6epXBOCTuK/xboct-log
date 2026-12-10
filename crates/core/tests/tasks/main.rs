@@ -297,13 +297,15 @@ async fn seed_plans(db: &Db) {
         ("01900000-0000-7000-8000-000000000002", "t1", 1024),
         ("01900000-0000-7000-8000-000000000003", "t1", 512),
     ] {
-        sqlx::query("INSERT INTO plan_roots (plan_id, task_id, position) VALUES (?, ?, ?)")
-            .bind(plan)
-            .bind(task)
-            .bind(position)
-            .execute(db.pool())
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO plan_positions (plan_id, task_id, position, is_root) VALUES (?, ?, ?, 1)",
+        )
+        .bind(plan)
+        .bind(task)
+        .bind(position)
+        .execute(db.pool())
+        .await
+        .unwrap();
     }
 }
 

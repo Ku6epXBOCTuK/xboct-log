@@ -244,6 +244,71 @@ async fn plan_ops_keep_mixed_items_and_notes_across_moves() {
 }
 
 #[tokio::test]
+async fn plan_item_list_hides_epics_until_asked_and_reorders_every_member() {
+    let ctx = context().await;
+    let epic_id = TaskUuid::generate();
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, number, is_epic, title, status, priority, created_at, updated_at)
+         VALUES (?, 'log', 2, 1, 'epic', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    )
+    .bind(epic_id.as_str())
+    .execute(ctx.db.pool())
+    .await
+    .unwrap();
+    let child_id = TaskUuid::generate();
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, number, is_epic, epic_id, title, status, priority, created_at, updated_at)
+         VALUES (?, 'log', 5, 0, ?, 'child', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    )
+    .bind(child_id.as_str())
+    .bind(epic_id.as_str())
+    .execute(ctx.db.pool())
+    .await
+    .unwrap();
+    let plan = call(&ctx, "plans_create", json!({"name": "Roadmap"})).await;
+    let plan_id = plan["id"].as_str().unwrap();
+    call(
+        &ctx,
+        "plans_items_add",
+        json!({"plan_id": plan_id, "task_ids": ["LOG-2"]}),
+    )
+    .await;
+
+    let hidden = call(&ctx, "plans_items_list", json!({"plan_id": plan_id})).await;
+    assert_eq!(hidden["items"][0]["id"], "LOG-5");
+    assert_eq!(hidden["total"], 1);
+    let full = call(
+        &ctx,
+        "plans_items_list",
+        json!({"plan_id": plan_id, "include_epics": true, "unfinished": false}),
+    )
+    .await;
+    let keys = full["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(keys, ["LOG-5", "LOG-2"]);
+
+    let error = dispatch(
+        &ctx,
+        "plans_reorder",
+        json!({"plan_id": plan_id, "task_ids": ["LOG-2", "LOG-5"]}),
+    )
+    .await
+    .expect_err("epic before child");
+    assert_eq!(error.kind(), AppErrorKind::Validation);
+    let reordered = call(
+        &ctx,
+        "plans_reorder",
+        json!({"plan_id": plan_id, "task_ids": ["LOG-5", "LOG-2"]}),
+    )
+    .await;
+    assert_eq!(reordered["items"][1]["key"], "LOG-2");
+}
+
+#[tokio::test]
 async fn plan_note_history_and_restore_ops() {
     let ctx = context().await;
     let plan = call(

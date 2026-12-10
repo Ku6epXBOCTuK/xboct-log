@@ -361,9 +361,12 @@ pub struct PlanItemsListInput {
     pub plan_id: PlanIdRef,
     #[serde(default)]
     #[schemars(
-        description = "Return only unfinished tasks. Epics are never returned. Defaults to true."
+        description = "Return only unfinished tasks. Epics are hidden unless include_epics is true. Defaults to true."
     )]
     pub unfinished: Option<bool>,
+    #[serde(default)]
+    #[schemars(description = "Include epics in the result. Defaults to false.")]
+    pub include_epics: Option<bool>,
     #[serde(default)]
     pub limit: Option<u32>,
     #[serde(default)]
@@ -388,7 +391,9 @@ impl Op for PlansItemsList {
             let mut tasks = Vec::new();
             for key in order.keys() {
                 let task = get_task(&ctx.db, key.as_str()).await?;
-                if task.is_epic || (input.unfinished != Some(false) && task.status.is_closed()) {
+                if (task.is_epic && input.include_epics != Some(true))
+                    || (input.unfinished != Some(false) && task.status.is_closed())
+                {
                     continue;
                 }
                 tasks.push(TaskListEntry::Full(task));

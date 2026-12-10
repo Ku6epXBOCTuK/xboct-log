@@ -130,13 +130,15 @@ async fn counts_tasks_and_epics_separately() {
         .execute(db.pool())
         .await
         .expect("task");
-        sqlx::query("INSERT INTO plan_roots (plan_id, task_id, position) VALUES (?, ?, ?)")
-            .bind(plan.id.as_str())
-            .bind(uuid.as_str())
-            .bind(1024)
-            .execute(db.pool())
-            .await
-            .expect("item");
+        sqlx::query(
+            "INSERT INTO plan_positions (plan_id, task_id, position, is_root) VALUES (?, ?, ?, 1)",
+        )
+        .bind(plan.id.as_str())
+        .bind(uuid.as_str())
+        .bind(1024)
+        .execute(db.pool())
+        .await
+        .expect("item");
     }
     let counts = plan_counts(&db, &plan.id).await.expect("counts");
     assert_eq!(counts.tasks, 2);

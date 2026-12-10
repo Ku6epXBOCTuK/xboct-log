@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, fmt};
+use std::{borrow::Borrow, cmp::Ordering, fmt};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -340,6 +340,42 @@ fn parse_prefixed_key(value: &str) -> Result<String, AppError> {
 impl TaskKey {
     pub fn parse(value: &str) -> Result<Self, AppError> {
         Ok(Self(parse_prefixed_key(value)?))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskOrd(TaskKey);
+
+impl TaskOrd {
+    pub fn new(key: TaskKey) -> Self {
+        Self(key)
+    }
+
+    pub fn into_key(self) -> TaskKey {
+        self.0
+    }
+}
+
+impl Ord for TaskOrd {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (split_key(self.0.as_str()), split_key(other.0.as_str())) {
+            (Some((prefix, number)), Some((other_prefix, other_number))) => {
+                match prefix.cmp(other_prefix) {
+                    Ordering::Equal => match (number.parse::<u64>(), other_number.parse::<u64>()) {
+                        (Ok(number), Ok(other_number)) => number.cmp(&other_number),
+                        _ => number.cmp(other_number),
+                    },
+                    ordering => ordering,
+                }
+            }
+            _ => self.0.as_str().cmp(other.0.as_str()),
+        }
+    }
+}
+
+impl PartialOrd for TaskOrd {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 

@@ -82,7 +82,7 @@ pub use events::{ActivitySource, ChangeEvent, Entity, Events, entity_of};
 pub use idempotency::{IdempotencyKey, find_fresh, fingerprint, store};
 pub use ids::{
     AttachmentId, CommentId, DocumentId, DocumentIdRef, DocumentKey, PlanId, PlanIdRef, PlanKey,
-    PlanNoteId, Prefix, ProjectId, ScopeId, Seq, TagName, TaskKey, TaskUuid,
+    PlanNoteId, Prefix, ProjectId, ScopeId, Seq, TagName, TaskKey, TaskOrd, TaskUuid,
 };
 pub use media::{
     AttachmentContents, AttachmentFormat, AttachmentKind, attachment_format, read_attachment_file,

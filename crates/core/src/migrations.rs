@@ -94,7 +94,7 @@ mod tests {
 
         let tables: Vec<String> = sqlx::query_scalar(
             "select name from sqlite_master where type = 'table' and name in
-             ('plans', 'plan_roots', 'plan_notes', 'documents', 'plan_documents', 'text_revisions')
+             ('plans', 'plan_positions', 'plan_notes', 'documents', 'plan_documents', 'text_revisions')
              order by name",
         )
         .fetch_all(db.pool())
@@ -106,13 +106,13 @@ mod tests {
                 "documents",
                 "plan_documents",
                 "plan_notes",
-                "plan_roots",
+                "plan_positions",
                 "plans",
                 "text_revisions"
             ]
         );
 
-        for table in ["plans", "plan_roots", "plan_notes", "plan_documents"] {
+        for table in ["plans", "plan_positions", "plan_notes", "plan_documents"] {
             let columns: Vec<String> = sqlx::query_scalar("select name from pragma_table_info(?)")
                 .bind(table)
                 .fetch_all(db.pool())
@@ -125,7 +125,7 @@ mod tests {
         }
 
         let item_columns: Vec<String> =
-            sqlx::query_scalar("select name from pragma_table_info('plan_roots')")
+            sqlx::query_scalar("select name from pragma_table_info('plan_positions')")
                 .fetch_all(db.pool())
                 .await
                 .unwrap();
@@ -169,18 +169,22 @@ mod tests {
         .unwrap();
 
         for (task, position) in [("t1", 1024), ("t2", 2048)] {
-            sqlx::query("insert into plan_roots (plan_id, task_id, position) values ('p1', ?, ?)")
-                .bind(task)
-                .bind(position)
-                .execute(db.pool())
-                .await
-                .unwrap();
-        }
-
-        let count: i64 = sqlx::query_scalar("select count(*) from plan_roots where plan_id = 'p1'")
-            .fetch_one(db.pool())
+            sqlx::query(
+                "insert into plan_positions (plan_id, task_id, position, is_root)
+                 values ('p1', ?, ?, 1)",
+            )
+            .bind(task)
+            .bind(position)
+            .execute(db.pool())
             .await
             .unwrap();
+        }
+
+        let count: i64 =
+            sqlx::query_scalar("select count(*) from plan_positions where plan_id = 'p1'")
+                .fetch_one(db.pool())
+                .await
+                .unwrap();
         assert_eq!(count, 2);
     }
 

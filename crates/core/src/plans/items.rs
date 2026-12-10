@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -77,26 +77,43 @@ pub async fn add_plan_items(
         uuids.push(task_uuid(db, &key).await?);
     }
     let mut tx = db.begin().await?;
-    let mut position: i64 =
-        sqlx::query_scalar("SELECT COALESCE(MAX(position), 0) FROM plan_roots WHERE plan_id = ?")
-            .bind(plan_id.as_str())
-            .fetch_one(&mut *tx)
-            .await?;
+    let mut position: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(position), 0) FROM plan_positions WHERE plan_id = ?",
+    )
+    .bind(plan_id.as_str())
+    .fetch_one(&mut *tx)
+    .await?;
     for uuid in uuids {
-        let exists: Option<i64> =
-            sqlx::query_scalar("SELECT 1 FROM plan_roots WHERE plan_id = ? AND task_id = ?")
+        let is_root: Option<i64> = sqlx::query_scalar(
+            "SELECT is_root FROM plan_positions WHERE plan_id = ? AND task_id = ?",
+        )
+        .bind(plan_id.as_str())
+        .bind(uuid.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
+        match is_root {
+            Some(1) => {}
+            Some(0) => {
+                sqlx::query(
+                    "UPDATE plan_positions SET is_root = 1 WHERE plan_id = ? AND task_id = ?",
+                )
                 .bind(plan_id.as_str())
                 .bind(uuid.as_str())
-                .fetch_optional(&mut *tx)
+                .execute(&mut *tx)
                 .await?;
-        if exists.is_none() {
-            position += 1024;
-            sqlx::query("INSERT INTO plan_roots (plan_id, task_id, position) VALUES (?, ?, ?)")
+            }
+            _ => {
+                position += 1024;
+                sqlx::query(
+                    "INSERT INTO plan_positions (plan_id, task_id, position, is_root)
+                     VALUES (?, ?, ?, 1)",
+                )
                 .bind(plan_id.as_str())
                 .bind(uuid.as_str())
                 .bind(position)
                 .execute(&mut *tx)
                 .await?;
+            }
         }
     }
     tx.commit().await?;
@@ -111,12 +128,13 @@ pub async fn remove_plan_item(
     require_plan(db, plan_id).await?;
     let key = resolve_task_id(db, task_id.as_str()).await?;
     let uuid = task_uuid(db, &key).await?;
-    let root: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM plan_roots WHERE plan_id = ? AND task_id = ?")
-            .bind(plan_id.as_str())
-            .bind(uuid.as_str())
-            .fetch_optional(db.pool())
-            .await?;
+    let root: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM plan_positions WHERE plan_id = ? AND task_id = ? AND is_root = 1",
+    )
+    .bind(plan_id.as_str())
+    .bind(uuid.as_str())
+    .fetch_optional(db.pool())
+    .await?;
     if root.is_none() {
         return Ok(None);
     }
@@ -124,7 +142,7 @@ pub async fn remove_plan_item(
         .await?
         .into_iter()
         .find(|item| item.key == key.as_str());
-    sqlx::query("DELETE FROM plan_roots WHERE plan_id = ? AND task_id = ?")
+    sqlx::query("DELETE FROM plan_positions WHERE plan_id = ? AND task_id = ?")
         .bind(plan_id.as_str())
         .bind(uuid.as_str())
         .execute(db.pool())
@@ -138,41 +156,49 @@ pub async fn reorder_plan_items(
     keys: &[TaskKey],
 ) -> Result<Vec<PlanItem>> {
     require_plan(db, plan_id).await?;
-    let roots = list_plan_roots(db, plan_id).await?;
-    if roots.len() != keys.len() {
+    let members = list_plan_items(db, plan_id).await?;
+    if members.len() != keys.len() {
         return Err(AppError::validation(format!(
-            "plan {plan_id} has {} roots, reorder lists {}",
-            roots.len(),
+            "plan {plan_id} has {} members, reorder lists {}",
+            members.len(),
             keys.len()
         )));
     }
-    let mut ids = Vec::with_capacity(keys.len());
+    let member_keys: BTreeSet<&TaskKey> = members.iter().map(|item| &item.key).collect();
+    let mut seen = BTreeSet::new();
     for key in keys {
-        let id = roots.get(key).ok_or_else(|| {
-            AppError::validation(format!("key {key} is not a root of plan {plan_id}"))
-        })?;
-        if ids.contains(&id) {
+        if !member_keys.contains(key) {
+            return Err(AppError::validation(format!(
+                "key {key} is not a member of plan {plan_id}"
+            )));
+        }
+        if !seen.insert(key) {
             return Err(AppError::validation(format!(
                 "duplicate key {key} in reorder"
             )));
         }
-        ids.push(id);
     }
     let order = PlanOrder::load(db, plan_id).await?;
-    order.validate_root_order(keys)?;
+    order.validate_order(keys)?;
+    let roots = list_plan_roots(db, plan_id).await?;
+    let mut ids = Vec::with_capacity(keys.len());
+    for key in keys {
+        ids.push(task_uuid(db, key).await?);
+    }
 
     let mut tx = db.begin().await?;
-    sqlx::query("UPDATE plan_roots SET position = -1 WHERE plan_id = ?")
+    for (index, (key, id)) in keys.iter().zip(ids).enumerate() {
+        sqlx::query(
+            "INSERT INTO plan_positions (plan_id, task_id, position, is_root)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT (plan_id, task_id) DO UPDATE SET position = excluded.position",
+        )
         .bind(plan_id.as_str())
+        .bind(id.as_str())
+        .bind((index as i64 + 1) * 1024)
+        .bind(roots.contains_key(key))
         .execute(&mut *tx)
         .await?;
-    for (index, id) in ids.iter().enumerate() {
-        sqlx::query("UPDATE plan_roots SET position = ? WHERE plan_id = ? AND task_id = ?")
-            .bind((index as i64 + 1) * 1024)
-            .bind(plan_id.as_str())
-            .bind(id.as_str())
-            .execute(&mut *tx)
-            .await?;
     }
     tx.commit().await?;
     list_plan_items(db, plan_id).await
@@ -180,10 +206,10 @@ pub async fn reorder_plan_items(
 
 pub async fn list_plan_roots(db: &Db, plan_id: &PlanId) -> Result<BTreeMap<TaskKey, TaskUuid>> {
     let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT keys.key, roots.task_id
-         FROM plan_roots roots
-         JOIN task_keys keys ON keys.task_id = roots.task_id
-         WHERE roots.plan_id = ?",
+        "SELECT keys.key, positions.task_id
+         FROM plan_positions positions
+         JOIN task_keys keys ON keys.task_id = positions.task_id
+         WHERE positions.plan_id = ? AND positions.is_root = 1",
     )
     .bind(plan_id.as_str())
     .fetch_all(db.pool())
