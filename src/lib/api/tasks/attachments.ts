@@ -1,92 +1,59 @@
+import type { Body } from "#lib/api/contract.ts";
 import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
-import type { DeletedAttachment, TaskAttachment } from "#lib/types.ts";
 
-export type AttachmentsPage = { items: TaskAttachment[] };
-export type DeletedAttachmentsPage = { items: DeletedAttachment[] };
-
-export async function getTaskAttachments(input: {
-	task_id: string;
-}): Promise<AttachmentsPage> {
+export async function getTaskAttachments(input: Body<"attachments_list">) {
 	return unwrap(
 		await client.POST(apiPath("attachments_list"), { body: input }),
 	);
 }
 
 export async function getDeletedAttachments(
-	input: { task_id?: string } = {},
-): Promise<DeletedAttachmentsPage> {
+	input: Body<"attachments_deleted_list"> = {},
+) {
 	return unwrap(
 		await client.POST(apiPath("attachments_deleted_list"), { body: input }),
 	);
 }
 
-export async function addTaskAttachment(input: {
-	task_id: string;
-	filename: string;
-	path?: string;
-	content_base64?: string;
-}): Promise<{ item: TaskAttachment }> {
+export async function addTaskAttachment(input: Body<"attachments_add">) {
 	return unwrap(await client.POST(apiPath("attachments_add"), { body: input }));
 }
 
-export async function removeTaskAttachment(input: {
-	attachment_id: string;
-}): Promise<TaskAttachment> {
+export async function removeTaskAttachment(input: Body<"attachments_delete">) {
 	return unwrap(
 		await client.POST(apiPath("attachments_delete"), { body: input }),
 	);
 }
 
-export async function restoreTaskAttachment(input: {
-	attachment_id: string;
-}): Promise<TaskAttachment> {
+export async function restoreTaskAttachment(
+	input: Body<"attachments_restore">,
+) {
 	return unwrap(
 		await client.POST(apiPath("attachments_restore"), { body: input }),
 	);
 }
 
-export type MovedAttachment = {
-	item: TaskAttachment;
-	previous_task_id: string;
-	was_deleted: boolean;
-};
-
-export async function moveTaskAttachment(input: {
-	attachment_id: string;
-	task_id: string;
-}): Promise<MovedAttachment> {
+export async function moveTaskAttachment(input: Body<"attachments_move">) {
 	return unwrap(
 		await client.POST(apiPath("attachments_move"), { body: input }),
 	);
 }
 
-export async function copyTaskAttachment(input: {
-	attachment_id: string;
-	task_id: string;
-}): Promise<{ item: TaskAttachment }> {
+export async function copyTaskAttachment(input: Body<"attachments_copy">) {
 	return unwrap(
 		await client.POST(apiPath("attachments_copy"), { body: input }),
 	);
 }
 
-export type PurgedAttachment = {
-	id: string;
-	task_id: string;
-	file_name: string;
-	file_removed: boolean;
-};
-
-export async function purgeTaskAttachment(input: {
-	attachment_id: string;
-}): Promise<PurgedAttachment> {
+export async function purgeTaskAttachment(input: Body<"attachments_purge">) {
 	return unwrap(
 		await client.POST(apiPath("attachments_purge"), { body: input }),
 	);
 }
 
 export async function checkTaskAttachments(
-	input: { task_id?: string } = {},
-): Promise<{ ok: TaskAttachment[]; missing: TaskAttachment[] }> {
+	input: Body<"attachments_verify"> = {},
+) {
 	return unwrap(
 		await client.POST(apiPath("attachments_verify"), { body: input }),
 	);

@@ -22,11 +22,11 @@ use rmcp::transport::streamable_http_server::{
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db, Events, OpName,
+    APP_NAME, AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db, Events, OpName,
     attachment_format, media::AttachmentKind as Kind, read_attachment_file,
     read_deleted_attachment_file, run_backup,
 };
-use xboct_log_ops::{Ctx, dispatch, metadata};
+use xboct_log_ops::{Ctx, dispatch, metadata, system::Health};
 
 pub mod mcp;
 mod mcp_sessions;
@@ -35,7 +35,6 @@ pub use mcp_text::active_tags_hint;
 pub mod openapi;
 pub mod static_files;
 
-pub const APP_NAME: &str = "xboct-log";
 const HEARTBEAT: Duration = Duration::from_secs(15);
 
 #[derive(Clone)]
@@ -105,7 +104,9 @@ fn request_ctx(state: &AppState, headers: &HeaderMap) -> Ctx {
         .get(CLIENT_HEADER)
         .and_then(|value| value.to_str().ok())
         .and_then(client_label);
-    Ctx::new(state.db.clone(), state.events.clone(), state.config.clone()).with_client(client)
+    Ctx::new(state.db.clone(), state.events.clone(), state.config.clone())
+        .with_client(client)
+        .with_instance_id(state.instance_id.clone())
 }
 
 async fn op_endpoint(state: &AppState, headers: &HeaderMap, body: &[u8], name: &str) -> Response {
@@ -239,15 +240,6 @@ fn session_error(body: &[u8]) -> bool {
     SESSION_ERROR_CONTEXTS
         .iter()
         .any(|context| text.starts_with(context))
-}
-
-#[derive(serde::Serialize)]
-struct Health {
-    ok: bool,
-    app: &'static str,
-    version: &'static str,
-    #[serde(rename = "instanceId")]
-    instance_id: String,
 }
 
 async fn openapi_document() -> Json<serde_json::Value> {

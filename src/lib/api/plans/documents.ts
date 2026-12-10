@@ -1,3 +1,4 @@
+import type { Body } from "#lib/api/contract.ts";
 import type { components } from "#lib/api/schema.d.ts";
 import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
 import { requireDocuments } from "#lib/api/system/guards.ts";
@@ -7,129 +8,69 @@ export type DocumentKind = components["schemas"]["DocumentKind"];
 export type DocumentStatus = components["schemas"]["DocumentStatus"];
 export type TextRevision = components["schemas"]["TextRevision"];
 
-export interface NewDocumentInput {
-	project_id: string;
-	kind: DocumentKind;
-	title: string;
-	body?: string | null;
-	source_file?: string | null;
+export async function getDocuments(input: Body<"documents_list"> = {}) {
+	const items = unwrap(
+		await client.POST(apiPath("documents_list"), {
+			body: { ...input, include_body: true, limit: 1000 },
+		}),
+	).items;
+	return requireDocuments(items, "documents_list");
 }
 
-export interface DocumentPatchInput {
-	document_id: string;
-	patch?: {
-		kind?: DocumentKind;
-		title?: string;
-		body?: string;
-		status?: DocumentStatus;
-		source_file?: string | null;
-	};
-	expected_updated_at?: string | null;
-}
-
-export interface DocumentListInput {
-	project_id?: string | string[];
-	kind?: DocumentKind | DocumentKind[];
-	status?: DocumentStatus | DocumentStatus[];
-	q?: string;
-	title?: string;
-	title_exact?: string;
-	source_file?: string;
-	sort?:
-		| "number"
-		| "key"
-		| "title"
-		| "kind"
-		| "status"
-		| "created_at"
-		| "updated_at"
-		| "closed_at";
-	order?: "asc" | "desc";
-	deleted_only?: boolean;
-	fields?: string | string[];
-	include_deleted?: boolean;
-	limit?: number;
-	offset?: number;
-}
-
-export async function getDocuments(
-	input: DocumentListInput = {},
-): Promise<Document[]> {
-	const answer = await client.POST(apiPath("documents_list"), {
-		body: { ...input, include_body: true, limit: 1000 },
-	});
-	return requireDocuments(unwrap(answer).items, "documents_list");
-}
-
-export async function getDocument(input: {
-	document_id: string;
-}): Promise<Document> {
+export async function getDocument(input: Body<"documents_get">) {
 	return unwrap(await client.POST(apiPath("documents_get"), { body: input }));
 }
 
-export async function createDocument(
-	input: NewDocumentInput,
-): Promise<Document> {
+export async function createDocument(input: Body<"documents_create">) {
 	return unwrap(
 		await client.POST(apiPath("documents_create"), { body: input }),
 	);
 }
 
-export async function updateDocument(
-	input: DocumentPatchInput,
-): Promise<Document> {
+export async function updateDocument(input: Body<"documents_update">) {
 	return unwrap(
 		await client.POST(apiPath("documents_update"), { body: input }),
 	);
 }
 
-export async function deleteDocument(input: {
-	document_id: string;
-}): Promise<Document> {
+export async function deleteDocument(input: Body<"documents_delete">) {
 	return unwrap(
 		await client.POST(apiPath("documents_delete"), { body: input }),
 	);
 }
 
-export async function restoreDocument(input: {
-	document_id: string;
-}): Promise<Document> {
+export async function restoreDocument(input: Body<"documents_restore">) {
 	return unwrap(
 		await client.POST(apiPath("documents_restore"), { body: input }),
 	);
 }
 
-export async function getDocumentRevisions(input: {
-	document_id: string;
-}): Promise<TextRevision[]> {
-	const answer = await client.POST(apiPath("documents_revisions_list"), {
-		body: input,
-	});
-	return unwrap(answer).items;
+export async function getDocumentRevisions(
+	input: Body<"documents_revisions_list">,
+) {
+	return unwrap(
+		await client.POST(apiPath("documents_revisions_list"), { body: input }),
+	).items;
 }
 
-export async function getPlanDocuments(
-	input: { plan_id: string } & DocumentListInput,
-): Promise<Document[]> {
-	const answer = await client.POST(apiPath("plans_documents_list"), {
-		body: { ...input, include_body: true, limit: 1000 },
-	});
-	return requireDocuments(unwrap(answer).items, "plans_documents_list");
+export async function getPlanDocuments(input: Body<"plans_documents_list">) {
+	const items = unwrap(
+		await client.POST(apiPath("plans_documents_list"), {
+			body: { ...input, include_body: true, limit: 1000 },
+		}),
+	).items;
+	return requireDocuments(items, "plans_documents_list");
 }
 
-export async function linkDocumentToPlan(input: {
-	plan_id: string;
-	document_id: string;
-}): Promise<Document> {
+export async function linkDocumentToPlan(input: Body<"plans_documents_link">) {
 	return unwrap(
 		await client.POST(apiPath("plans_documents_link"), { body: input }),
 	);
 }
 
-export async function unlinkDocumentFromPlan(input: {
-	plan_id: string;
-	document_id: string;
-}): Promise<Document> {
+export async function unlinkDocumentFromPlan(
+	input: Body<"plans_documents_unlink">,
+) {
 	return unwrap(
 		await client.POST(apiPath("plans_documents_unlink"), { body: input }),
 	);

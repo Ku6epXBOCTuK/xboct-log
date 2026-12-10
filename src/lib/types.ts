@@ -54,7 +54,9 @@ export type Scope = components["schemas"]["Scope"] & {
 	epics_count?: number;
 };
 
-export const ACTIVITY_ENTITIES = [
+export type ActivityEntity = components["schemas"]["ActivityEntity"];
+
+export const ACTIVITY_ENTITIES: readonly ActivityEntity[] = [
 	"task",
 	"plan",
 	"document",
@@ -62,8 +64,6 @@ export const ACTIVITY_ENTITIES = [
 	"scope",
 	"tag",
 ] as const;
-
-export type ActivityEntity = (typeof ACTIVITY_ENTITIES)[number];
 
 export const ENTITIES = [
 	"tasks",
@@ -78,48 +78,31 @@ export const ENTITIES = [
 
 export type Entity = (typeof ENTITIES)[number];
 
-export type ActivitySource = "ui" | "mcp" | "cli";
+export type ActivitySource = components["schemas"]["ActivitySource"];
 
 export type ActivityChange = components["schemas"]["Change"] & {
 	ref_id?: string | null;
 };
 
-export interface ActivityItem {
-	ts: string;
-	source: string;
-	client?: string | null;
-	op: string;
-	fields: string[];
-	changes: ActivityChange[];
-}
+export type ActivityItem = Omit<
+	components["schemas"]["ActivityItem"],
+	"entity" | "entity_id" | "changes"
+> & { changes: ActivityChange[] };
 
-export interface ActivityLogItem extends ActivityItem {
-	entity: string;
-	entity_id: string;
-}
+export type ActivityLogItem = Omit<
+	components["schemas"]["ActivityItem"],
+	"changes"
+> & { changes: ActivityChange[] };
 
-export interface TaskRevision {
-	id: number;
-	task_id: string;
-	field: string;
-	ref_id?: string | null;
-	body: string;
-	created_at: string;
-}
+export type TaskRevision = components["schemas"]["Revision"];
 
 export type Comment = components["schemas"]["Comment"];
 
-export interface TaskWithChanges extends Task {
-	changes: ActivityChange[];
-}
+export type TaskWithChanges = Task & { changes: ActivityChange[] };
 
-export interface TaskWithWarnings extends Task {
-	warnings: string[];
-}
+export type TaskWithWarnings = Task & { warnings: string[] };
 
-export interface ChangedTaskWithWarnings extends TaskWithChanges {
-	warnings: string[];
-}
+export type ChangedTaskWithWarnings = TaskWithChanges & { warnings: string[] };
 
 export type EpicSummary = components["schemas"]["EpicSummary"];
 
@@ -129,22 +112,10 @@ export type DeletedAttachment = TaskAttachment & {
 	task_title?: string | null;
 };
 
-export type BackupKind = "auto" | "daily" | "weekly" | "manual";
+export type BackupKind = components["schemas"]["BackupKind"];
 
-export interface BackupItem {
-	kind: BackupKind;
-	name: string;
-	path: string;
-	size: number;
-	mtime: string;
-}
+export type BackupItem = components["schemas"]["BackupFile"];
 
-export interface SnapshotInfo {
-	projects: number;
-	tasks: number;
-}
+export type SnapshotInfo = components["schemas"]["SnapshotInfo"];
 
-export interface RestoreOutcome {
-	snapshot: SnapshotInfo;
-	safetyPath: string;
-}
+export type RestoreOutcome = Reply<"backups_restore">;

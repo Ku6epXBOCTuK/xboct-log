@@ -17,6 +17,7 @@ pub mod entities;
 mod middleware;
 pub mod records;
 pub mod schema;
+pub mod system;
 pub mod validation;
 pub use entities::assignees;
 pub use entities::backups;
@@ -198,6 +199,7 @@ pub struct Ctx {
     pub auto_backup: Arc<AutoBackup>,
     pub source: ActivitySource,
     pub client: Option<String>,
+    pub instance_id: String,
 }
 
 impl Ctx {
@@ -209,11 +211,17 @@ impl Ctx {
             auto_backup: Arc::new(AutoBackup::new()),
             source: ActivitySource::Ui,
             client: None,
+            instance_id: String::new(),
         }
     }
 
     pub fn with_source(mut self, source: ActivitySource) -> Self {
         self.source = source;
+        self
+    }
+
+    pub fn with_instance_id(mut self, instance_id: String) -> Self {
+        self.instance_id = instance_id;
         self
     }
 
@@ -437,6 +445,7 @@ pub use records::request_log::{RequestLogExport, RequestLogList};
 pub use records::tags::{
     TagsCreate, TagsDictionary, TagsInventory, TagsList, TagsRename, TagsUpdate,
 };
+pub use system::HealthOp;
 
 crate::ops![
     TasksHistory,
@@ -528,6 +537,7 @@ crate::ops![
     PlansDocumentsLink,
     PlansDocumentsUnlink,
     HookClose,
+    HealthOp,
 ];
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ use crate::workspace::projects::{
 };
 use crate::{ClosedReason, ConflictReason, Priority, Status};
 
+pub const APP_NAME: &str = "xboct-log";
 pub const BLOCKED_REASON_MAX_LENGTH: usize = 200;
 pub const CLIENT_HEADER: &str = "x-xboct-client";
 

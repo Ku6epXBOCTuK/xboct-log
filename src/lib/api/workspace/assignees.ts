@@ -1,34 +1,23 @@
+import type { Body } from "#lib/api/contract.ts";
 import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
-import type { AssigneeRecord, DeleteAssigneeOutcome } from "#lib/api/types.ts";
 
-export type AssigneesPage = { items: AssigneeRecord[] };
-
-export async function getAssignees(
-	input: Record<string, never> = {},
-): Promise<AssigneesPage> {
+export async function getAssignees(input: Body<"assignees_list"> = {}) {
 	return unwrap(await client.POST(apiPath("assignees_list"), { body: input }));
 }
 
-export async function createAssignee(input: {
-	name: string;
-}): Promise<AssigneeRecord> {
+export async function createAssignee(input: Body<"assignees_create">) {
 	return unwrap(
 		await client.POST(apiPath("assignees_create"), { body: input }),
 	);
 }
 
-export async function renameAssignee(input: {
-	name: string;
-	new_name: string;
-}): Promise<AssigneeRecord> {
+export async function renameAssignee(input: Body<"assignees_rename">) {
 	return unwrap(
 		await client.POST(apiPath("assignees_rename"), { body: input }),
 	);
 }
 
-export async function deleteAssignee(input: {
-	name: string;
-}): Promise<DeleteAssigneeOutcome> {
+export async function deleteAssignee(input: Body<"assignees_delete">) {
 	return unwrap(
 		await client.POST(apiPath("assignees_delete"), { body: input }),
 	);

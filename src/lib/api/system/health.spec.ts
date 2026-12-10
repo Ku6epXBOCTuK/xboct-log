@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { apiPath } from "#lib/api/system/client.ts";
 import { getHealth } from "#lib/api/system/health.ts";
 
 function answer(status: number, body: unknown): Response {
@@ -30,7 +31,7 @@ describe("getHealth", () => {
 
 		await expect(getHealth(fetch)).resolves.toEqual(report);
 		expect(fetch).toHaveBeenCalledWith(
-			"/api/health",
+			apiPath("health"),
 			expect.objectContaining({
 				cache: "no-store",
 				headers: { accept: "application/json" },

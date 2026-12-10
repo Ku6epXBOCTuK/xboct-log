@@ -96,6 +96,7 @@ fn lists_the_registered_operations() {
             "plans_documents_link",
             "plans_documents_unlink",
             "hook",
+            "health",
         ]
     );
 
@@ -176,6 +177,7 @@ fn lists_the_registered_operations() {
         "plans_notes_add",
         "plans_notes_edit",
         "hook",
+        "health",
     ];
     for op in &ops {
         let hidden = [
@@ -183,6 +185,7 @@ fn lists_the_registered_operations() {
             "backups_inspect",
             "backups_restore",
             "hook",
+            "health",
         ];
         assert_eq!(op.mcp, !hidden.contains(&op.name), "{} mcp", op.name);
         assert_eq!(op.lazy, !common.contains(&op.name), "{} lazy", op.name);

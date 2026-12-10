@@ -1,33 +1,18 @@
+import type { Body } from "#lib/api/contract.ts";
 import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
-import type {
-	BackupItem,
-	BackupKind,
-	RestoreOutcome,
-	SnapshotInfo,
-} from "#lib/types.ts";
 
-export async function createBackup(
-	input: Record<string, never> = {},
-): Promise<{ path: string }> {
+export async function createBackup(input: Body<"backup_create"> = {}) {
 	return unwrap(await client.POST(apiPath("backup_create"), { body: input }));
 }
 
-export async function listBackupFiles(
-	input: Record<string, never> = {},
-): Promise<{ items: BackupItem[] }> {
+export async function listBackupFiles(input: Body<"backup_list"> = {}) {
 	return unwrap(await client.POST(apiPath("backup_list"), { body: input }));
 }
 
-export async function inspectBackup(input: {
-	kind: BackupKind;
-	name: string;
-}): Promise<SnapshotInfo> {
+export async function inspectBackup(input: Body<"backups_inspect">) {
 	return unwrap(await client.POST(apiPath("backups_inspect"), { body: input }));
 }
 
-export async function applyBackup(input: {
-	kind: BackupKind;
-	name: string;
-}): Promise<RestoreOutcome> {
+export async function applyBackup(input: Body<"backups_restore">) {
 	return unwrap(await client.POST(apiPath("backups_restore"), { body: input }));
 }

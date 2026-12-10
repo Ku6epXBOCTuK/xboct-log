@@ -5,7 +5,7 @@ use restore::parse_restore;
 
 use clap::{Args, Parser, Subcommand, error::ErrorKind};
 
-pub const APP_NAME: &str = "xboct-log";
+pub use xboct_log_core::APP_NAME;
 pub const DEFAULT_HOST: &str = "127.0.0.1";
 
 #[derive(Debug, Clone, PartialEq, Eq)]

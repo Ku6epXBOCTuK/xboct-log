@@ -1,20 +1,13 @@
-import type { operations } from "#lib/api/schema.d.ts";
+import type { Body } from "#lib/api/contract.ts";
 import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
 import { requireChanges } from "#lib/api/system/guards.ts";
-import type { ActivityItem, ActivityLogItem } from "#lib/types.ts";
 
-type ActivitySearch =
-	operations["activity_list"]["requestBody"]["content"]["application/json"];
+type ActivitySearch = Body<"activity_list">;
 
 export type ActivityOp = NonNullable<ActivitySearch["op"]>;
 export type ActivityEntityFilter = NonNullable<ActivitySearch["entity"]>;
 
-export type TaskHistoryPage = { items: ActivityItem[]; total: number };
-
-export async function getTaskHistory(input: {
-	task_id: string;
-	limit?: number;
-}): Promise<TaskHistoryPage> {
+export async function getTaskHistory(input: Body<"tasks_history">) {
 	const page = unwrap(
 		await client.POST(apiPath("tasks_history"), { body: input }),
 	);
@@ -27,24 +20,7 @@ export async function getTaskHistory(input: {
 	};
 }
 
-export type ActivityLogPage = {
-	items: ActivityLogItem[];
-	total: number;
-	ops: string[];
-};
-
-export async function listActivityLog(
-	input: {
-		source?: "ui" | "mcp" | "cli";
-		op?: ActivityOp;
-		entity?: ActivityEntityFilter;
-		project_id?: string;
-		from?: string;
-		to?: string;
-		limit?: number;
-		offset?: number;
-	} = {},
-): Promise<ActivityLogPage> {
+export async function listActivityLog(input: ActivitySearch = {}) {
 	const page = unwrap(
 		await client.POST(apiPath("activity_list"), { body: input }),
 	);

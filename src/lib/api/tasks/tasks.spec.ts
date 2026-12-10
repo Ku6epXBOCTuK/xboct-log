@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { apiPath } from "#lib/api/system/client.ts";
 import { getTasks, updateTask } from "#lib/api/tasks/tasks.ts";
 
 const { post, reply } = vi.hoisted(() => ({
@@ -46,7 +47,7 @@ describe("task list requests", () => {
 	it("turns a page into documented offset and limit", async () => {
 		await getTasks({ page: 3, project_id: "log" });
 
-		expect(post).toHaveBeenCalledWith("/api/tasks_list", {
+		expect(post).toHaveBeenCalledWith(apiPath("tasks_list"), {
 			body: expect.objectContaining({
 				project_id: "log",
 				offset: 100,
@@ -124,7 +125,7 @@ describe("task updates", () => {
 
 		await updateTask({ task_id: "LOG-42", patch: { status: "done" } });
 
-		expect(post).toHaveBeenCalledWith("/api/tasks_update", {
+		expect(post).toHaveBeenCalledWith(apiPath("tasks_update"), {
 			body: { task_id: "LOG-42", status: "done" },
 		});
 		expect(bodyOf(0)).not.toHaveProperty("patch");

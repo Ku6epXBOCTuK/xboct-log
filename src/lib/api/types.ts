@@ -1,4 +1,4 @@
-import type { ActivityChange, Scope, Task } from "#lib/types.ts";
+import type { ActivityChange } from "#lib/types.ts";
 import type { Body, Reply } from "./contract.ts";
 import type { components } from "./schema.d.ts";
 
@@ -16,42 +16,16 @@ export type TaskUpdateOutcome = Reply<"tasks_update">;
 
 export type DeleteTaskOutcome = Reply<"tasks_delete">;
 
-export interface TasksByIds {
-	items: Task[];
-	missing: string[];
-}
+export type TasksByIds = Reply<"tasks_get_many">;
 
-export interface AssigneeRecord {
-	name: string;
-	created_at: string;
-	tasks: number;
-}
+export type AssigneeRecord = components["schemas"]["AssigneeRecord"];
 
-export interface DeleteAssigneeOutcome {
-	name: string;
-}
+export type DeleteAssigneeOutcome = Reply<"assignees_delete">;
 
-export interface TagCount {
-	tag: string;
-	count: number;
-	active: number;
-}
+export type TagCount = components["schemas"]["TagCount"];
 
-export interface TagRecord {
-	name: string;
-	archived: boolean;
-	created_at: string;
-}
+export type TagRecord = Reply<"tags_create">;
 
-export interface TagInventoryEntry extends TagRecord {
-	count: number;
-	active: number;
-	backlog: number;
-}
+export type TagInventoryEntry = components["schemas"]["TagInventoryEntry"];
 
-export interface ScopeDeleteReport {
-	scope: Scope;
-	task_ids: string[];
-	epic_ids: string[];
-	dry_run: boolean;
-}
+export type ScopeDeleteReport = Reply<"scopes_delete">;

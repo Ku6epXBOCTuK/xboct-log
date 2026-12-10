@@ -1,0 +1,37 @@
+use schemars::JsonSchema;
+use serde::Serialize;
+use xboct_log_core::{APP_NAME, OpName, Result};
+
+use crate::{Ctx, EmptyInput, Kind};
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Health {
+    pub ok: bool,
+    pub app: &'static str,
+    pub version: &'static str,
+    pub instance_id: String,
+}
+
+pub struct HealthOp;
+
+impl crate::Op for HealthOp {
+    const NAME: OpName = OpName::Health;
+    const KIND: Kind = Kind::Query;
+    const MCP: bool = false;
+
+    type Input = EmptyInput;
+    type Output = Health;
+
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        crate::plain(async {
+            Ok(Health {
+                ok: true,
+                app: APP_NAME,
+                version: env!("CARGO_PKG_VERSION"),
+                instance_id: ctx.instance_id.clone(),
+            })
+        })
+        .await
+    }
+}

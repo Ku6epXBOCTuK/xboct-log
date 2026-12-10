@@ -1,12 +1,8 @@
+import type { Body } from "#lib/api/contract.ts";
 import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
 import { requireTasks } from "#lib/api/system/guards.ts";
-import type { Task } from "#lib/types.ts";
 
-export type TaskOptionsPage = { items: Task[]; total: number };
-
-export async function getTaskOptions(
-	input: { project_id?: string; q?: string; limit?: number } = {},
-): Promise<TaskOptionsPage> {
+export async function getTaskOptions(input: Body<"tasks_options"> = {}) {
 	const page = unwrap(
 		await client.POST(apiPath("tasks_options"), { body: input }),
 	);

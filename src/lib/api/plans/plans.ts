@@ -1,169 +1,103 @@
+import type { Body } from "#lib/api/contract.ts";
 import type { components } from "#lib/api/schema.d.ts";
 import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
 import { requireTasks } from "#lib/api/system/guards.ts";
-import type { TaskPage } from "#lib/api/tasks/tasks.ts";
 
 export type PlanWithCounts = components["schemas"]["PlanWithCounts"];
 export type Plan = Omit<PlanWithCounts, "tasks_count" | "closed_tasks_count">;
 export type PlanStatus = components["schemas"]["PlanStatus"];
+export type PlanPatchInput = Body<"plans_update">;
 export type PlanItem = components["schemas"]["PlanItem"];
 export type PlanNote = components["schemas"]["PlanNote"];
 export type TextRevision = components["schemas"]["TextRevision"];
 
-export interface NewPlanInput {
-	name: string;
-	description?: string | null;
-	status?: PlanStatus | null;
+export async function getPlans(input: Body<"plans_list"> = {}) {
+	return unwrap(await client.POST(apiPath("plans_list"), { body: input }))
+		.items;
 }
 
-export interface PlanPatchInput {
-	plan_id: string;
-	patch?: {
-		key?: string;
-		name?: string;
-		description?: string;
-		status?: PlanStatus;
-	};
-	expected_updated_at?: string | null;
-}
-
-export interface PlanItemInput {
-	plan_id: string;
-	task_id: string;
-}
-
-export interface PlanItemsInput {
-	plan_id: string;
-	task_ids: string[];
-}
-
-export interface PlanListInput {
-	include_deleted?: boolean;
-	deleted_only?: boolean;
-	status?: PlanStatus | PlanStatus[];
-	q?: string;
-}
-
-export async function getPlans(
-	input: PlanListInput = {},
-): Promise<PlanWithCounts[]> {
-	const answer = await client.POST(apiPath("plans_list"), { body: input });
-	return unwrap(answer).items;
-}
-
-export async function getPlan(input: {
-	plan_id: string;
-}): Promise<PlanWithCounts> {
+export async function getPlan(input: Body<"plans_get">) {
 	return unwrap(await client.POST(apiPath("plans_get"), { body: input }));
 }
 
-export async function createPlan(input: NewPlanInput): Promise<Plan> {
+export async function createPlan(input: Body<"plans_create">) {
 	return unwrap(await client.POST(apiPath("plans_create"), { body: input }));
 }
 
-export async function updatePlan(input: PlanPatchInput): Promise<Plan> {
+export async function updatePlan(input: Body<"plans_update">) {
 	return unwrap(await client.POST(apiPath("plans_update"), { body: input }));
 }
 
-export async function deletePlan(input: { plan_id: string }): Promise<Plan> {
+export async function deletePlan(input: Body<"plans_delete">) {
 	return unwrap(await client.POST(apiPath("plans_delete"), { body: input }));
 }
 
-export async function restorePlan(input: { plan_id: string }): Promise<Plan> {
+export async function restorePlan(input: Body<"plans_restore">) {
 	return unwrap(await client.POST(apiPath("plans_restore"), { body: input }));
 }
 
-export async function addPlanItems(input: PlanItemsInput): Promise<PlanItem[]> {
-	const answer = await client.POST(apiPath("plans_items_add"), { body: input });
-	return unwrap(answer).items;
+export async function addPlanItems(input: Body<"plans_items_add">) {
+	return unwrap(await client.POST(apiPath("plans_items_add"), { body: input }))
+		.items;
 }
 
-export async function listPlanItems(input: {
-	plan_id: string;
-	unfinished?: boolean;
-	include_epics?: boolean;
-	limit?: number;
-	offset?: number;
-}): Promise<TaskPage> {
+export async function listPlanItems(input: Body<"plans_items_list">) {
 	const page = unwrap(
 		await client.POST(apiPath("plans_items_list"), { body: input }),
 	);
 	return { ...page, items: requireTasks(page.items, "plans_items_list") };
 }
 
-export async function removePlanItem(
-	input: PlanItemInput,
-): Promise<PlanItem | null> {
+export async function removePlanItem(input: Body<"plans_items_remove">) {
 	return unwrap(
 		await client.POST(apiPath("plans_items_remove"), { body: input }),
 	);
 }
 
-export async function reorderPlanItems(input: {
-	plan_id: string;
-	task_ids: string[];
-}): Promise<PlanItem[]> {
-	const answer = await client.POST(apiPath("plans_reorder"), { body: input });
-	return unwrap(answer).items;
+export async function reorderPlanItems(input: Body<"plans_reorder">) {
+	return unwrap(await client.POST(apiPath("plans_reorder"), { body: input }))
+		.items;
 }
 
-export async function listPlanNotes(input: {
-	plan_id: string;
-}): Promise<PlanNote[]> {
-	const answer = await client.POST(apiPath("plans_notes_list"), {
-		body: input,
-	});
-	return unwrap(answer).items;
+export async function listPlanNotes(input: Body<"plans_notes_list">) {
+	return unwrap(await client.POST(apiPath("plans_notes_list"), { body: input }))
+		.items;
 }
 
-export async function addPlanNote(input: {
-	plan_id: string;
-	task_id: string;
-	body: string;
-}): Promise<PlanNote> {
+export async function addPlanNote(input: Body<"plans_notes_add">) {
 	return unwrap(await client.POST(apiPath("plans_notes_add"), { body: input }));
 }
 
-export async function editPlanNote(input: {
-	note_id: string;
-	body: string;
-	expected_edited_at?: string | null;
-}): Promise<PlanNote> {
+export async function editPlanNote(input: Body<"plans_notes_edit">) {
 	return unwrap(
 		await client.POST(apiPath("plans_notes_edit"), { body: input }),
 	);
 }
 
-export async function deletePlanNote(input: {
-	note_id: string;
-}): Promise<PlanNote> {
+export async function deletePlanNote(input: Body<"plans_notes_delete">) {
 	return unwrap(
 		await client.POST(apiPath("plans_notes_delete"), { body: input }),
 	);
 }
 
-export async function listDeletedPlanNotes(input: {
-	plan_id: string;
-}): Promise<PlanNote[]> {
-	const answer = await client.POST(apiPath("plans_notes_deleted_list"), {
-		body: input,
-	});
-	return unwrap(answer).items;
+export async function listDeletedPlanNotes(
+	input: Body<"plans_notes_deleted_list">,
+) {
+	return unwrap(
+		await client.POST(apiPath("plans_notes_deleted_list"), { body: input }),
+	).items;
 }
 
-export async function restorePlanNote(input: {
-	note_id: string;
-}): Promise<PlanNote> {
+export async function restorePlanNote(input: Body<"plans_notes_restore">) {
 	return unwrap(
 		await client.POST(apiPath("plans_notes_restore"), { body: input }),
 	);
 }
 
-export async function listPlanNoteRevisions(input: {
-	note_id: string;
-}): Promise<TextRevision[]> {
-	const answer = await client.POST(apiPath("plans_notes_revisions_list"), {
-		body: input,
-	});
-	return unwrap(answer).items;
+export async function listPlanNoteRevisions(
+	input: Body<"plans_notes_revisions_list">,
+) {
+	return unwrap(
+		await client.POST(apiPath("plans_notes_revisions_list"), { body: input }),
+	).items;
 }

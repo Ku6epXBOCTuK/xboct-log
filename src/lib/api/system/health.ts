@@ -1,18 +1,15 @@
-const HEALTH_URL = "/api/health";
+import type { Reply } from "#lib/api/contract.ts";
+import { apiPath } from "#lib/api/system/client.ts";
+
 const TIMEOUT_MS = 2_000;
 const APP_NAME = "xboct-log";
 
-export interface Health {
-	ok: boolean;
-	app: string;
-	version: string;
-	instanceId: string;
-}
+export type Health = Reply<"health">;
 
 export async function getHealth(
 	fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<Health> {
-	const response = await fetchImpl(HEALTH_URL, {
+	const response = await fetchImpl(apiPath("health"), {
 		cache: "no-store",
 		headers: { accept: "application/json" },
 		signal: AbortSignal.timeout(TIMEOUT_MS),
