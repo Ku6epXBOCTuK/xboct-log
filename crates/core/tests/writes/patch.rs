@@ -12,7 +12,7 @@ async fn an_explicit_null_clears_string_enum_and_date_fields() {
             "assignee": "Ada",
             "estimate": "M",
             "due_at": "2026-12-01",
-            "source_file": "docs/task.md"
+            "code_path": "crates/core/src/tasks/model.rs"
         })),
     )
     .await
@@ -25,7 +25,7 @@ async fn an_explicit_null_clears_string_enum_and_date_fields() {
             "assignee": null,
             "estimate": null,
             "due_at": null,
-            "source_file": null
+            "code_path": null
         })),
     )
     .await
@@ -34,7 +34,7 @@ async fn an_explicit_null_clears_string_enum_and_date_fields() {
     assert_eq!(updated.task.assignee, None);
     assert_eq!(updated.task.estimate, None);
     assert_eq!(updated.task.due_at, None);
-    assert_eq!(updated.task.source_file, None);
+    assert_eq!(updated.task.code_path, None);
     let fields = updated
         .changes
         .iter()
@@ -43,7 +43,7 @@ async fn an_explicit_null_clears_string_enum_and_date_fields() {
     assert!(fields.contains(&"assignee"), "{fields:?}");
     assert!(fields.contains(&"estimate"), "{fields:?}");
     assert!(fields.contains(&"due_at"), "{fields:?}");
-    assert!(fields.contains(&"source_file"), "{fields:?}");
+    assert!(fields.contains(&"code_path"), "{fields:?}");
 }
 
 #[tokio::test]

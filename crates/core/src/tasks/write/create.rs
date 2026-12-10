@@ -16,7 +16,8 @@ pub struct PreparedTask {
     pub is_epic: bool,
     pub epic_id: Option<TaskKey>,
     pub scope_id: Option<i64>,
-    pub source_file: Option<String>,
+    pub code_path: Option<String>,
+    pub code_symbol: Option<String>,
     pub tags: Vec<TagName>,
     pub estimate: Option<Estimate>,
     pub assignee: Option<AssigneeName>,
@@ -39,12 +40,13 @@ pub async fn prepare_task(db: &Db, input: NewTask) -> Result<PreparedTask> {
 
     let tags = normalize_tags(input.tags.as_deref());
     crate::tags::validate_tags(db, &tags).await?;
-    let source_file = empty_to_null(
+    let (code_path, code_symbol) = normalize_code_ref(
+        input.code_path.as_ref().and_then(|value| value.as_deref()),
         input
-            .source_file
+            .code_symbol
             .as_ref()
             .and_then(|value| value.as_deref()),
-    );
+    )?;
     let estimate = input.estimate.flatten();
     let assignee = match input.assignee.as_ref().and_then(Option::as_ref) {
         Some(name) => Some(crate::resolve_assignee(db, name).await?),
@@ -93,7 +95,8 @@ pub async fn prepare_task(db: &Db, input: NewTask) -> Result<PreparedTask> {
         is_epic,
         epic_id: resolved_epic,
         scope_id,
-        source_file,
+        code_path,
+        code_symbol,
         tags,
         estimate,
         assignee,
@@ -108,7 +111,7 @@ async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<
     let id = TaskUuid::generate();
     let key = format!("{}-{}", task.prefix, number);
     sqlx::query(
-        "INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, source_file, estimate, assignee, due_at, blocked_reason, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT task_id FROM task_keys WHERE key = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, code_path, code_symbol, estimate, assignee, due_at, blocked_reason, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT task_id FROM task_keys WHERE key = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id.as_str())
     .bind(task.project_id.as_str())
@@ -120,7 +123,8 @@ async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<
     .bind(i64::from(task.is_epic))
     .bind(task.epic_id.as_ref().map(TaskKey::as_str))
     .bind(task.scope_id)
-    .bind(task.source_file.as_deref())
+    .bind(task.code_path.as_deref())
+    .bind(task.code_symbol.as_deref())
     .bind(task.estimate.as_ref().map(|value| value.as_str()))
     .bind(task.assignee.as_ref().map(AssigneeName::as_str))
     .bind(task.due_at.as_deref())
@@ -150,7 +154,8 @@ async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<
             is_epic: task.is_epic,
             epic_id: task.epic_id.clone(),
             scope_id: task.scope_id.map(ScopeId::from),
-            source_file: task.source_file.clone(),
+            code_path: task.code_path.clone(),
+            code_symbol: task.code_symbol.clone(),
             tags: task.tags.clone(),
             estimate: task.estimate,
             assignee: task.assignee.clone(),

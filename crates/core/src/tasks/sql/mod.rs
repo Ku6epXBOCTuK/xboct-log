@@ -365,9 +365,9 @@ fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
             .push_bind(title.clone())
             .push(")");
     }
-    if let Some(source_file) = &filters.source_file {
+    if let Some(code_path) = &filters.code_path {
         push_and(qb, &mut first);
-        push_like(qb, "ULOWER(tasks.source_file)", source_file);
+        push_like(qb, "ULOWER(tasks.code_path)", code_path);
     }
     if let Some(project_archived) = filters.project_archived {
         push_and(qb, &mut first);

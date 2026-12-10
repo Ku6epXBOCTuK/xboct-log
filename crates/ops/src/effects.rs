@@ -72,8 +72,11 @@ pub fn creation_fields(task: &Task) -> Vec<String> {
     if task.scope_id.is_some() {
         fields.push("scope_id".to_string());
     }
-    if task.source_file.is_some() {
-        fields.push("source_file".to_string());
+    if task.code_path.is_some() {
+        fields.push("code_path".to_string());
+    }
+    if task.code_symbol.is_some() {
+        fields.push("code_symbol".to_string());
     }
     if !task.tags.is_empty() {
         fields.push("tags".to_string());

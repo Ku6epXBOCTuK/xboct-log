@@ -31,9 +31,9 @@ pub(crate) const ASSIGNEES_UPDATE_DESCRIPTION: &str = concat!(
     " null clears the assignee."
 );
 
-pub(crate) const RULE_SOURCE_FILE: &str = include_str!(concat!(
+pub(crate) const RULE_CODE_REF: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/docs/rules/source-file.md"
+    "/docs/rules/code-ref.md"
 ));
 
 pub(crate) const TAGS_CREATE_DESCRIPTION: &str = concat!(

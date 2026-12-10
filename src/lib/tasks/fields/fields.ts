@@ -19,7 +19,8 @@ export type TaskPatch = Partial<
 		| "is_epic"
 		| "epic_id"
 		| "scope_id"
-		| "source_file"
+		| "code_path"
+		| "code_symbol"
 		| "tags"
 		| "estimate"
 		| "assignee"
@@ -35,7 +36,8 @@ export type TaskFieldValues = Pick<
 	| "is_epic"
 	| "epic_id"
 	| "scope_id"
-	| "source_file"
+	| "code_path"
+	| "code_symbol"
 	| "tags"
 	| "estimate"
 	| "assignee"
@@ -44,15 +46,7 @@ export type TaskFieldValues = Pick<
 > &
 	Partial<Pick<Task, "status" | "closed_at" | "closed_reason" | "updated_at">>;
 
-export function toSourceFile(raw: string): string | null {
-	const trimmed = raw.trim();
-	return trimmed === "" ? null : trimmed;
-}
-
-export function validateTaskDraft(draft: {
-	title?: string;
-	source_file?: string;
-}): string | null {
+export function validateTaskDraft(draft: { title?: string }): string | null {
 	if (draft.title !== undefined && draft.title.trim() === "") {
 		return "title cannot be empty";
 	}
@@ -116,7 +110,8 @@ export function advancedFilledCount(values: TaskFieldValues): number {
 	if (values.estimate !== null && values.estimate !== undefined) count += 1;
 	if (values.due_at !== null && values.due_at !== undefined) count += 1;
 	if (values.assignee !== null && values.assignee !== undefined) count += 1;
-	if (values.source_file !== null && values.source_file !== undefined)
+	if (values.code_path !== null && values.code_path !== undefined) count += 1;
+	if (values.code_symbol !== null && values.code_symbol !== undefined)
 		count += 1;
 	return count;
 }

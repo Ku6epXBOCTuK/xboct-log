@@ -84,10 +84,15 @@ pub struct NewTask {
     #[serde(default)]
     pub scope: Option<Option<String>>,
     #[schemars(
-        description = crate::RULE_SOURCE_FILE
+        description = crate::RULE_CODE_REF
     )]
     #[serde(default)]
-    pub source_file: Option<Option<String>>,
+    pub code_path: Option<Option<String>>,
+    #[schemars(
+        description = crate::RULE_CODE_REF
+    )]
+    #[serde(default)]
+    pub code_symbol: Option<Option<String>>,
     #[schemars(
         description = crate::TAGS_CREATE_DESCRIPTION
     )]
@@ -144,10 +149,15 @@ pub struct TaskPatch {
     #[serde(default)]
     pub scope: PatchField<String>,
     #[schemars(
-        description = crate::RULE_SOURCE_FILE
+        description = crate::RULE_CODE_REF
     )]
     #[serde(default)]
-    pub source_file: PatchField<String>,
+    pub code_path: PatchField<String>,
+    #[schemars(
+        description = crate::RULE_CODE_REF
+    )]
+    #[serde(default)]
+    pub code_symbol: PatchField<String>,
     #[schemars(
         description = crate::TAGS_UPDATE_DESCRIPTION
     )]
@@ -190,7 +200,8 @@ impl TaskPatch {
             && !self.epic_id.is_set()
             && !self.scope_id.is_set()
             && !self.scope.is_set()
-            && !self.source_file.is_set()
+            && !self.code_path.is_set()
+            && !self.code_symbol.is_set()
             && self.tags.is_none()
             && !self.estimate.is_set()
             && !self.assignee.is_set()
@@ -211,7 +222,8 @@ impl Overlay for TaskPatch {
             epic_id: self.epic_id.overlay(top.epic_id),
             scope_id: self.scope_id.overlay(top.scope_id),
             scope: self.scope.overlay(top.scope),
-            source_file: self.source_file.overlay(top.source_file),
+            code_path: self.code_path.overlay(top.code_path),
+            code_symbol: self.code_symbol.overlay(top.code_symbol),
             tags: top.tags.or(self.tags),
             estimate: self.estimate.overlay(top.estimate),
             assignee: self.assignee.overlay(top.assignee),
@@ -240,6 +252,28 @@ pub fn empty_to_null(value: Option<&str>) -> Option<String> {
     } else {
         Some(value.to_string())
     }
+}
+
+pub fn normalize_code_ref(
+    path: Option<&str>,
+    symbol: Option<&str>,
+) -> Result<(Option<String>, Option<String>)> {
+    let path = empty_to_null(path);
+    let symbol = empty_to_null(symbol);
+    if let Some(path) = &path {
+        if path.starts_with('/')
+            || path
+                .split('/')
+                .any(|part| part == ".." || part.contains('\\') || part.contains(':'))
+        {
+            return Err(AppError::validation(
+                "code_path must be a relative path inside the repository",
+            ));
+        }
+    } else if symbol.is_some() {
+        return Err(AppError::validation("code_symbol requires code_path"));
+    }
+    Ok((path, symbol))
 }
 
 pub fn normalize_tags(tags: Option<&[TagName]>) -> Vec<TagName> {

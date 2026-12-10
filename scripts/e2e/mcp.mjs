@@ -256,11 +256,15 @@ try {
 				tags: ["e2e-renamed"],
 				estimate: "M",
 				assignee: "me",
+				code_path: "crates/core/src/tasks/model.rs",
+				code_symbol: "TaskField::as_str",
 			}),
 			"tasks_create root",
 		);
 		assert.equal(root.title, "Root task");
 		assert.equal(root.project_id, e2eId);
+		assert.equal(root.code_path, "crates/core/src/tasks/model.rs");
+		assert.equal(root.code_symbol, "TaskField::as_str");
 	});
 	await check("tasks_create a child and an epic", async () => {
 		child = ok(
@@ -362,6 +366,21 @@ try {
 		assert.equal(page.items.length, 1);
 		assert.equal(page.items[0].id, idOf(blocked));
 	});
+	await check(
+		"tasks_list filters by code path and selects the reference",
+		async () => {
+			const page = ok(
+				await client.callTool("tasks_list", {
+					project_id: e2eId,
+					code_path: "tasks/model.rs",
+					fields: ["id", "code_path", "code_symbol"],
+				}),
+				"tasks_list code_path",
+			);
+			assert.equal(page.total, 1);
+			assert.equal(page.items[0].code_symbol, "TaskField::as_str");
+		},
+	);
 	await check("tasks_options", async () => {
 		const result = ok(
 			await client.callTool("tasks_options", { project_id: e2eId, q: "Root" }),
@@ -447,6 +466,30 @@ try {
 		assert.equal(task.priority, "critical");
 		assert.equal(task.assignee, "you");
 	});
+	await check(
+		"tasks_update keeps the path when the symbol changes",
+		async () => {
+			const result = ok(
+				await client.callTool("tasks_update", {
+					task_id: idOf(root),
+					code_symbol: "TaskField::ALL",
+				}),
+				"tasks_update code_symbol",
+			);
+			const task = result.item ?? result;
+			assert.equal(task.code_path, "crates/core/src/tasks/model.rs");
+			assert.equal(task.code_symbol, "TaskField::ALL");
+			const error = failed(
+				await client.callTool("tasks_create", {
+					project_id: e2eId,
+					title: "No code path",
+					code_symbol: "orphan",
+				}),
+				"tasks_create orphan symbol",
+			);
+			assert.match(error.message, /code_path/);
+		},
+	);
 	await check("tasks_update_many", async () => {
 		const result = ok(
 			await client.callTool("tasks_update_many", {

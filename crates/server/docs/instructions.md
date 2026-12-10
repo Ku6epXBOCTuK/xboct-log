@@ -26,5 +26,4 @@ Documents are resources too: `xboct-log://documents` lists them,
 `xboct-log://document/{key}` returns one.
 
 Descriptions and comments: {{rule:markdown-body}} Stay short - no walls of text.
-`source_file`: {{rule:source-file}} Working documents live in the tracker, see
-`docs/working-documents.md`.
+Code reference on a task: {{rule:code-ref}}

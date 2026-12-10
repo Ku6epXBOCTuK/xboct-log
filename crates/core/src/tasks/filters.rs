@@ -151,11 +151,11 @@ pub struct TaskFilters {
     #[schemars(description = "Case-insensitive exact match on the task title.")]
     pub title_exact: Option<String>,
     #[schemars(
-        description = "Case-insensitive substring match on the source file path of the task (e.g. 'backlog.md'). Tasks without a source file are excluded."
+        description = "Case-insensitive substring match on the code path of the task (e.g. 'tasks/model.rs'). Tasks without a code path are excluded."
     )]
-    pub source_file: Option<String>,
+    pub code_path: Option<String>,
     #[schemars(
-        description = "Fields to include in each item to reduce response size: a comma-separated string (e.g. id,number,title,status) or an array of names. Supported fields: id, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, source_file, tags, estimate, assignee, due_at, attachments_count, created_at, updated_at, closed_at, closed_reason, blocked_reason, deleted_at, project_name, scope_name, short_description, blocked_by, blocks, relates_to, duplicates, duplicated_by, plan_ids, plan_names. Requesting 'description' also returns the full text and drops short_description. id, project_id and number are always present, so a follow-up call can still address the task. project_name is present only with include_project, scope_name only with include_scope. Unknown field names are ignored; if no name matches, the whole task is returned."
+        description = "Fields to include in each item to reduce response size: a comma-separated string (e.g. id,number,title,status) or an array of names. Supported fields: id, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, code_path, code_symbol, tags, estimate, assignee, due_at, attachments_count, created_at, updated_at, closed_at, closed_reason, blocked_reason, deleted_at, project_name, scope_name, short_description, blocked_by, blocks, relates_to, duplicates, duplicated_by, plan_ids, plan_names. Requesting 'description' also returns the full text and drops short_description. id, project_id and number are always present, so a follow-up call can still address the task. project_name is present only with include_project, scope_name only with include_scope. Unknown field names are ignored; if no name matches, the whole task is returned."
     )]
     pub fields: Option<FieldSelection>,
     #[schemars(

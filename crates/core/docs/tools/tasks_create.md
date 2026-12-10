@@ -10,8 +10,8 @@ the tracker and is only allowed when status is 'blocked'. epic_id accepts a full
 epic id (e.g. 'LOG-5') of the same project. scope is optional: pass the scope
 name (e.g. 'site') or its id as scope_id; a task with neither sits outside the
 project's scopes, and scopes_create {project_id, name} adds a scope. Tags are
-optional too, but they come from a closed dictionary: {{rule:tags}} source_file:
-{{rule:source-file}} If the new task cannot be closed until another task lands,
-add that blocker with tasks_add_blocker in the same batch as creation; prose in
-the description is not a dependency. Returns: the created task -
-{{rule:task-fields}} with a warnings array.
+optional too, but they come from a closed dictionary: {{rule:tags}} code_path
+and code_symbol: {{rule:code-ref}} If the new task cannot be closed until
+another task lands, add that blocker with tasks_add_blocker in the same batch as
+creation; prose in the description is not a dependency. Returns: the created
+task - {{rule:task-fields}} with a warnings array.

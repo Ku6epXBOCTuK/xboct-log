@@ -13,7 +13,8 @@ fn task() -> Task {
         is_epic: false,
         epic_id: None,
         scope_id: None,
-        source_file: None,
+        code_path: None,
+        code_symbol: None,
         tags: Vec::new(),
         estimate: None,
         assignee: None,
@@ -98,20 +99,20 @@ async fn task_search_treats_like_metacharacters_literally() {
         serde_json::from_value(value).expect("filters")
     }
 
-    for (number, title, source_file, tagged) in [
+    for (number, title, code_path, tagged) in [
         (1, "100% done", Some("docs/100%.md"), false),
         (2, "a_b done", Some("docs/a_b.md"), true),
         (3, "100x done", None, false),
     ] {
         let key = format!("LOG-{number}");
         sqlx::query(
-            "INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, source_file, created_at, updated_at)
+            "INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, code_path, created_at, updated_at)
              VALUES (?, 'log', ?, ?, 'body', 'open', 'medium', 0, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
         )
         .bind(&key)
         .bind(number)
         .bind(title)
-        .bind(source_file)
+        .bind(code_path)
         .execute(db.pool())
         .await
         .expect("task");
@@ -148,9 +149,9 @@ async fn task_search_treats_like_metacharacters_literally() {
         json!("LOG-1")
     );
 
-    let sources = list_tasks(&db, &filters(json!({ "source_file": "a_b" })))
+    let sources = list_tasks(&db, &filters(json!({ "code_path": "a_b" })))
         .await
-        .expect("source search");
+        .expect("code path search");
     assert_eq!(sources.total, 1);
     assert_eq!(
         serde_json::to_value(&sources.items[0]).unwrap()["id"],

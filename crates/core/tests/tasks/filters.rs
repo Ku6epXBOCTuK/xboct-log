@@ -54,7 +54,7 @@ async fn applies_filters_like_the_node_registry() {
         (json!({"has_tags": false}), 3),
         (json!({"q": "detailed"}), 1),
         (json!({"title_exact": "write docs"}), 1),
-        (json!({"source_file": "rust-rewrite"}), 1),
+        (json!({"code_path": "tasks/model.rs"}), 1),
         (
             json!({"project_archived": true, "include_project": true}),
             1,

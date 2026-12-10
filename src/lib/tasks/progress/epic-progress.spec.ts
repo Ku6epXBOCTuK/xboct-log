@@ -24,7 +24,6 @@ function epic(counts?: Record<string, number>): Task {
 		is_epic: true,
 		epic_id: null,
 		scope_id: null,
-		source_file: null,
 		estimate: null,
 		assignee: null,
 		due_at: null,

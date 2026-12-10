@@ -79,7 +79,8 @@ export function createTaskForm(props: TaskFormProps) {
 			is_epic: false,
 			epic_id: initialEpic,
 			scope_id: initialScope,
-			source_file: null,
+			code_path: null,
+			code_symbol: null,
 			tags: [],
 			estimate: null,
 			assignee: null,
@@ -405,10 +406,7 @@ export function createTaskForm(props: TaskFormProps) {
 			return;
 		}
 
-		const invalid = validateTaskDraft({
-			title,
-			source_file: draft.source_file ?? "",
-		});
+		const invalid = validateTaskDraft({ title });
 
 		if (invalid !== null) {
 			failure = invalid;
@@ -428,7 +426,8 @@ export function createTaskForm(props: TaskFormProps) {
 				is_epic: draft.is_epic,
 				epic_id: draft.is_epic ? null : draft.epic_id,
 				scope_id: draft.scope_id,
-				source_file: draft.source_file,
+				code_path: draft.code_path,
+				code_symbol: draft.code_symbol,
 				tags: draft.tags,
 				estimate: draft.estimate,
 				assignee: draft.assignee,

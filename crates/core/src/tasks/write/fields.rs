@@ -66,7 +66,8 @@ pub(crate) struct TaskColumns {
     pub is_epic: bool,
     pub epic_id: Option<TaskKey>,
     pub scope_id: Option<ScopeId>,
-    pub source_file: Option<String>,
+    pub code_path: Option<String>,
+    pub code_symbol: Option<String>,
     pub tags: Vec<TagName>,
     pub estimate: Option<Estimate>,
     pub assignee: Option<AssigneeName>,
@@ -89,7 +90,8 @@ impl From<&Task> for TaskColumns {
             is_epic: task.is_epic,
             epic_id: task.epic_id.clone(),
             scope_id: task.scope_id,
-            source_file: task.source_file.clone(),
+            code_path: task.code_path.clone(),
+            code_symbol: task.code_symbol.clone(),
             tags: task.tags.clone(),
             estimate: task.estimate,
             assignee: task.assignee.clone(),
@@ -129,8 +131,9 @@ impl TaskColumns {
                     &after.epic_id.as_ref().map(TaskKey::as_str),
                 ),
                 TaskField::ScopeId => option_change(*field, &before.scope_id, &after.scope_id),
-                TaskField::SourceFile => {
-                    option_change(*field, &before.source_file, &after.source_file)
+                TaskField::CodePath => option_change(*field, &before.code_path, &after.code_path),
+                TaskField::CodeSymbol => {
+                    option_change(*field, &before.code_symbol, &after.code_symbol)
                 }
                 TaskField::Tags => {
                     let mut before = before.tags.clone();

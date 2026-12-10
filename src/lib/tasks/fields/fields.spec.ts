@@ -28,7 +28,6 @@ function task(overrides: Partial<Task>): Task {
 		is_epic: true,
 		epic_id: null,
 		scope_id: null,
-		source_file: null,
 		estimate: null,
 		assignee: null,
 		due_at: null,
@@ -52,14 +51,15 @@ describe("advancedFilledCount", () => {
 				is_epic: false,
 				epic_id: null,
 				scope_id: null,
-				source_file: "docs/backlog.md",
 				tags: [],
 				estimate: "M",
-				assignee: null,
+				assignee: "Ada",
 				due_at: "2026-10-30",
 				description: "",
+				code_path: "src/tasks/model.rs",
+				code_symbol: "TaskField::as_str",
 			}),
-		).toBe(3);
+		).toBe(5);
 	});
 });
 
@@ -177,7 +177,6 @@ function values(overrides: Partial<Task>): TaskFieldValues {
 		is_epic: false,
 		epic_id: null,
 		scope_id: null,
-		source_file: null,
 		tags: [],
 		estimate: null,
 		assignee: null,

@@ -9,7 +9,6 @@ function values(title: string): TaskFieldValues {
 		is_epic: false,
 		epic_id: null,
 		scope_id: null,
-		source_file: null,
 		tags: [],
 		estimate: null,
 		assignee: null,

@@ -90,7 +90,7 @@ async fn database() -> Db {
             0,
             Some("t1"),
             Some(1),
-            Some("docs/rust-rewrite.md"),
+            Some("crates/core/src/tasks/model.rs"),
             Some("Ivan"),
             Some("M"),
             "2026-01-01T00:00:00.002Z",
@@ -221,7 +221,7 @@ async fn database() -> Db {
     ) in tasks
     {
         sqlx::query(
-			"INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, source_file, assignee, estimate, due_at, created_at, updated_at, closed_at, closed_reason, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, epic_id, scope_id, code_path, assignee, estimate, due_at, created_at, updated_at, closed_at, closed_reason, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		)
 		.bind(id)
 		.bind(project)
@@ -317,6 +317,7 @@ async fn seed_plans(db: &Db) {
     }
 }
 
+mod code_ref;
 mod filters;
 mod moves;
 mod plans;

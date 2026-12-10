@@ -149,8 +149,20 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         }
         next.is_epic = is_epic;
     }
-    if patch.source_file.is_set() {
-        next.source_file = empty_to_null(patch.source_file.get().map(String::as_str));
+    if patch.code_path.is_set() || patch.code_symbol.is_set() {
+        let path = match &patch.code_path {
+            PatchField::Value(value) => Some(value.as_str()),
+            PatchField::Null => None,
+            PatchField::Missing => next.code_path.as_deref(),
+        };
+        let symbol = match &patch.code_symbol {
+            PatchField::Value(value) => Some(value.as_str()),
+            PatchField::Null => None,
+            PatchField::Missing => next.code_symbol.as_deref(),
+        };
+        let (path, symbol) = normalize_code_ref(path, symbol)?;
+        next.code_path = path;
+        next.code_symbol = symbol;
     }
     if patch.epic_id.is_set() {
         next.epic_id = match patch.epic_id.get() {
@@ -204,7 +216,7 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     }
     let mut tx = db.begin().await?;
     let mut update = sqlx::query(
-        "UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, is_epic = ?, epic_id = (SELECT task_id FROM task_keys WHERE key = ?), scope_id = ?, source_file = ?, estimate = ?, assignee = ?, due_at = ?, blocked_reason = ?, closed_at = ?, closed_reason = ?, blocked_from_status = ?, auto_closed = ?, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+        "UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, is_epic = ?, epic_id = (SELECT task_id FROM task_keys WHERE key = ?), scope_id = ?, code_path = ?, code_symbol = ?, estimate = ?, assignee = ?, due_at = ?, blocked_reason = ?, closed_at = ?, closed_reason = ?, blocked_from_status = ?, auto_closed = ?, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
     );
     update = update.bind(next.title.as_str());
     update = update.bind(next.description.as_str());
@@ -213,7 +225,8 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     update = update.bind(i64::from(next.is_epic));
     update = update.bind(next.epic_id.as_ref().map(TaskKey::as_str));
     update = update.bind(next.scope_id.map(ScopeId::get));
-    update = update.bind(next.source_file.as_deref());
+    update = update.bind(next.code_path.as_deref());
+    update = update.bind(next.code_symbol.as_deref());
     update = update.bind(next.estimate.as_ref().map(|value| value.as_str()));
     update = update.bind(next.assignee.as_ref().map(AssigneeName::as_str));
     update = update.bind(next.due_at.as_deref());

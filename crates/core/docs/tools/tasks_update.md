@@ -21,11 +21,11 @@ re-blocks the task if blockers remain. Closing or reopening a blocker releases
 or re-blocks every downstream task in a cascade; those status changes are listed
 in released. The call must name at least one field with a value: no field, a
 field set to undefined, an unknown field or an epic id that does not exist is an
-error, the task is left untouched. Returns: the updated task -
-{{rule:task-fields}} with a changes array and a warnings array, which is not
-empty when the task is blocked with neither a blocker task nor a blocked_reason,
-or when an epic is closed while some of its subtasks are still open. Closing the
-last open subtask of an epic closes the epic itself with reason 'fixed' and
-returns it in closed_epic; reopening a subtask of an epic that was closed
-automatically reopens the epic in open and returns it in reopened_epic. Tags are
-a closed dictionary: {{rule:tags}}
+error, the task is left untouched. code_path and code_symbol: {{rule:code-ref}}
+Returns: the updated task - {{rule:task-fields}} with a changes array and a
+warnings array, which is not empty when the task is blocked with neither a
+blocker task nor a blocked_reason, or when an epic is closed while some of its
+subtasks are still open. Closing the last open subtask of an epic closes the
+epic itself with reason 'fixed' and returns it in closed_epic; reopening a
+subtask of an epic that was closed automatically reopens the epic in open and
+returns it in reopened_epic. Tags are a closed dictionary: {{rule:tags}}

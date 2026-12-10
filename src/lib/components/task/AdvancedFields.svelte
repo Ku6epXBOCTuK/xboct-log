@@ -5,7 +5,6 @@
 	import SingleSelect from "#lib/components/ui/select/SingleSelect.svelte";
 	import { useBoard } from "#lib/state/board.svelte.ts";
 	import { useTaskEditorSlot } from "#lib/state/tasks/task-editor.ts";
-	import { toSourceFile, validateTaskDraft } from "#lib/tasks/fields/fields.ts";
 	import { normalizeDueDate } from "#lib/tasks/presentation/display.ts";
 	import { ESTIMATES, type Estimate } from "#lib/types.ts";
 
@@ -43,19 +42,16 @@
 		) ?? estimateChoices[0],
 	);
 
-	function changeSourceFile(event: Event) {
+	function changeCodePath(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
-		const invalid = validateTaskDraft({
-			source_file: input.value,
-		});
+		const value = input.value.trim();
+		editor.onfield({ code_path: value === "" ? null : value });
+	}
 
-		if (invalid !== null) {
-			editor.onerror(invalid);
-			input.value = editor.value.source_file ?? "";
-			return;
-		}
-
-		editor.onfield({ source_file: toSourceFile(input.value) });
+	function changeCodeSymbol(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const value = input.value.trim();
+		editor.onfield({ code_symbol: value === "" ? null : value });
 	}
 
 	function changeDueAt(event: Event) {
@@ -115,10 +111,14 @@
 		/>
 	</div>
 	<label class="field">
-		Source file
+		Code path
+		<TextInput value={editor.value.code_path ?? ""} onchange={changeCodePath} />
+	</label>
+	<label class="field">
+		Code symbol
 		<TextInput
-			value={editor.value.source_file ?? ""}
-			onchange={changeSourceFile}
+			value={editor.value.code_symbol ?? ""}
+			onchange={changeCodeSymbol}
 		/>
 	</label>
 </div>

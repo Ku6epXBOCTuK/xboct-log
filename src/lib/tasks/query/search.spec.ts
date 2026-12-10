@@ -21,7 +21,6 @@ function task(overrides: Partial<Task> = {}): Task {
 		is_epic: false,
 		epic_id: null,
 		scope_id: null,
-		source_file: null,
 		estimate: null,
 		assignee: null,
 		due_at: null,
