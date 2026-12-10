@@ -76,18 +76,15 @@ pub async fn count_by_status(
     project_id: Option<&str>,
     is_epic: bool,
 ) -> Result<BTreeMap<Status, i64>> {
-    let mut sql =
-        String::from("SELECT status, COUNT(*) FROM tasks WHERE deleted_at IS NULL AND is_epic = ?");
-    if project_id.is_some() {
-        sql.push_str(" AND project_id = ?");
-    }
-    sql.push_str(" GROUP BY status");
-
-    let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(i64::from(is_epic));
-    if let Some(project_id) = project_id {
-        query = query.bind(project_id);
-    }
-    let rows: Vec<(String, i64)> = query.fetch_all(pool).await?;
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT status, COUNT(*) FROM tasks WHERE deleted_at IS NULL AND is_epic = ?
+         AND (? IS NULL OR project_id = ?) GROUP BY status",
+    )
+    .bind(i64::from(is_epic))
+    .bind(project_id)
+    .bind(project_id)
+    .fetch_all(pool)
+    .await?;
 
     let mut counts: BTreeMap<Status, i64> = Status::ALL.iter().map(|status| (*status, 0)).collect();
     for (status, count) in rows {

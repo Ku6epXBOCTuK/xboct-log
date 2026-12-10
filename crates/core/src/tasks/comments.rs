@@ -33,26 +33,34 @@ impl<'r> FromRow<'r, SqliteRow> for Comment {
     }
 }
 
-const SELECT_COMMENT: &str = "SELECT c.id, (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_id, c.body, c.created_at, c.edited_at, c.deleted_at FROM task_comments c JOIN tasks ON tasks.id = c.task_id";
+macro_rules! columns {
+    () => {
+        "c.id, (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_id, c.body, c.created_at, c.edited_at, c.deleted_at"
+    };
+}
+
+const SELECT_BY_ID: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM task_comments c JOIN tasks ON tasks.id = c.task_id WHERE c.id = ?"
+);
+const SELECT_OF_TASK: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM task_comments c JOIN tasks ON tasks.id = c.task_id
+     WHERE tasks.id = (SELECT task_id FROM task_keys WHERE key = ?)
+     AND c.deleted_at IS NULL ORDER BY c.created_at ASC, c.rowid ASC"
+);
 
 pub async fn get_comment(db: &Db, id: &CommentId) -> Result<Option<Comment>> {
-    fetch_by_id(
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "{SELECT_COMMENT} WHERE c.id = ?"
-        )))
-        .bind(id.as_str()),
-        db.pool(),
-    )
-    .await
+    fetch_by_id(sqlx::query(SELECT_BY_ID).bind(id.as_str()), db.pool()).await
 }
 
 pub async fn list_comments(db: &Db, task_id: &TaskKey) -> Result<Vec<Comment>> {
-    let rows = sqlx::query_as::<_, Comment>(sqlx::AssertSqlSafe(format!(
-        "{SELECT_COMMENT} WHERE tasks.id = (SELECT task_id FROM task_keys WHERE key = ?) AND c.deleted_at IS NULL ORDER BY c.created_at ASC, c.rowid ASC"
-    )))
-    .bind(task_id.as_str())
-    .fetch_all(db.pool())
-    .await?;
+    let rows = sqlx::query_as::<_, Comment>(SELECT_OF_TASK)
+        .bind(task_id.as_str())
+        .fetch_all(db.pool())
+        .await?;
     Ok(rows)
 }
 

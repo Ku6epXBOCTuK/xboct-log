@@ -20,12 +20,6 @@ pub enum PlanStatus {
     Cancelled,
 }
 
-fn closed_status_sql() -> (String, Vec<&'static str>) {
-    let statuses = Status::CLOSED.map(Status::as_str).to_vec();
-    let placeholders = statuses.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
-    (placeholders, statuses)
-}
-
 impl PlanStatus {
     pub const ALL: [Self; 4] = [Self::Backlog, Self::Active, Self::Done, Self::Cancelled];
 
@@ -63,6 +57,19 @@ pub struct Plan {
 pub struct PlanCounts {
     pub tasks: i64,
     pub closed_tasks: i64,
+}
+
+#[derive(FromRow)]
+struct PlanCountRow {
+    plan_id: String,
+    tasks: i64,
+    closed_tasks: i64,
+}
+
+#[derive(FromRow)]
+struct PlanCountsRow {
+    tasks: i64,
+    closed_tasks: i64,
 }
 
 pub use crate::common::PlanRef;
@@ -201,28 +208,26 @@ pub async fn list_deleted_plans(db: &Db) -> Result<Vec<Plan>> {
 }
 
 pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<PlanId, PlanCounts>> {
-    let (closed, statuses) = closed_status_sql();
-    let sql = format!(
+    let rows: Vec<PlanCountRow> = sqlx::query_as(
         "SELECT pm.plan_id,
             SUM(CASE WHEN t.is_epic = 0 THEN 1 ELSE 0 END) AS tasks,
-            SUM(CASE WHEN t.is_epic = 0 AND t.status IN ({closed}) THEN 1 ELSE 0 END) AS closed_tasks
+            SUM(CASE WHEN t.is_epic = 0 AND t.status IN (?, ?) THEN 1 ELSE 0 END) AS closed_tasks
          FROM plan_members pm
          JOIN tasks t ON t.id = pm.task_id
          WHERE t.deleted_at IS NULL
-         GROUP BY pm.plan_id"
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-    for status in statuses {
-        query = query.bind(status);
-    }
-    let rows = query.fetch_all(db.pool()).await?;
+         GROUP BY pm.plan_id",
+    )
+    .bind(Status::Done.as_str())
+    .bind(Status::Cancelled.as_str())
+    .fetch_all(db.pool())
+    .await?;
     let mut counts = BTreeMap::new();
     for row in rows {
         counts.insert(
-            PlanId::parse(&row.get::<String, _>("plan_id"))?,
+            PlanId::parse(&row.plan_id)?,
             PlanCounts {
-                tasks: row.get("tasks"),
-                closed_tasks: row.get("closed_tasks"),
+                tasks: row.tasks,
+                closed_tasks: row.closed_tasks,
             },
         );
     }
@@ -230,23 +235,22 @@ pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<PlanId, PlanCounts>> {
 }
 
 pub async fn plan_counts(db: &Db, id: &PlanId) -> Result<PlanCounts> {
-    let (closed, statuses) = closed_status_sql();
-    let sql = format!(
+    let row: PlanCountsRow = sqlx::query_as(
         "SELECT
             COALESCE(SUM(CASE WHEN t.is_epic = 0 THEN 1 ELSE 0 END), 0) AS tasks,
-            COALESCE(SUM(CASE WHEN t.is_epic = 0 AND t.status IN ({closed}) THEN 1 ELSE 0 END), 0) AS closed_tasks
+            COALESCE(SUM(CASE WHEN t.is_epic = 0 AND t.status IN (?, ?) THEN 1 ELSE 0 END), 0) AS closed_tasks
          FROM plan_members pm
          JOIN tasks t ON t.id = pm.task_id
-         WHERE pm.plan_id = ? AND t.deleted_at IS NULL"
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-    for status in statuses {
-        query = query.bind(status);
-    }
-    let row = query.bind(id.as_str()).fetch_one(db.pool()).await?;
+         WHERE pm.plan_id = ? AND t.deleted_at IS NULL",
+    )
+    .bind(Status::Done.as_str())
+    .bind(Status::Cancelled.as_str())
+    .bind(id.as_str())
+    .fetch_one(db.pool())
+    .await?;
     Ok(PlanCounts {
-        tasks: row.get("tasks"),
-        closed_tasks: row.get("closed_tasks"),
+        tasks: row.tasks,
+        closed_tasks: row.closed_tasks,
     })
 }
 

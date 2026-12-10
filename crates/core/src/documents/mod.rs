@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, QueryBuilder, Row, sqlite::SqliteRow};
+use sqlx::{FromRow, QueryBuilder};
 
 use crate::{
     AppError, Db, DocumentId, DocumentIdRef, DocumentKey, Limit, Offset, Overlay, PatchField,
@@ -294,7 +294,7 @@ pub struct DocumentList {
     pub total: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema, FromRow)]
 pub struct TextRevision {
     pub id: i64,
     pub entity: String,
@@ -304,41 +304,57 @@ pub struct TextRevision {
     pub created_at: String,
 }
 
-impl<'r> FromRow<'r, SqliteRow> for Document {
-    fn from_row(row: &'r SqliteRow) -> sqlx::Result<Self> {
-        let kind: String = row.get("kind");
-        let status: String = row.get("status");
-        let id: String = row.get("id");
+#[derive(FromRow)]
+struct DocumentRow {
+    id: String,
+    project_id: String,
+    number: i64,
+    key: String,
+    kind: String,
+    title: String,
+    body: String,
+    status: String,
+    source_file: Option<String>,
+    created_at: String,
+    updated_at: String,
+    closed_at: Option<String>,
+    deleted_at: Option<String>,
+}
+
+impl TryFrom<DocumentRow> for Document {
+    type Error = sqlx::Error;
+
+    fn try_from(row: DocumentRow) -> sqlx::Result<Self> {
+        let id = DocumentId::parse(&row.id).map_err(|error| unexpected(error.message()))?;
+        let kind = DocumentKind::from_db(&row.kind).ok_or_else(|| {
+            unexpected(format!("document {} has unknown kind {}", row.id, row.kind))
+        })?;
+        let status = DocumentStatus::from_db(&row.status).ok_or_else(|| {
+            unexpected(format!(
+                "document {} has unknown status {}",
+                row.id, row.status
+            ))
+        })?;
         Ok(Document {
-            id: DocumentId::parse(&id).map_err(|error| unexpected(error.message()))?,
-            project_id: row.get("project_id"),
-            number: row.get("number"),
-            key: row.get("key"),
-            kind: DocumentKind::from_db(&kind).ok_or_else(|| {
-                unexpected(format!(
-                    "document {} has unknown kind {kind}",
-                    row.get::<String, _>("id")
-                ))
-            })?,
-            title: row.get("title"),
-            body: row.get("body"),
-            status: DocumentStatus::from_db(&status).ok_or_else(|| {
-                unexpected(format!(
-                    "document {} has unknown status {status}",
-                    row.get::<String, _>("id")
-                ))
-            })?,
-            source_file: row.get("source_file"),
-            created_at: row.get("created_at"),
-            updated_at: row.get("updated_at"),
-            closed_at: row.get("closed_at"),
-            deleted_at: row.get("deleted_at"),
+            id,
+            project_id: row.project_id,
+            number: row.number,
+            key: row.key,
+            kind,
+            title: row.title,
+            body: row.body,
+            status,
+            source_file: row.source_file,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+            closed_at: row.closed_at,
+            deleted_at: row.deleted_at,
         })
     }
 }
 
 pub async fn get_document(db: &Db, id: &DocumentId) -> Result<Option<Document>> {
-    fetch_by_id(
+    let row = fetch_by_id::<DocumentRow, _>(
         sqlx::query(
             "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
              FROM documents WHERE id = ?",
@@ -346,11 +362,12 @@ pub async fn get_document(db: &Db, id: &DocumentId) -> Result<Option<Document>> 
         .bind(id.as_str()),
         db.pool(),
     )
-    .await
+    .await?;
+    row.map(Document::try_from).transpose().map_err(Into::into)
 }
 
 pub async fn get_document_by_key(db: &Db, key: &DocumentKey) -> Result<Option<Document>> {
-    fetch_by_id(
+    let row = fetch_by_id::<DocumentRow, _>(
         sqlx::query(
             "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
              FROM documents WHERE id = (SELECT document_id FROM document_keys WHERE key = ?)",
@@ -358,7 +375,8 @@ pub async fn get_document_by_key(db: &Db, key: &DocumentKey) -> Result<Option<Do
         .bind(key.as_str()),
         db.pool(),
     )
-    .await
+    .await?;
+    row.map(Document::try_from).transpose().map_err(Into::into)
 }
 
 pub async fn resolve_document_id(db: &Db, id: &DocumentIdRef) -> Result<DocumentId> {
@@ -380,9 +398,9 @@ pub async fn require_document(db: &Db, id: &DocumentId) -> Result<Document> {
 }
 
 pub async fn list_documents(db: &Db, project_id: Option<&str>) -> Result<Vec<Document>> {
-    let rows: Vec<Document> = match project_id {
+    let rows: Vec<DocumentRow> = match project_id {
         Some(id) => {
-            sqlx::query_as::<_, Document>(
+            sqlx::query_as::<_, DocumentRow>(
                 "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
                  FROM documents WHERE deleted_at IS NULL AND project_id = ?
                  ORDER BY project_id, number",
@@ -392,7 +410,7 @@ pub async fn list_documents(db: &Db, project_id: Option<&str>) -> Result<Vec<Doc
             .await?
         }
         None => {
-            sqlx::query_as::<_, Document>(
+            sqlx::query_as::<_, DocumentRow>(
                 "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
                  FROM documents WHERE deleted_at IS NULL ORDER BY project_id, number",
             )
@@ -400,7 +418,11 @@ pub async fn list_documents(db: &Db, project_id: Option<&str>) -> Result<Vec<Doc
             .await?
         }
     };
-    Ok(rows)
+    let items = rows
+        .into_iter()
+        .map(Document::try_from)
+        .collect::<sqlx::Result<Vec<_>>>()?;
+    Ok(items)
 }
 
 mod query;

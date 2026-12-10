@@ -53,6 +53,20 @@ pub struct ScopeDeleteReport {
     pub dry_run: bool,
 }
 
+#[derive(FromRow)]
+struct ScopeCountRow {
+    scope_id: i64,
+    tasks: i64,
+    active_tasks: i64,
+    epics: i64,
+}
+
+#[derive(FromRow)]
+struct ScopeMemberRow {
+    key: String,
+    is_epic: i64,
+}
+
 impl<'r> FromRow<'r, SqliteRow> for Scope {
     fn from_row(row: &'r SqliteRow) -> sqlx::Result<Self> {
         Ok(Scope {
@@ -66,7 +80,8 @@ impl<'r> FromRow<'r, SqliteRow> for Scope {
 
 pub async fn get_scope(db: &Db, id: ScopeId) -> Result<Option<Scope>> {
     fetch_by_id(
-        sqlx::query("SELECT * FROM scopes WHERE id = ?").bind(id.get()),
+        sqlx::query("SELECT id, project_id, name, created_at FROM scopes WHERE id = ?")
+            .bind(id.get()),
         db.pool(),
     )
     .await
@@ -75,13 +90,16 @@ pub async fn get_scope(db: &Db, id: ScopeId) -> Result<Option<Scope>> {
 pub async fn list_scopes(db: &Db, project_id: Option<&ProjectId>) -> Result<Vec<Scope>> {
     let rows = match project_id {
         None => {
-            sqlx::query_as::<_, Scope>("SELECT * FROM scopes ORDER BY project_id, name")
-                .fetch_all(db.pool())
-                .await?
+            sqlx::query_as::<_, Scope>(
+                "SELECT id, project_id, name, created_at FROM scopes ORDER BY project_id, name",
+            )
+            .fetch_all(db.pool())
+            .await?
         }
         Some(project_id) => {
             sqlx::query_as::<_, Scope>(
-                "SELECT * FROM scopes WHERE project_id = ? COLLATE NOCASE ORDER BY name",
+                "SELECT id, project_id, name, created_at FROM scopes
+                 WHERE project_id = ? COLLATE NOCASE ORDER BY name",
             )
             .bind(project_id.as_str())
             .fetch_all(db.pool())
@@ -98,7 +116,8 @@ pub async fn find_scope_by_name(
 ) -> Result<Option<Scope>> {
     fetch_by_id(
         sqlx::query(
-            "SELECT * FROM scopes WHERE project_id = ? AND ULOWER(name) = ULOWER(?) ORDER BY id LIMIT 1",
+            "SELECT id, project_id, name, created_at FROM scopes
+             WHERE project_id = ? AND ULOWER(name) = ULOWER(?) ORDER BY id LIMIT 1",
         )
         .bind(project_id.as_str())
         .bind(name.trim()),
@@ -118,38 +137,31 @@ pub async fn count_tasks_by_scope(
     db: &Db,
     project_id: Option<&ProjectId>,
 ) -> Result<BTreeMap<i64, ScopeCounts>> {
-    let active = Status::ACTIVE;
-    let slots = vec!["?"; active.len()].join(", ");
-    let mut sql = format!(
+    let rows: Vec<ScopeCountRow> = sqlx::query_as(
         "SELECT scope_id,
             SUM(CASE WHEN is_epic = 0 THEN 1 ELSE 0 END) AS tasks,
-            SUM(CASE WHEN is_epic = 0 AND status IN ({slots}) THEN 1 ELSE 0 END) AS active_tasks,
+            SUM(CASE WHEN is_epic = 0 AND status IN (?, ?, ?) THEN 1 ELSE 0 END) AS active_tasks,
             SUM(CASE WHEN is_epic = 1 THEN 1 ELSE 0 END) AS epics
          FROM tasks
-         WHERE scope_id IS NOT NULL AND deleted_at IS NULL"
-    );
-    if project_id.is_some() {
-        sql.push_str(" AND project_id = ? COLLATE NOCASE");
-    }
-    sql.push_str(" GROUP BY scope_id");
-
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-    for status in active {
-        query = query.bind(status.as_str());
-    }
-    if let Some(project_id) = project_id {
-        query = query.bind(project_id.as_str());
-    }
-
-    let rows = query.fetch_all(db.pool()).await?;
+         WHERE scope_id IS NOT NULL AND deleted_at IS NULL
+             AND (? IS NULL OR project_id = ? COLLATE NOCASE)
+         GROUP BY scope_id",
+    )
+    .bind(Status::Open.as_str())
+    .bind(Status::InProgress.as_str())
+    .bind(Status::Blocked.as_str())
+    .bind(project_id.map(ProjectId::as_str))
+    .bind(project_id.map(ProjectId::as_str))
+    .fetch_all(db.pool())
+    .await?;
     let mut counts = BTreeMap::new();
     for row in rows {
         counts.insert(
-            row.get::<i64, _>("scope_id"),
+            row.scope_id,
             ScopeCounts {
-                tasks: row.get("tasks"),
-                active_tasks: row.get("active_tasks"),
-                epics: row.get("epics"),
+                tasks: row.tasks,
+                active_tasks: row.active_tasks,
+                epics: row.epics,
             },
         );
     }
@@ -216,7 +228,7 @@ async fn scope_members(
     connection: &mut sqlx::SqliteConnection,
     id: ScopeId,
 ) -> Result<(Vec<TaskKey>, Vec<TaskKey>)> {
-    let rows = sqlx::query(
+    let rows: Vec<ScopeMemberRow> = sqlx::query_as(
         "SELECT (SELECT key FROM task_keys WHERE task_id = t.id) AS key, t.is_epic
          FROM tasks t JOIN task_keys tk ON tk.task_id = t.id
          WHERE t.scope_id = ? AND t.deleted_at IS NULL ORDER BY tk.key",
@@ -228,8 +240,8 @@ async fn scope_members(
     let mut task_ids = Vec::new();
     let mut epic_ids = Vec::new();
     for row in rows {
-        let key = TaskKey::new(row.get::<String, _>("key"));
-        if row.get::<i64, _>("is_epic") == 0 {
+        let key = TaskKey::new(row.key);
+        if row.is_epic == 0 {
             task_ids.push(key);
         } else {
             epic_ids.push(key);

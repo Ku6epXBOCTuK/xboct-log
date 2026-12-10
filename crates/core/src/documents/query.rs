@@ -209,9 +209,13 @@ pub async fn query_documents(
         .push_bind(limit.get())
         .push(" OFFSET ")
         .push_bind(offset.get());
-    let rows: Vec<Document> = select.build_query_as().fetch_all(db.pool()).await?;
+    let rows: Vec<DocumentRow> = select.build_query_as().fetch_all(db.pool()).await?;
+    let documents = rows
+        .into_iter()
+        .map(Document::try_from)
+        .collect::<sqlx::Result<Vec<_>>>()?;
 
-    let items = rows
+    let items = documents
         .into_iter()
         .map(|document| {
             let mut view = DocumentView::from(document);
@@ -275,7 +279,7 @@ pub async fn update_document(
     expected_updated_at: Option<&str>,
 ) -> Result<Document> {
     let mut tx = db.begin().await?;
-    let current = fetch_by_id::<Document, _>(
+    let current = fetch_by_id::<DocumentRow, _>(
         sqlx::query(
             "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
              FROM documents WHERE id = ?",
@@ -285,6 +289,7 @@ pub async fn update_document(
     )
     .await?
     .ok_or_else(|| AppError::not_found(format!("document {id} not found")))?;
+    let current = Document::try_from(current)?;
     if current.deleted_at.is_some() {
         return Err(AppError::not_found(format!("document {id} not found")));
     }
@@ -384,25 +389,14 @@ pub async fn restore_document(db: &Db, id: &DocumentId) -> Result<Document> {
 
 pub async fn list_document_revisions(db: &Db, id: &DocumentId) -> Result<Vec<TextRevision>> {
     let document = require_document(db, id).await?;
-    let rows = sqlx::query(
+    let rows = sqlx::query_as::<_, TextRevision>(
         "SELECT id, entity, entity_id, field, body, created_at FROM text_revisions
          WHERE entity = 'document' AND entity_id = ? ORDER BY id DESC",
     )
     .bind(document.id.as_str())
     .fetch_all(db.pool())
     .await?;
-    rows.iter()
-        .map(|row| {
-            Ok(TextRevision {
-                id: row.get("id"),
-                entity: row.get("entity"),
-                entity_id: row.get("entity_id"),
-                field: row.get("field"),
-                body: row.get("body"),
-                created_at: row.get("created_at"),
-            })
-        })
-        .collect()
+    Ok(rows)
 }
 
 pub async fn link_document_to_plan(
@@ -435,7 +429,7 @@ pub async fn unlink_document_from_plan(
 }
 
 pub async fn documents_for_plan(db: &Db, plan_id: &PlanId) -> Result<Vec<Document>> {
-    let rows = sqlx::query_as::<_, Document>(
+    let rows = sqlx::query_as::<_, DocumentRow>(
         "SELECT d.*, (SELECT key FROM document_keys WHERE document_id = d.id) AS key
          FROM plan_documents pd
          JOIN documents d ON d.id = pd.document_id
@@ -445,5 +439,9 @@ pub async fn documents_for_plan(db: &Db, plan_id: &PlanId) -> Result<Vec<Documen
     .bind(plan_id.as_str())
     .fetch_all(db.pool())
     .await?;
-    Ok(rows)
+    let documents = rows
+        .into_iter()
+        .map(Document::try_from)
+        .collect::<sqlx::Result<Vec<_>>>()?;
+    Ok(documents)
 }

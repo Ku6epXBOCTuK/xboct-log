@@ -14,7 +14,46 @@ use crate::{AppError, Db, Result};
 pub const MAX_ATTACHMENT_SIZE: u64 = 20 * 1024 * 1024;
 pub const ATTACHMENT_PURGE_KEEP_DAYS: i64 = 30;
 
-const COLUMNS: &str = "a.id, (SELECT key FROM task_keys WHERE task_id = t.id) AS task_id, a.file_name, a.mime_type, a.size, a.stored_name, a.created_at, a.deleted_at";
+macro_rules! columns {
+    () => {
+        "a.id, (SELECT key FROM task_keys WHERE task_id = t.id) AS task_id, a.file_name, a.mime_type, a.size, a.stored_name, a.created_at, a.deleted_at"
+    };
+}
+
+const SELECT_BY_ID: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM task_attachments a JOIN tasks t ON t.id = a.task_id WHERE a.id = ?"
+);
+const SELECT_OF: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM task_attachments a JOIN tasks t ON t.id = a.task_id
+     JOIN task_keys tk ON tk.task_id = t.id
+     WHERE a.deleted_at IS NULL ORDER BY tk.key ASC, a.created_at ASC"
+);
+const SELECT_OF_TASK: &str = concat!(
+    "SELECT ",
+    columns!(),
+    " FROM task_attachments a JOIN tasks t ON t.id = a.task_id
+     WHERE t.id = (SELECT task_id FROM task_keys WHERE key = ?) AND a.deleted_at IS NULL
+     ORDER BY a.created_at ASC, a.id ASC"
+);
+const SELECT_DELETED: &str = concat!(
+    "SELECT ",
+    columns!(),
+    ", t.title AS task_title FROM task_attachments a
+     JOIN tasks t ON t.id = a.task_id WHERE a.deleted_at IS NOT NULL
+     ORDER BY a.deleted_at DESC, a.id ASC"
+);
+const SELECT_DELETED_OF_TASK: &str = concat!(
+    "SELECT ",
+    columns!(),
+    ", t.title AS task_title FROM task_attachments a
+     JOIN tasks t ON t.id = a.task_id
+     WHERE t.id = (SELECT task_id FROM task_keys WHERE key = ?) AND a.deleted_at IS NOT NULL
+     ORDER BY a.deleted_at DESC, a.id ASC"
+);
 
 #[derive(Debug, Clone, FromRow)]
 struct Row {
@@ -94,35 +133,18 @@ async fn is_missing(media_dir: &Path, row: &Row) -> bool {
 }
 
 async fn row_by_id(db: &Db, id: &AttachmentId) -> Result<Option<Row>> {
-    fetch_by_id(
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {COLUMNS} FROM task_attachments a JOIN tasks t ON t.id = a.task_id WHERE a.id = ?"
-        )))
-        .bind(id.as_str()),
-        db.pool(),
-    )
-    .await
+    fetch_by_id(sqlx::query(SELECT_BY_ID).bind(id.as_str()), db.pool()).await
 }
 
 async fn rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<Row>> {
     let rows = match task_id {
         None => {
-            let sql = format!(
-                "SELECT {COLUMNS} FROM task_attachments a JOIN tasks t ON t.id = a.task_id
-                 JOIN task_keys tk ON tk.task_id = t.id
-                 WHERE a.deleted_at IS NULL ORDER BY tk.key ASC, a.created_at ASC"
-            );
-            sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql))
+            sqlx::query_as::<_, Row>(SELECT_OF)
                 .fetch_all(db.pool())
                 .await?
         }
         Some(task_id) => {
-            let sql = format!(
-                "SELECT {COLUMNS} FROM task_attachments a JOIN tasks t ON t.id = a.task_id
-                 WHERE t.id = (SELECT task_id FROM task_keys WHERE key = ?) AND a.deleted_at IS NULL
-                 ORDER BY a.created_at ASC, a.id ASC"
-            );
-            sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql))
+            sqlx::query_as::<_, Row>(SELECT_OF_TASK)
                 .bind(task_id.as_str())
                 .fetch_all(db.pool())
                 .await?
@@ -131,38 +153,18 @@ async fn rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<Row>> {
     Ok(rows)
 }
 
-type DeletedRow = (
-    String,
-    String,
-    String,
-    Option<String>,
-    i64,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-);
+#[derive(Debug, Clone, FromRow)]
+struct DeletedRow {
+    #[sqlx(flatten)]
+    row: Row,
+    task_title: Option<String>,
+}
 
 async fn deleted_rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<(Row, Option<String>)>> {
     let rows: Vec<DeletedRow> = match task_id {
-        None => {
-            let sql = format!(
-                "SELECT {COLUMNS}, t.title AS task_title FROM task_attachments a
-                 JOIN tasks t ON t.id = a.task_id WHERE a.deleted_at IS NOT NULL
-                 ORDER BY a.deleted_at DESC, a.id ASC"
-            );
-            sqlx::query_as(sqlx::AssertSqlSafe(sql))
-                .fetch_all(db.pool())
-                .await?
-        }
+        None => sqlx::query_as(SELECT_DELETED).fetch_all(db.pool()).await?,
         Some(task_id) => {
-            let sql = format!(
-                "SELECT {COLUMNS}, t.title AS task_title FROM task_attachments a
-                 JOIN tasks t ON t.id = a.task_id
-                 WHERE t.id = (SELECT task_id FROM task_keys WHERE key = ?) AND a.deleted_at IS NOT NULL
-                 ORDER BY a.deleted_at DESC, a.id ASC"
-            );
-            sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            sqlx::query_as(SELECT_DELETED_OF_TASK)
                 .bind(task_id.as_str())
                 .fetch_all(db.pool())
                 .await?
@@ -170,21 +172,7 @@ async fn deleted_rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<(Row,
     };
     Ok(rows
         .into_iter()
-        .map(|row| {
-            (
-                Row {
-                    id: row.0,
-                    task_id: row.1,
-                    file_name: row.2,
-                    mime_type: row.3,
-                    size: row.4,
-                    stored_name: row.5,
-                    created_at: row.6,
-                    deleted_at: row.7,
-                },
-                row.8,
-            )
-        })
+        .map(|row| (row.row, row.task_title))
         .collect())
 }
 

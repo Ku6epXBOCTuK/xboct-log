@@ -67,17 +67,25 @@ pub(crate) async fn list_open_blocked_by(
     conn: &mut SqliteConnection,
     key: &str,
 ) -> Result<Vec<TaskKey>> {
-    let closed = Status::CLOSED.map(Status::as_str);
-    let placeholders = closed.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
     // NOTE: an epic blocks its own children only while it is blocked; the link stays as history after release.
-    let sql = format!(
-        "SELECT keys.key FROM task_links l JOIN tasks source ON source.id = l.source_task_id JOIN tasks target ON target.id = l.target_task_id JOIN task_keys keys ON keys.task_id = source.id WHERE l.link_type = 'blocks' AND target.id = (SELECT task_id FROM task_keys WHERE key = ?) AND source.deleted_at IS NULL AND source.status NOT IN ({placeholders}) AND (source.is_epic = 0 OR target.epic_id IS NULL OR target.epic_id <> source.id OR source.status = 'blocked') ORDER BY keys.key"
-    );
-    let mut query = sqlx::query_as::<_, (String,)>(sqlx::AssertSqlSafe(sql)).bind(key);
-    for status in closed {
-        query = query.bind(status);
-    }
-    let rows: Vec<(String,)> = query.fetch_all(&mut *conn).await?;
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT keys.key FROM task_links l
+         JOIN tasks source ON source.id = l.source_task_id
+         JOIN tasks target ON target.id = l.target_task_id
+         JOIN task_keys keys ON keys.task_id = source.id
+         WHERE l.link_type = 'blocks'
+             AND target.id = (SELECT task_id FROM task_keys WHERE key = ?)
+             AND source.deleted_at IS NULL
+             AND source.status NOT IN (?, ?)
+             AND (source.is_epic = 0 OR target.epic_id IS NULL
+                 OR target.epic_id <> source.id OR source.status = 'blocked')
+         ORDER BY keys.key",
+    )
+    .bind(key)
+    .bind(Status::Done.as_str())
+    .bind(Status::Cancelled.as_str())
+    .fetch_all(&mut *conn)
+    .await?;
     Ok(rows.into_iter().map(|(key,)| TaskKey::from(key)).collect())
 }
 

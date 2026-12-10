@@ -328,7 +328,7 @@ impl<'r> FromRow<'r, SqliteRow> for Project {
 
 async fn project_by_id(connection: &mut SqliteConnection, id: &str) -> Result<Option<Project>> {
     fetch_by_id(
-        sqlx::query("SELECT * FROM projects WHERE id = ? COLLATE NOCASE").bind(id),
+        sqlx::query("SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects WHERE id = ? COLLATE NOCASE").bind(id),
         &mut *connection,
     )
     .await
@@ -386,7 +386,7 @@ pub async fn resolve_project_ref(db: &Db, reference: &str) -> Result<Option<Proj
         return Ok(Some(project));
     }
     fetch_by_id(
-        sqlx::query("SELECT * FROM projects WHERE prefix = ? COLLATE NOCASE").bind(trimmed),
+        sqlx::query("SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects WHERE prefix = ? COLLATE NOCASE").bind(trimmed),
         &mut *connection,
     )
     .await
@@ -395,9 +395,9 @@ pub async fn resolve_project_ref(db: &Db, reference: &str) -> Result<Option<Proj
 pub async fn list_projects(db: &Db, include_archived: bool) -> Result<Vec<Project>> {
     let mut connection = db.pool().acquire().await?;
     let sql = if include_archived {
-        "SELECT * FROM projects ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name"
+        "SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name"
     } else {
-        "SELECT * FROM projects WHERE archived_at IS NULL ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name"
+        "SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects WHERE archived_at IS NULL ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name"
     };
     let rows = sqlx::query_as::<_, Project>(sql)
         .bind(INBOX_PROJECT_ID)
@@ -434,7 +434,7 @@ pub async fn project_by_repo(db: &Db, repo: &str) -> Result<Option<Project>> {
     let normalized = require_repo(repo)?;
     let mut connection = db.pool().acquire().await?;
     fetch_by_id(
-        sqlx::query("SELECT * FROM projects WHERE repo = ? COLLATE NOCASE").bind(normalized),
+        sqlx::query("SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects WHERE repo = ? COLLATE NOCASE").bind(normalized),
         &mut *connection,
     )
     .await

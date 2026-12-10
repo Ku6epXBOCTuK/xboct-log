@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use chrono::{DateTime, Local};
 use serde::Serialize;
 use serde_json::Value;
-use sqlx::QueryBuilder;
 
 use crate::{
     ActivityEntity, ActivitySource, AppError, Db, DocumentIdRef, PlanIdRef, ProjectId, Result,
@@ -101,14 +100,14 @@ async fn task_ids_by_key(db: &Db, entries: &[ActivityEntry]) -> Result<HashMap<S
     if keys.is_empty() {
         return Ok(HashMap::new());
     }
-    let mut builder: QueryBuilder<sqlx::Sqlite> =
-        QueryBuilder::new("SELECT key, task_id FROM task_keys WHERE key IN (");
-    let mut separated = builder.separated(", ");
-    for key in &keys {
-        separated.push_bind(key);
-    }
-    separated.push_unseparated(")");
-    let rows: Vec<(String, String)> = builder.build_query_as().fetch_all(db.pool()).await?;
+    let keys = serde_json::to_string(&keys)?;
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT key, task_id FROM task_keys
+         WHERE key IN (SELECT value FROM json_each(?))",
+    )
+    .bind(keys)
+    .fetch_all(db.pool())
+    .await?;
     Ok(rows.into_iter().collect())
 }
 

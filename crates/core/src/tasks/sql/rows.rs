@@ -55,15 +55,17 @@ pub(crate) async fn tags_for_tasks(
     if keys.is_empty() {
         return Ok(tags);
     }
-    let mut qb = QueryBuilder::new(
-        "SELECT keys.key AS task_key, task_tags.tag FROM task_tags JOIN tasks ON tasks.id = task_tags.task_id JOIN task_keys keys ON keys.task_id = tasks.id WHERE keys.key IN (",
-    );
-    let mut separated = qb.separated(", ");
-    for key in keys {
-        separated.push_bind(key.clone());
-    }
-    separated.push_unseparated(") ORDER BY task_tags.tag");
-    let rows: Vec<(String, String)> = qb.build_query_as().fetch_all(db.pool()).await?;
+    let keys = serde_json::to_string(keys)?;
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT keys.key AS task_key, task_tags.tag FROM task_tags
+         JOIN tasks ON tasks.id = task_tags.task_id
+         JOIN task_keys keys ON keys.task_id = tasks.id
+         WHERE keys.key IN (SELECT value FROM json_each(?))
+         ORDER BY task_tags.tag",
+    )
+    .bind(keys)
+    .fetch_all(db.pool())
+    .await?;
     for (key, tag) in rows {
         tags.entry(key).or_default().push(TagName::from(tag));
     }
@@ -75,15 +77,19 @@ pub(crate) async fn plan_ids_for(db: &Db, keys: &[String]) -> Result<HashMap<Str
     if keys.is_empty() {
         return Ok(plans);
     }
-    let mut qb = QueryBuilder::new(
-        "SELECT keys.key AS task_key, pi.plan_id FROM plan_members pi JOIN tasks ON tasks.id = pi.task_id JOIN task_keys keys ON keys.task_id = tasks.id JOIN plans ON plans.id = pi.plan_id WHERE plans.deleted_at IS NULL AND keys.key IN (",
-    );
-    let mut separated = qb.separated(", ");
-    for key in keys {
-        separated.push_bind(key.clone());
-    }
-    separated.push_unseparated(") ORDER BY pi.plan_id");
-    let rows: Vec<(String, String)> = qb.build_query_as().fetch_all(db.pool()).await?;
+    let keys = serde_json::to_string(keys)?;
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT keys.key AS task_key, pi.plan_id FROM plan_members pi
+         JOIN tasks ON tasks.id = pi.task_id
+         JOIN task_keys keys ON keys.task_id = tasks.id
+         JOIN plans ON plans.id = pi.plan_id
+         WHERE plans.deleted_at IS NULL
+             AND keys.key IN (SELECT value FROM json_each(?))
+         ORDER BY pi.plan_id",
+    )
+    .bind(&keys)
+    .fetch_all(db.pool())
+    .await?;
     for (key, plan_id) in rows {
         plans.entry(key).or_default().push(PlanId::parse(&plan_id)?);
     }
@@ -98,15 +104,19 @@ pub(crate) async fn plan_names_for(
     if keys.is_empty() {
         return Ok(plans);
     }
-    let mut qb = QueryBuilder::new(
-        "SELECT keys.key AS task_key, plans.id, plans.name FROM plan_members pi JOIN tasks ON tasks.id = pi.task_id JOIN task_keys keys ON keys.task_id = tasks.id JOIN plans ON plans.id = pi.plan_id WHERE plans.deleted_at IS NULL AND keys.key IN (",
-    );
-    let mut separated = qb.separated(", ");
-    for key in keys {
-        separated.push_bind(key.clone());
-    }
-    separated.push_unseparated(") ORDER BY plans.name, plans.id");
-    let rows: Vec<(String, String, String)> = qb.build_query_as().fetch_all(db.pool()).await?;
+    let keys = serde_json::to_string(keys)?;
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT keys.key AS task_key, plans.id, plans.name FROM plan_members pi
+         JOIN tasks ON tasks.id = pi.task_id
+         JOIN task_keys keys ON keys.task_id = tasks.id
+         JOIN plans ON plans.id = pi.plan_id
+         WHERE plans.deleted_at IS NULL
+             AND keys.key IN (SELECT value FROM json_each(?))
+         ORDER BY plans.name, plans.id",
+    )
+    .bind(&keys)
+    .fetch_all(db.pool())
+    .await?;
     for (key, id, name) in rows {
         plans.entry(key).or_default().push(PlanRef {
             id: PlanId::parse(&id)?,
@@ -127,20 +137,20 @@ pub(crate) async fn blocking_info_for(
     if keys.is_empty() {
         return Ok(info);
     }
-    let mut qb = QueryBuilder::new(
-        "SELECT l.link_type, source_keys.key AS source_key, target_keys.key AS target_key FROM task_links l JOIN tasks source ON source.id = l.source_task_id AND source.deleted_at IS NULL JOIN task_keys source_keys ON source_keys.task_id = source.id JOIN tasks target ON target.id = l.target_task_id AND target.deleted_at IS NULL JOIN task_keys target_keys ON target_keys.task_id = target.id WHERE target_keys.key IN (",
-    );
-    let mut separated = qb.separated(", ");
-    for key in keys {
-        separated.push_bind(key.clone());
-    }
-    separated.push_unseparated(") OR source_keys.key IN (");
-    let mut separated = qb.separated(", ");
-    for key in keys {
-        separated.push_bind(key.clone());
-    }
-    separated.push_unseparated(")");
-    let rows: Vec<(String, String, String)> = qb.build_query_as().fetch_all(db.pool()).await?;
+    let keys = serde_json::to_string(keys)?;
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT l.link_type, source_keys.key AS source_key, target_keys.key AS target_key FROM task_links l
+         JOIN tasks source ON source.id = l.source_task_id AND source.deleted_at IS NULL
+         JOIN task_keys source_keys ON source_keys.task_id = source.id
+         JOIN tasks target ON target.id = l.target_task_id AND target.deleted_at IS NULL
+         JOIN task_keys target_keys ON target_keys.task_id = target.id
+         WHERE target_keys.key IN (SELECT value FROM json_each(?))
+             OR source_keys.key IN (SELECT value FROM json_each(?))",
+    )
+    .bind(&keys)
+    .bind(&keys)
+    .fetch_all(db.pool())
+    .await?;
     for (link_type, source, target) in rows {
         match link_type.as_str() {
             "blocks" => {

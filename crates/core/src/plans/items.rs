@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
 use serde::Serialize;
-use sqlx::{FromRow, Row};
+use sqlx::FromRow;
 
 use crate::{
     AppError, Db, PlanId, PlanNoteId, PlanOrder, Result, TaskKey, TaskUuid, TextRevision,
@@ -364,25 +364,14 @@ pub async fn list_deleted_plan_notes(db: &Db, plan_id: &PlanId) -> Result<Vec<Pl
 
 pub async fn list_plan_note_revisions(db: &Db, id: &PlanNoteId) -> Result<Vec<TextRevision>> {
     get_plan_note(db, id).await?;
-    let rows = sqlx::query(
+    let rows = sqlx::query_as::<_, TextRevision>(
         "SELECT id, entity, entity_id, field, body, created_at FROM text_revisions
          WHERE entity = 'plan_note' AND entity_id = ? ORDER BY id DESC",
     )
     .bind(id.as_str())
     .fetch_all(db.pool())
     .await?;
-    rows.iter()
-        .map(|row| {
-            Ok(TextRevision {
-                id: row.get("id"),
-                entity: row.get("entity"),
-                entity_id: row.get("entity_id"),
-                field: row.get("field"),
-                body: row.get("body"),
-                created_at: row.get("created_at"),
-            })
-        })
-        .collect()
+    Ok(rows)
 }
 #[cfg(test)]
 mod tests;

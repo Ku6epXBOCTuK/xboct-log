@@ -89,32 +89,43 @@ async fn hint_for_full_id(db: &Db, id: &str) -> Result<Option<String>> {
 }
 
 async fn ids_by_number(db: &Db, number: i64, include_deleted: bool) -> Result<Vec<String>> {
-    let sql = if include_deleted {
-        "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
-         WHERE t.number = ? ORDER BY t.project_id, keys.key"
-    } else {
-        "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
-         WHERE t.number = ? AND t.deleted_at IS NULL ORDER BY t.project_id, keys.key"
-    };
-    let rows: Vec<(String,)> = sqlx::query_as(sql)
+    let rows: Vec<(String,)> = if include_deleted {
+        sqlx::query_as(
+            "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
+             WHERE t.number = ? ORDER BY t.project_id, keys.key",
+        )
         .bind(number)
         .fetch_all(db.pool())
-        .await?;
+        .await?
+    } else {
+        sqlx::query_as(
+            "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
+             WHERE t.number = ? AND t.deleted_at IS NULL ORDER BY t.project_id, keys.key",
+        )
+        .bind(number)
+        .fetch_all(db.pool())
+        .await?
+    };
     Ok(rows.into_iter().map(|(key,)| key).collect())
 }
 
 async fn lookup_task_with(db: &Db, id: &str, include_deleted: bool) -> Result<Option<TaskKey>> {
     let normalized = fold_task_key_case(id);
-    let sql = if include_deleted {
-        "SELECT key FROM task_keys WHERE key = ? OR key = ? LIMIT 1"
+    let row: Option<(String,)> = if include_deleted {
+        sqlx::query_as("SELECT key FROM task_keys WHERE key = ? OR key = ? LIMIT 1")
+            .bind(id)
+            .bind(normalized)
+            .fetch_optional(db.pool())
+            .await?
     } else {
-        "SELECT key FROM task_keys WHERE (key = ? OR key = ?) AND deleted_at IS NULL LIMIT 1"
-    };
-    let row: Option<(String,)> = sqlx::query_as(sql)
+        sqlx::query_as(
+            "SELECT key FROM task_keys WHERE (key = ? OR key = ?) AND deleted_at IS NULL LIMIT 1",
+        )
         .bind(id)
         .bind(normalized)
         .fetch_optional(db.pool())
-        .await?;
+        .await?
+    };
     Ok(row.map(|(key,)| TaskKey::from(key)))
 }
 

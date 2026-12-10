@@ -41,6 +41,22 @@ pub struct TagQuery {
     pub statuses: Vec<Status>,
 }
 
+#[derive(Debug, FromRow)]
+struct TagCountRow {
+    tag: String,
+    count: i64,
+    active: i64,
+}
+
+#[derive(Debug, FromRow)]
+struct TagInventoryRow {
+    #[sqlx(flatten)]
+    tag: TagRecord,
+    count: i64,
+    active: i64,
+    backlog: i64,
+}
+
 pub fn normalize_tag_name(raw: &str) -> String {
     raw.trim().to_lowercase()
 }
@@ -82,68 +98,65 @@ impl<'r> FromRow<'r, SqliteRow> for TagRecord {
 
 pub async fn get_tag(db: &Db, raw: &str) -> Result<Option<TagRecord>> {
     fetch_by_id(
-        sqlx::query("SELECT * FROM tags WHERE name = ?").bind(normalize_tag_name(raw)),
+        sqlx::query("SELECT name, archived, created_at FROM tags WHERE name = ?")
+            .bind(normalize_tag_name(raw)),
         db.pool(),
     )
     .await
 }
 
 pub async fn list_dictionary(db: &Db) -> Result<Vec<TagRecord>> {
-    let rows = sqlx::query_as::<_, TagRecord>("SELECT * FROM tags ORDER BY name")
-        .fetch_all(db.pool())
-        .await?;
+    let rows =
+        sqlx::query_as::<_, TagRecord>("SELECT name, archived, created_at FROM tags ORDER BY name")
+            .fetch_all(db.pool())
+            .await?;
     Ok(rows)
 }
 
 pub async fn list_tags(db: &Db, query: &TagQuery) -> Result<Vec<TagCount>> {
-    let active = Status::ACTIVE;
-    let active_slots = vec!["?"; active.len()].join(", ");
-    let mut sql = format!(
+    let active = serde_json::to_string(&Status::ACTIVE.map(Status::as_str))?;
+    let project_ids: Vec<&str> = query.project_ids.iter().map(ProjectId::as_str).collect();
+    let project_ids = serde_json::to_string(&project_ids)?;
+    let statuses: Vec<&str> = query
+        .statuses
+        .iter()
+        .map(|status| status.as_str())
+        .collect();
+    let statuses = serde_json::to_string(&statuses)?;
+
+    let rows = sqlx::query_as::<_, TagCountRow>(
         "SELECT tt.tag AS tag, COUNT(*) AS count,
-            SUM(CASE WHEN tasks.status IN ({active_slots}) THEN 1 ELSE 0 END) AS active
+            SUM(CASE WHEN tasks.status IN (SELECT value FROM json_each(?)) THEN 1 ELSE 0 END) AS active
          FROM task_tags tt
          JOIN tasks ON tasks.id = tt.task_id
          WHERE tasks.deleted_at IS NULL
-            AND tt.tag NOT IN (SELECT name FROM tags WHERE archived = 1)"
-    );
-    if !query.project_ids.is_empty() {
-        let slots = vec!["?"; query.project_ids.len()].join(", ");
-        sql.push_str(&format!(
-            " AND tasks.project_id COLLATE NOCASE IN ({slots})"
-        ));
-    }
-    if !query.statuses.is_empty() {
-        let slots = vec!["?"; query.statuses.len()].join(", ");
-        sql.push_str(&format!(" AND tasks.status IN ({slots})"));
-    }
-    sql.push_str(" GROUP BY tt.tag ORDER BY count DESC, tag ASC");
-
-    let mut statement = sqlx::query(sqlx::AssertSqlSafe(sql));
-    for status in active {
-        statement = statement.bind(status.as_str());
-    }
-    for project_id in &query.project_ids {
-        statement = statement.bind(project_id.as_str());
-    }
-    for status in &query.statuses {
-        statement = statement.bind(status.as_str());
-    }
-
-    let rows = statement.fetch_all(db.pool()).await?;
+            AND tt.tag NOT IN (SELECT name FROM tags WHERE archived = 1)
+            AND (json_array_length(?) = 0
+                 OR tasks.project_id COLLATE NOCASE IN (SELECT value FROM json_each(?)))
+            AND (json_array_length(?) = 0
+                 OR tasks.status IN (SELECT value FROM json_each(?)))
+         GROUP BY tt.tag ORDER BY count DESC, tag ASC",
+    )
+    .bind(&active)
+    .bind(&project_ids)
+    .bind(&project_ids)
+    .bind(&statuses)
+    .bind(&statuses)
+    .fetch_all(db.pool())
+    .await?;
     Ok(rows
-        .iter()
+        .into_iter()
         .map(|row| TagCount {
-            tag: TagName::new(row.get::<String, _>("tag")),
-            count: row.get("count"),
-            active: row.get("active"),
+            tag: TagName::new(row.tag),
+            count: row.count,
+            active: row.active,
         })
         .collect())
 }
 
 pub async fn list_tag_inventory(db: &Db) -> Result<Vec<TagInventoryEntry>> {
-    let active = Status::ACTIVE;
-    let active_slots = vec!["?"; active.len()].join(", ");
-    let sql = format!(
+    let active = serde_json::to_string(&Status::ACTIVE.map(Status::as_str))?;
+    let rows = sqlx::query_as::<_, TagInventoryRow>(
         "SELECT tags.name AS name, tags.archived AS archived,
                 tags.created_at AS created_at,
                 (SELECT COUNT(*) FROM task_tags tt
@@ -152,29 +165,25 @@ pub async fn list_tag_inventory(db: &Db) -> Result<Vec<TagInventoryEntry>> {
                 (SELECT COUNT(*) FROM task_tags tt
                     JOIN tasks ON tasks.id = tt.task_id
                     WHERE tt.tag = tags.name AND tasks.deleted_at IS NULL
-                        AND tasks.status IN ({active_slots})) AS active,
+                        AND tasks.status IN (SELECT value FROM json_each(?))) AS active,
                 (SELECT COUNT(*) FROM task_tags tt
                     JOIN tasks ON tasks.id = tt.task_id
                     WHERE tt.tag = tags.name AND tasks.deleted_at IS NULL
                         AND tasks.status = ?) AS backlog
             FROM tags
-            ORDER BY tags.archived ASC, count DESC, tags.name ASC"
-    );
-
-    let mut statement = sqlx::query(sqlx::AssertSqlSafe(sql));
-    for status in active {
-        statement = statement.bind(status.as_str());
-    }
-    statement = statement.bind(Status::Backlog.as_str());
-
-    let rows = statement.fetch_all(db.pool()).await?;
+            ORDER BY tags.archived ASC, count DESC, tags.name ASC",
+    )
+    .bind(active)
+    .bind(Status::Backlog.as_str())
+    .fetch_all(db.pool())
+    .await?;
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
         items.push(TagInventoryEntry {
-            tag: TagRecord::from_row(&row)?,
-            count: row.get("count"),
-            active: row.get("active"),
-            backlog: row.get("backlog"),
+            tag: row.tag,
+            count: row.count,
+            active: row.active,
+            backlog: row.backlog,
         });
     }
     Ok(items)
