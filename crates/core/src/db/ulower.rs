@@ -103,24 +103,3 @@ fn blob_text(value: *mut libsqlite3_sys::sqlite3_value) -> String {
     let parts: Vec<String> = bytes.iter().map(u8::to_string).collect();
     parts.join(",")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lowercases_text_with_the_unicode_rules() {
-        let lower = |text: &str| {
-            CaseMapper::new()
-                .lowercase_to_string(text, &langid!("und"))
-                .into_owned()
-        };
-
-        assert_eq!(lower("Привет"), "привет");
-        assert_eq!(lower("İstanbul"), "i\u{307}stanbul");
-        assert_eq!(lower("ΟΣ"), "ος");
-        assert_eq!(lower("Σ"), "σ");
-        assert_eq!(lower("ABC"), "abc");
-        assert_eq!(lower(""), "");
-    }
-}

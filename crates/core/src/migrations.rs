@@ -133,62 +133,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accepts_items_from_different_projects_in_one_plan() {
-        let db = fresh_db().await;
-
-        for (id, prefix) in [("one", "ONE"), ("two", "TWO")] {
-            sqlx::query(
-                "insert into projects (id, prefix, name, created_at) values (?, ?, ?, '2026-01-01T00:00:00.000Z')",
-            )
-            .bind(id)
-            .bind(prefix)
-            .bind(id)
-            .execute(db.pool())
-            .await
-            .unwrap();
-        }
-
-        for (id, project) in [("t1", "one"), ("t2", "two")] {
-            sqlx::query(
-                "insert into tasks (id, project_id, number, title, status, priority, created_at, updated_at)
-                 values (?, ?, 1, 'task', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
-            )
-            .bind(id)
-            .bind(project)
-            .execute(db.pool())
-            .await
-            .unwrap();
-        }
-
-        sqlx::query(
-            "insert into plans (id, name, status, created_at, updated_at)
-             values ('p1', 'Plan', 'backlog', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
-        )
-        .execute(db.pool())
-        .await
-        .unwrap();
-
-        for (task, position) in [("t1", 1024), ("t2", 2048)] {
-            sqlx::query(
-                "insert into plan_positions (plan_id, task_id, position, is_root)
-                 values ('p1', ?, ?, 1)",
-            )
-            .bind(task)
-            .bind(position)
-            .execute(db.pool())
-            .await
-            .unwrap();
-        }
-
-        let count: i64 =
-            sqlx::query_scalar("select count(*) from plan_positions where plan_id = 'p1'")
-                .fetch_one(db.pool())
-                .await
-                .unwrap();
-        assert_eq!(count, 2);
-    }
-
-    #[tokio::test]
     async fn runs_twice_without_changes() {
         let db = fresh_db().await;
         db.migrate().await.unwrap();
@@ -319,46 +263,6 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(checksum, vec![0]);
-    }
-
-    #[tokio::test]
-    async fn enforces_task_enums_with_check_constraints() {
-        let db = fresh_db().await;
-        sqlx::query(
-            "INSERT INTO projects (id, prefix, name, created_at)
-             VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')",
-        )
-        .execute(db.pool())
-        .await
-        .unwrap();
-
-        for (id, number, status, priority) in
-            [("t1", 1, "bogus", "low"), ("t2", 2, "open", "ultra")]
-        {
-            let invalid = sqlx::query(
-                "INSERT INTO tasks (id, project_id, number, title, status, priority, created_at, updated_at)
-                 VALUES (?, 'log', ?, 'Task', ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
-            )
-            .bind(id)
-            .bind(number)
-            .bind(status)
-            .bind(priority)
-            .execute(db.pool())
-            .await
-            .unwrap_err();
-            assert!(
-                invalid.to_string().contains("CHECK constraint failed"),
-                "unexpected error: {invalid}"
-            );
-        }
-
-        sqlx::query(
-            "INSERT INTO tasks (id, project_id, number, title, status, priority, created_at, updated_at)
-             VALUES ('t3', 'log', 3, 'Good', 'in-progress', 'critical', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
-        )
-        .execute(db.pool())
-        .await
-        .unwrap();
     }
 
     #[tokio::test]

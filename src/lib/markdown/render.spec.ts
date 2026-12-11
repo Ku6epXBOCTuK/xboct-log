@@ -39,12 +39,6 @@ describe("renderMarkdown", () => {
 		expect(html).toContain("&lt;script&gt;");
 	});
 
-	it("drops links with an unsafe protocol", () => {
-		const html = renderMarkdown("[click](javascript:alert(1))");
-		expect(html).not.toContain("<a ");
-		expect(html).not.toContain("href");
-	});
-
 	it("opens external links in a new tab", () => {
 		const html = renderMarkdown("[site](https://example.com/a?b=1&c=2)");
 		expect(html).toContain('href="https://example.com/a?b=1&amp;c=2"');

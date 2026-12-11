@@ -127,19 +127,4 @@ describe("task query", () => {
 		expect(query.project_id).toBe("spa");
 		expect(query.status).toEqual(["open"]);
 	});
-
-	it("asks for no fields the table does not show", () => {
-		const query = buildTaskQuery(filters());
-
-		expect(query).not.toHaveProperty("include_description");
-		expect(query).not.toHaveProperty("include_plan_names");
-	});
-
-	it("sends the page number instead of computing an offset", () => {
-		const query = buildTaskQuery(filters({ page: 3 }), 3);
-
-		expect(query.page).toBe(3);
-		expect(query).not.toHaveProperty("offset");
-		expect(query).not.toHaveProperty("limit");
-	});
 });

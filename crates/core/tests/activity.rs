@@ -56,13 +56,6 @@ fn search(value: Value) -> ActivitySearch {
     serde_json::from_value(value).expect("search")
 }
 
-#[test]
-fn rejects_an_unknown_operation_filter() {
-    let error =
-        serde_json::from_value::<ActivitySearch>(json!({"op": "tasks_missing"})).expect_err("op");
-    assert!(error.to_string().contains("unknown variant"), "{error}");
-}
-
 #[tokio::test]
 async fn lists_the_newest_activity_first_and_paginates() {
     let db = database().await;

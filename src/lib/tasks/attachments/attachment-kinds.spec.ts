@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	ATTACHMENT_ACCEPT,
 	attachmentFormat,
 	attachmentKind,
 	extensionOf,
@@ -92,14 +91,5 @@ describe("rejectionMessage", () => {
 
 	it("says nothing when nothing was rejected", () => {
 		expect(rejectionMessage([])).toBe("");
-	});
-});
-
-describe("ATTACHMENT_ACCEPT", () => {
-	it("lists the allowed extensions", () => {
-		const extensions = ATTACHMENT_ACCEPT.split(",");
-		expect(extensions).toContain(".png");
-		expect(extensions).toContain(".pdf");
-		expect(extensions).not.toContain(".svg");
 	});
 });

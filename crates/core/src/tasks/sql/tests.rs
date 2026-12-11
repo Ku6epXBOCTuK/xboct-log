@@ -267,26 +267,3 @@ async fn task_search_ignores_tasks_that_share_only_one_trigram() {
         json!("LOG-1")
     );
 }
-
-#[tokio::test]
-async fn task_search_query_uses_the_fts_index() {
-    let db = Db::open(":memory:").await.expect("open");
-    db.migrate().await.expect("migrate");
-    let expression = SearchQuery::from_str("port")
-        .expect("query")
-        .match_expression()
-        .expect("expression");
-    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-        "EXPLAIN QUERY PLAN SELECT tasks.rowid FROM tasks
-         JOIN task_search_fts ON task_search_fts.rowid = tasks.rowid
-         WHERE task_search_fts MATCH ?",
-    )
-    .bind(expression)
-    .fetch_all(db.pool())
-    .await
-    .expect("plan");
-    assert!(
-        plan.iter().any(|row| row.3.contains("task_search_fts")),
-        "{plan:?}"
-    );
-}

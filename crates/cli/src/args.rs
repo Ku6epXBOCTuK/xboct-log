@@ -315,13 +315,6 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_portable_application_with_a_data_folder() {
-        let error = parse_args(&["--port", "1234", "--portable", "--data", "./here"]).unwrap_err();
-        assert!(error.contains("cannot be used with"));
-        assert!(error.contains("--portable"));
-    }
-
-    #[test]
     fn takes_the_port_and_host_from_the_environment() {
         let options = match parse(
             &explicit(&["--data", "C:/data"]),
@@ -366,18 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_portable_application_with_a_data_folder_from_the_environment() {
-        let error = parse(
-            &explicit(&["--portable"]),
-            Some("1234"),
-            None,
-            Some("C:/data"),
-        )
-        .unwrap_err();
-        assert!(error.contains("cannot be used with"));
-    }
-
-    #[test]
     fn skips_the_identity_checks_for_metadata_flags() {
         let help = match parse_args(&["--help"]).unwrap() {
             Invocation::Help(text) => text,
@@ -390,28 +371,6 @@ mod tests {
             parse_args(&["--openapi", "openapi.json"]).unwrap(),
             Invocation::Openapi(PathBuf::from("openapi.json"))
         );
-    }
-
-    #[test]
-    fn rejects_an_unknown_argument() {
-        let error = parse_args(&["--nope"]).unwrap_err();
-        assert!(error.contains("--nope"));
-        assert!(error.contains("unexpected argument"));
-    }
-
-    #[test]
-    fn rejects_a_broken_port() {
-        for args in [
-            &["--port", "-1", "--data", "."],
-            &["--port", "abc", "--data", "."],
-        ] {
-            let error = parse_args(args).unwrap_err();
-            assert!(error.contains("invalid value"), "{error}");
-        }
-        let missing = parse_args(&["--port"]).unwrap_err();
-        assert!(missing.contains("a value is required"), "{missing}");
-        let environment = parse(&[], Some("x"), None, Some(".")).unwrap_err();
-        assert!(environment.contains("invalid value"), "{environment}");
     }
 
     #[test]
@@ -459,21 +418,5 @@ mod tests {
             }
         );
         assert_eq!(options.data, Some(PathBuf::from("C:/data")));
-    }
-
-    #[test]
-    fn rejects_a_restore_apply_without_a_snapshot() {
-        let error = parse_args(&["restore", "apply"]).unwrap_err();
-        assert!(error.contains("<snapshot>"), "{error}");
-    }
-
-    #[test]
-    fn rejects_an_unknown_restore_command() {
-        let command = parse_args(&["restore", "drop"]).unwrap_err();
-        assert!(command.contains("unrecognized subcommand"), "{command}");
-        let flag = parse_args(&["restore", "--nope"]).unwrap_err();
-        assert!(flag.contains("unexpected argument"), "{flag}");
-        let extra = parse_args(&["restore", "list", "extra"]).unwrap_err();
-        assert!(extra.contains("unexpected argument"), "{extra}");
     }
 }

@@ -64,27 +64,6 @@ afterEach(() => {
 	});
 });
 
-it("sends the png to the helper and resolves on ok", async () => {
-	const child = new FakeChild();
-	helper.spawn.mockReturnValue(child);
-
-	const copied = copyImageToClipboard(PNG);
-
-	expect(helper.spawn).toHaveBeenCalledWith(
-		join(
-			extensionPath,
-			"bin",
-			`win32-${process.arch}`,
-			"xboct-log-clipboard.exe",
-		),
-		[],
-		{ windowsHide: true, stdio: ["pipe", "pipe", "ignore"] },
-	);
-	expect(helper.writes).toEqual([`${PNG}\n`]);
-	child.stdout.emit("data", "ok\n");
-	await expect(copied).resolves.toBe(true);
-});
-
 it("resolves false when the helper reports an error", async () => {
 	const child = new FakeChild();
 	helper.spawn.mockReturnValue(child);

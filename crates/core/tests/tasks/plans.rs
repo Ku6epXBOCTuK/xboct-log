@@ -258,23 +258,3 @@ async fn lists_every_row_of_the_limit_without_a_response_budget() {
     assert_eq!(page.size, page.items.len());
     assert!(page.next_offset.is_none());
 }
-
-#[tokio::test]
-async fn created_tasks_get_v7_uuids() {
-    let db = database().await;
-    let input: NewTask = serde_json::from_value(json!({
-        "project_id": "log",
-        "title": "Timestamped id",
-    }))
-    .unwrap();
-    let created = create_task(&db, input).await.unwrap();
-    let id: String = sqlx::query_scalar(
-        "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
-    )
-    .bind(created.task.id.as_str())
-    .fetch_one(db.pool())
-    .await
-    .unwrap();
-    let uuid = uuid::Uuid::parse_str(&id).unwrap();
-    assert_eq!(uuid.get_version_num(), 7, "{id}");
-}

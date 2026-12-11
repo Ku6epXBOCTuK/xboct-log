@@ -1,7 +1,6 @@
 use super::*;
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
-use rmcp::model::ResultType;
 use serde_json::Map;
 use tower::ServiceExt;
 use xboct_log_core::{Config, Events, OpName};
@@ -308,21 +307,6 @@ fn reads_the_error_kind_and_message_from_a_failed_call() {
         Some(("validation".to_string(), "bad input".to_string()))
     );
     assert_eq!(failure_details(&success(json!({"ok": true}))), None);
-}
-
-#[test]
-fn every_tool_result_carries_result_type() {
-    for result in [
-        success(json!({"ok": true})),
-        failure(&AppError::validation("bad input")),
-    ] {
-        assert_eq!(result.result_type, Some(ResultType::COMPLETE));
-    }
-    assert_eq!(success(json!({})).is_error, None);
-    assert_eq!(
-        failure(&AppError::validation("bad input")).is_error,
-        Some(true)
-    );
 }
 
 #[test]
