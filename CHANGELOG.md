@@ -2,6 +2,24 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.23.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/7327a9cc4b6bc3038b586dab1262a6d2d920990a..v0.23.0) - 2026-12-11
+#### Features
+- (**assignees**) add assignee dictionary and picker - ([6f098d7](https://github.com/Ku6epXBOCTuK/xboct-log/commit/6f098d75f5fc5b770b716a28e15343a9f46a345b)) - Ku6epXBOCTuK
+- (**plans**) make plan order explicit and graph-derived - ([065c6d9](https://github.com/Ku6epXBOCTuK/xboct-log/commit/065c6d9da73ecf4e1be10f98f3c0e99ab145b7ed)) - Ku6epXBOCTuK
+- (**search**) add ranked trigram search across tasks and comments - ([b1ecc10](https://github.com/Ku6epXBOCTuK/xboct-log/commit/b1ecc10a539b540387dd50ce5b0499adce900f8f)) - Ku6epXBOCTuK
+- (**server**) add repository-scoped hood endpoint - ([7327a9c](https://github.com/Ku6epXBOCTuK/xboct-log/commit/7327a9cc4b6bc3038b586dab1262a6d2d920990a)) - Ku6epXBOCTuK
+- (**tasks**) replace source file field with code_path and code_symbol - ([73ddfd6](https://github.com/Ku6epXBOCTuK/xboct-log/commit/73ddfd60a44ee1992454e91801fb3fc85c7d0d3d)) - Ku6epXBOCTuK
+- copy task id, align item list with ui-kit - ([6133654](https://github.com/Ku6epXBOCTuK/xboct-log/commit/61336544ff47ce6bc983791f05fa8889be04eff1)) - Ku6epXBOCTuK
+#### Bug Fixes
+- (**core**) rewrite legacy comments ids during migration - ([114547c](https://github.com/Ku6epXBOCTuK/xboct-log/commit/114547c321febfdc3bd47c6bd59a4bb034478dbc)) - Ku6epXBOCTuK
+- (**core**) derive task changes from persisted state - ([6f74b6a](https://github.com/Ku6epXBOCTuK/xboct-log/commit/6f74b6a728ec5056583e2e9a41d84217e5a59b74)) - Ku6epXBOCTuK
+#### Refactoring
+- (**api**) derive all SPA types from generated contract - ([fa95903](https://github.com/Ku6epXBOCTuK/xboct-log/commit/fa959033501c1cb513905bf23fcfc881fabb0239)) - Ku6epXBOCTuK
+- (**core**) simplify SQL access and row mapping - ([ed3ba9e](https://github.com/Ku6epXBOCTuK/xboct-log/commit/ed3ba9e82282996aca73341884e92813528d2564)) - Ku6epXBOCTuK
+- (**plans**) align document list with ui-kit - ([e8df9fa](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e8df9fad712c813add54831fcb376e20fedb187f)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.22.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/f5e29af4ac1a191b3e1a13c52356b7d7f7afb672..v0.22.0) - 2026-12-09
 #### Features
 - (**plans**) derive plan membership and order from task graph - ([bed2561](https://github.com/Ku6epXBOCTuK/xboct-log/commit/bed2561d8e1d6ba4bb496fd80f99aa1720553ceb)) - Ku6epXBOCTuK
