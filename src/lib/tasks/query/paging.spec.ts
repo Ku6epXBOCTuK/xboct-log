@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pageCount, pageItems, pageRange } from "./paging";
 
@@ -44,5 +45,44 @@ describe("pageItems", () => {
 
 	it("widens the window with siblings", () => {
 		expect(pageItems(6, 12, 2)).toEqual([1, "gap", 4, 5, 6, 7, 8, "gap", 12]);
+	});
+});
+
+describe("paging invariants", () => {
+	it("covers every row with whole pages", () => {
+		fc.assert(
+			fc.property(
+				fc.nat(10_000),
+				fc.integer({ min: 1, max: 100 }),
+				(total, size) => {
+					const count = pageCount(total, size);
+					expect(count).toBeGreaterThanOrEqual(1);
+					expect(count * size).toBeGreaterThanOrEqual(total);
+				},
+			),
+			{ seed: 1234, numRuns: 100 },
+		);
+	});
+
+	it("lists sorted unique pages with the ends and at most two gaps", () => {
+		fc.assert(
+			fc.property(
+				fc.integer({ min: 1, max: 200 }),
+				fc.integer({ min: 1, max: 200 }),
+				fc.integer({ min: 0, max: 3 }),
+				(requested, last, siblings) => {
+					const items = pageItems(Math.min(requested, last), last, siblings);
+					const pages = items.filter((item): item is number => item !== "gap");
+					expect(pages).toEqual([...new Set(pages)].sort((a, b) => a - b));
+					expect(pages[0]).toBe(1);
+					expect(pages.at(-1)).toBe(last);
+					expect(pages.every((page) => page >= 1 && page <= last)).toBe(true);
+					expect(
+						items.filter((item) => item === "gap").length,
+					).toBeLessThanOrEqual(2);
+				},
+			),
+			{ seed: 1234, numRuns: 100 },
+		);
 	});
 });

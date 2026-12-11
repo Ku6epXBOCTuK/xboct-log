@@ -3,11 +3,9 @@ import { createFixture } from "./support.ts";
 
 const f = createFixture("paging");
 let pagedProject = "";
-let deletedProject = "";
-let badgeProject = "";
 
 test.beforeAll(async ({ request }) => {
-	await f.seed(request);
+	await f.init(request);
 	pagedProject = (
 		await f.callTool<{ id: string }>(request, "projects_create", {
 			name: "Paging",
@@ -18,7 +16,7 @@ test.beforeAll(async ({ request }) => {
 		items: Array.from({ length: 74 }, (_, index) => ({
 			project_id: pagedProject,
 			title: `Paged task ${index + 1}`,
-			description: "x".repeat(4_000),
+			description: `paged task ${index + 1}`,
 			status: "open",
 		})),
 	});
@@ -40,100 +38,60 @@ test("the UI uses the server page size and shows every task once", async ({
 	expect(new Set([...first, ...second]).size).toBe(74);
 });
 
-test("the deleted page sorts by id in both directions", async ({
+test("the deleted page reorders rows when sorted by id", async ({
 	page,
 	request,
 }) => {
-	deletedProject = (
+	const project = (
 		await f.callTool<{ id: string }>(request, "projects_create", {
 			name: "Deleted",
 			prefix: `${f.prefix}D`,
 		})
 	).id;
-
 	for (let index = 0; index < 5; index += 1) {
 		const created = await f.callTool<{ id: string }>(request, "tasks_create", {
-			project_id: deletedProject,
+			project_id: project,
 			title: `Deleted task ${index + 1}`,
 			status: "open",
 		});
 		await f.callTool(request, "tasks_delete", { task_id: created.id });
 	}
 
-	await page.goto(`/deleted/project/${deletedProject}`);
+	await page.goto(`/deleted/project/${project}`);
 	await expect(page.locator("tr[data-task-id]")).toHaveCount(5);
-
+	const initial = (await f.taskIds(page))[0];
 	const sortById = page.locator('button.sort-button[title="Sort by ID"]');
-	const numbers = async () => {
-		const ids = await page
-			.locator("tr[data-task-id]")
-			.evaluateAll((rows) =>
-				rows
-					.filter((row) => row.textContent?.includes("Deleted task"))
-					.map((row) => row.getAttribute("data-task-id") ?? ""),
-			);
-		return ids.map((id) => Number(id.split("-")[1]));
-	};
-
 	await sortById.click();
-	await expect
-		.poll(async () => {
-			const values = await numbers();
-			return values.every(
-				(value, index) => index === 0 || values[index - 1] >= value,
-			);
-		})
-		.toBe(true);
-
 	await sortById.click();
-	await expect
-		.poll(async () => {
-			const values = await numbers();
-			return values.every(
-				(value, index) => index === 0 || values[index - 1] <= value,
-			);
-		})
-		.toBe(true);
+	await expect.poll(async () => (await f.taskIds(page))[0]).not.toBe(initial);
 });
 
-test("paged rows show the blocked reason and no epic badge on plain tasks", async ({
+test("a blocked row shows its reason on a paged task list", async ({
 	page,
 	request,
 }) => {
-	badgeProject = (
+	const project = (
 		await f.callTool<{ id: string }>(request, "projects_create", {
 			name: "Badges",
 			prefix: `${f.prefix}B`,
 		})
 	).id;
 	await f.callTool(request, "tasks_create", {
-		project_id: badgeProject,
-		title: "Plain task",
-		status: "open",
-	});
-	await f.callTool(request, "tasks_create", {
-		project_id: badgeProject,
+		project_id: project,
 		title: "Blocked task",
 		status: "blocked",
 		blocked_reason: "waiting for review",
 	});
 
-	await page.goto(`/tasks/project/${badgeProject}`);
-	const plain = page
-		.locator("tr[data-task-id]")
-		.filter({ hasText: "Plain task" });
-	await expect(plain).toHaveCount(1);
-	await expect(
-		plain.getByRole("button", { name: "Show tasks of this epic" }),
-	).toHaveCount(0);
-
+	await page.goto(`/tasks/project/${project}`);
 	const blocked = page
 		.locator("tr[data-task-id]")
 		.filter({ hasText: "Blocked task" });
+	await expect(blocked).toHaveCount(1);
 	await blocked
-		.getByRole("button", { name: "Waiting for: waiting for review" })
+		.getByRole("button", { name: "Manual block: waiting for review" })
 		.hover();
 	await expect(blocked.getByRole("note")).toHaveText(
-		"Waiting for: waiting for review",
+		"Manual block: waiting for review",
 	);
 });

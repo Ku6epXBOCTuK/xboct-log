@@ -1,5 +1,6 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import type { Task } from "#lib/types.ts";
+import { STATUSES, type Task } from "#lib/types.ts";
 import { planProgress } from "./plan-progress";
 
 function task(overrides: Partial<Task>): Task {
@@ -59,5 +60,51 @@ describe("planProgress", () => {
 
 	it("reports an empty plan", () => {
 		expect(planProgress([])).toEqual({ closed: 0, total: 0 });
+	});
+});
+
+describe("planProgress invariants", () => {
+	it("keeps closed within total and ignores deleted tasks and epics", () => {
+		fc.assert(
+			fc.property(
+				fc.array(
+					fc.tuple(fc.constantFrom(...STATUSES), fc.boolean(), fc.boolean()),
+					{ maxLength: 20 },
+				),
+				(rows) => {
+					const tasks = rows.map(([status, isEpic, deleted], index) =>
+						task({
+							id: `X-${index}`,
+							status,
+							is_epic: isEpic,
+							deleted_at: deleted ? "2026-01-02" : null,
+						}),
+					);
+					const progress = planProgress(tasks);
+
+					expect(progress.closed).toBeGreaterThanOrEqual(0);
+					expect(progress.closed).toBeLessThanOrEqual(progress.total);
+					expect(
+						planProgress([...tasks, task({ id: "X-open", status: "open" })]),
+					).toEqual({ closed: progress.closed, total: progress.total + 1 });
+					expect(
+						planProgress([
+							...tasks,
+							task({
+								id: "X-epic",
+								status: "done",
+								is_epic: true,
+							}),
+							task({
+								id: "X-deleted",
+								status: "done",
+								deleted_at: "2026-01-02",
+							}),
+						]),
+					).toEqual(progress);
+				},
+			),
+			{ seed: 1234, numRuns: 100 },
+		);
 	});
 });

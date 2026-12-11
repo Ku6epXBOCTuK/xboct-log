@@ -18,3 +18,4 @@ tokio.workspace = true
 tokio.workspace = true
 sqlx.workspace = true
 xboct-log-test-support.workspace = true
+proptest.workspace = true

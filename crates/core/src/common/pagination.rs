@@ -42,6 +42,7 @@ pub fn validate_offset(value: Option<i64>) -> Result<Offset> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn applies_the_default_when_absent() {
@@ -68,5 +69,26 @@ mod tests {
     fn rejects_negative_offsets() {
         let error = validate_offset(Some(-1)).unwrap_err();
         assert_eq!(error.message(), "offset must be zero or positive");
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        #[test]
+        fn every_accepted_limit_stays_inside_the_range(value in 1i64..200, max in 200i64..500) {
+            let limit = validate_limit(Some(value), 50, max).expect("valid limit");
+            prop_assert!(limit.get() >= 1);
+            prop_assert!(limit.get() <= max);
+        }
+
+        #[test]
+        fn offsets_keep_non_negative_values_and_reject_negative_ones(value in -100i64..100) {
+            let parsed = validate_offset(Some(value));
+            if value < 0 {
+                prop_assert!(parsed.is_err());
+            } else {
+                prop_assert_eq!(parsed.expect("valid offset").get(), value);
+            }
+        }
     }
 }

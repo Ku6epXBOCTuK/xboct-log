@@ -133,6 +133,7 @@ fn edit_distance(left: &str, right: &str) -> usize {
 mod tests {
     use super::*;
     use crate::{TasksCreate, TasksGet, TasksUpdateMany};
+    use proptest::prelude::*;
 
     #[test]
     fn an_unknown_field_gets_a_hint_and_a_replacement() {
@@ -178,5 +179,31 @@ mod tests {
         let message = error.message();
         assert!(message.contains("priority"), "{message}");
         assert!(message.contains("unknown variant"), "{message}");
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        #[test]
+        fn a_string_has_zero_distance_to_itself(value in "[a-z]{0,8}") {
+            prop_assert_eq!(edit_distance(&value, &value), 0);
+        }
+
+        #[test]
+        fn distance_is_symmetric(left in "[a-z]{0,8}", right in "[a-z]{0,8}") {
+            prop_assert_eq!(edit_distance(&left, &right), edit_distance(&right, &left));
+        }
+
+        #[test]
+        fn distance_obeys_the_triangle_inequality(
+            left in "[a-z]{0,8}",
+            middle in "[a-z]{0,8}",
+            right in "[a-z]{0,8}"
+        ) {
+            prop_assert!(
+                edit_distance(&left, &right)
+                    <= edit_distance(&left, &middle) + edit_distance(&middle, &right)
+            );
+        }
     }
 }

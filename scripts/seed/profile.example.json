@@ -1,0 +1,21 @@
+{
+	"version": 1,
+	"tasks": 60,
+	"statuses": {
+		"backlog": 10,
+		"open": 10,
+		"in-progress": 10,
+		"blocked": 10,
+		"done": 10,
+		"cancelled": 10
+	},
+	"priorities": {
+		"low": 15,
+		"medium": 15,
+		"high": 15,
+		"critical": 15
+	},
+	"titleLength": { "min": 12, "max": 80 },
+	"descriptionLength": { "min": 0, "max": 4000 },
+	"deletedTasks": 1
+}

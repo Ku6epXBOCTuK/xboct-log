@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
 	blockedDownstream,
@@ -97,5 +98,49 @@ describe("blocking helpers", () => {
 		expect(blockingCandidates(all, subject).map((item) => item.id)).toEqual([
 			"SPA-5",
 		]);
+	});
+});
+
+describe("blocking invariants", () => {
+	it("terminates on cycles and returns only known tasks", () => {
+		fc.assert(
+			fc.property(
+				fc.array(fc.array(fc.boolean()), {
+					minLength: 2,
+					maxLength: 8,
+				}),
+				(matrix) => {
+					const size = matrix.length;
+					const ids = matrix.map((_, index) => `SPA-${index + 1}`);
+					const tasks = matrix.map((row, index) =>
+						task(ids[index], {
+							blocks: ids.filter(
+								(_, target) => target < size && (row[target] ?? false),
+							),
+						}),
+					);
+
+					for (const id of ids) {
+						const downstream = blockedDownstream(tasks, id);
+						expect([...downstream].every((value) => ids.includes(value))).toBe(
+							true,
+						);
+						expect(downstream.size).toBeLessThanOrEqual(size);
+						expect(blockedDownstream(tasks, id)).toEqual(downstream);
+					}
+
+					const candidates = blockingCandidates(tasks, tasks[0]);
+					expect(candidates.every((item) => item.id !== tasks[0].id)).toBe(
+						true,
+					);
+					expect(
+						candidates.every(
+							(item) => !blockedDownstream(tasks, tasks[0].id).has(item.id),
+						),
+					).toBe(true);
+				},
+			),
+			{ seed: 1234, numRuns: 100 },
+		);
 	});
 });

@@ -1,4 +1,14 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
+
+export interface SeedTaskPatch {
+	title?: string;
+	description?: string;
+	scope?: string;
+	tags?: string[];
+	priority?: string;
+	status?: string;
+	blockedReason?: string;
+}
 
 export interface Fixture {
 	project: string;
@@ -21,6 +31,14 @@ export interface Fixture {
 		args: unknown,
 	): Promise<T>;
 	taskIds(page: Page): Promise<string[]>;
+	init(request: APIRequestContext): Promise<void>;
+	seedProject(request: APIRequestContext, name?: string): Promise<string>;
+	seedTag(request: APIRequestContext): Promise<string>;
+	seedTask(
+		request: APIRequestContext,
+		key: string,
+		patch?: SeedTaskPatch,
+	): Promise<string>;
 	seed(request: APIRequestContext): Promise<void>;
 }
 
@@ -112,141 +130,80 @@ export function createFixture(label: string): Fixture {
 			);
 	}
 
-	async function seed(request: APIRequestContext): Promise<void> {
+	async function init(request: APIRequestContext): Promise<void> {
 		await rpc(request, "initialize", {
 			protocolVersion: "2025-06-18",
 			capabilities: {},
 			clientInfo: { name: "xboct-log-e2e", version: "1" },
 		});
 		await notify(request, "notifications/initialized");
+	}
 
+	async function seedProject(
+		request: APIRequestContext,
+		name = "UI E2E",
+	): Promise<string> {
 		created.project = (
 			await callTool<{ id: string }>(request, "projects_create", {
-				name: "UI E2E",
+				name,
 				prefix,
 			})
 		).id;
+		return created.project;
+	}
+
+	async function seedTag(request: APIRequestContext): Promise<string> {
+		await callTool(request, "tags_create", { name: tag });
+		return tag;
+	}
+
+	async function seedTask(
+		request: APIRequestContext,
+		key: string,
+		patch: SeedTaskPatch = {},
+	): Promise<string> {
+		const task = await callTool<{ id: string }>(request, "tasks_create", {
+			project_id: created.project,
+			title: patch.title ?? `Seeded ${key} task`,
+			status: patch.status ?? "open",
+			...(patch.description === undefined
+				? {}
+				: { description: patch.description }),
+			...(patch.scope === undefined ? {} : { scope: patch.scope }),
+			...(patch.tags === undefined ? {} : { tags: patch.tags }),
+			...(patch.priority === undefined ? {} : { priority: patch.priority }),
+			...(patch.blockedReason === undefined
+				? {}
+				: { blocked_reason: patch.blockedReason }),
+		});
+		created[key] = task.id;
+		return task.id;
+	}
+
+	async function seed(request: APIRequestContext): Promise<void> {
+		await init(request);
+		await seedProject(request);
 		await callTool(request, "scopes_create", {
 			project_id: created.project,
 			name: scope,
 		});
-		await callTool(request, "tags_create", { name: tag });
-
-		created.blocker = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded blocker task",
-				status: "open",
-			})
-		).id;
-		created.blocked = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded blocked task",
-				status: "open",
-			})
-		).id;
-		await callTool(request, "tasks_add_blocker", {
-			task_id: created.blocked,
-			blocked_by: created.blocker,
+		await seedTag(request);
+		await seedTask(request, "open", {
+			description: "A task seeded through the rest api",
+			scope,
+			tags: [tag],
+			priority: "high",
 		});
-
-		created.open = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded open task",
-				status: "open",
-				description: "A task seeded through the rest api",
-				scope,
-				tags: [tag],
-				priority: "high",
-			})
-		).id;
-		created.closeable = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded closeable task",
-				status: "open",
-			})
-		).id;
-		created.attachable = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded attachment task",
-				status: "open",
-			})
-		).id;
-		created.deletable = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded deletable task",
-				status: "open",
-			})
-		).id;
-		created.low = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded low task",
-				status: "open",
-				priority: "low",
-			})
-		).id;
-		created.critical = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded critical task",
-				status: "open",
-				priority: "critical",
-			})
-		).id;
-		created.done = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded done task",
-				status: "open",
-			})
-		).id;
+		await seedTask(request, "closeable");
+		await seedTask(request, "attachable", { title: "Seeded attachment task" });
+		await seedTask(request, "deletable");
+		await seedTask(request, "low", { priority: "low" });
+		await seedTask(request, "critical", { priority: "critical" });
+		await seedTask(request, "done");
 		await callTool(request, "tasks_close", {
 			task_id: created.done,
 			reason: "fixed",
 		});
-
-		created.completionDone = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded completion done task",
-				status: "open",
-			})
-		).id;
-		await callTool(request, "tasks_close", {
-			task_id: created.completionDone,
-			reason: "fixed",
-		});
-		created.completionCancelled = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded completion cancelled task",
-				status: "open",
-			})
-		).id;
-		await callTool(request, "tasks_close", {
-			task_id: created.completionCancelled,
-			reason: "obsolete",
-		});
-		created.completionOpenA = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded completion open task A",
-				status: "open",
-			})
-		).id;
-		created.completionOpenB = (
-			await callTool(request, "tasks_create", {
-				project_id: created.project,
-				title: "Seeded completion open task B",
-				status: "open",
-			})
-		).id;
 	}
 
 	return {
@@ -264,6 +221,40 @@ export function createFixture(label: string): Fixture {
 		notify,
 		callTool,
 		taskIds,
+		init,
+		seedProject,
+		seedTag,
+		seedTask,
 		seed,
 	};
+}
+
+export async function openPlan(page: Page, name: string): Promise<void> {
+	await page.goto("/plans");
+	await page
+		.locator(".plan-row")
+		.filter({ hasText: name })
+		.locator(".plan-link")
+		.click();
+	await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+}
+
+export async function createPlanWithTask(
+	page: Page,
+	name: string,
+	taskId: string,
+): Promise<void> {
+	await page.goto("/plans");
+	await expect(page.getByRole("heading", { name: "Plans" })).toBeVisible();
+	await page.getByLabel("New plan name").fill(name);
+	await page.getByRole("button", { name: "Create", exact: true }).click();
+	await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+
+	await page.getByRole("button", { name: "Add tasks to the plan" }).click();
+	await page.getByPlaceholder("Search tasks", { exact: true }).fill(taskId);
+	await page.getByRole("option").filter({ hasText: taskId }).first().click();
+	await page.getByRole("button", { name: "Confirm adding tasks" }).click();
+	await expect(
+		page.getByTestId("plan-item").filter({ hasText: taskId }),
+	).toBeVisible();
 }

@@ -23,3 +23,4 @@ tracing.workspace = true
 
 [dev-dependencies]
 xboct-log-test-support.workspace = true
+proptest.workspace = true

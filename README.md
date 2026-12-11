@@ -31,6 +31,16 @@ instance. See [AGENTS.md](./AGENTS.md) for the full policy. Run `pnpm dev:seed`
 to reset the dev database to generated sample data. The repository does not
 download production data.
 
+To match a measured data shape without copying values, pass an anonymous profile
+and a fixed random seed:
+
+```sh
+node scripts/dev-seed.mjs --profile scripts/seed/profile.example.json --seed 42
+```
+
+The profile holds only counts and string length ranges. A profile file must not
+contain task titles, descriptions, names, tags or ids.
+
 ## Restore
 
 Restoring replaces the live database, so stop the server first. The command is

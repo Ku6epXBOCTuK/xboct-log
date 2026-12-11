@@ -169,6 +169,7 @@ pub fn parse_search_query(input: &str) -> Vec<SearchTerm> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn expands_short_terms_into_trigrams_and_the_whole_term() {
@@ -238,5 +239,22 @@ mod tests {
     fn renders_terms_back_into_a_query() {
         let query = SearchQuery::from_str("=29 =LOG-4 \"add button\"").unwrap();
         assert_eq!(query.to_string(), "=29 =LOG-4 \"add button\"");
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        #[test]
+        fn rendered_terms_parse_back_unchanged(terms in prop::collection::vec(prop_oneof![
+            "[a-z]{3,8}",
+            (1i64..1000).prop_map(|number| format!("={number}")),
+            "[a-z]{2,4}-[0-9]{1,4}".prop_map(|id| format!("={}", id.to_uppercase())),
+        ], 1..5)) {
+            let input = terms.join(" ");
+            let query = SearchQuery::from_str(&input).expect("valid query");
+            let rendered = query.to_string();
+            let reparsed = SearchQuery::from_str(&rendered).expect("rendered query");
+            prop_assert_eq!(query, reparsed);
+        }
     }
 }

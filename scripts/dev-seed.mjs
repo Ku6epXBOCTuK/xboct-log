@@ -1,6 +1,8 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { backup, DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import {
 	ensureBinary,
 	McpClient,
@@ -21,6 +23,128 @@ const STATUSES = [
 	"done",
 	"cancelled",
 ];
+const PRIORITIES = ["low", "medium", "high", "critical"];
+const LETTERS = "abcdefghijklmnopqrstuvwxyz ";
+
+const LengthRange = z.object({
+	min: z.number().int().min(0).max(10_000),
+	max: z.number().int().min(0).max(10_000),
+});
+
+const Profile = z
+	.object({
+		version: z.literal(1),
+		tasks: z.number().int().min(2).max(10_000),
+		statuses: z.record(z.string(), z.number().int().nonnegative()),
+		priorities: z.record(z.string(), z.number().int().nonnegative()),
+		titleLength: LengthRange,
+		descriptionLength: LengthRange,
+		deletedTasks: z.number().int().nonnegative(),
+	})
+	.superRefine((value, ctx) => {
+		const statusTotal = Object.values(value.statuses).reduce(
+			(sum, count) => sum + count,
+			0,
+		);
+		const priorityTotal = Object.values(value.priorities).reduce(
+			(sum, count) => sum + count,
+			0,
+		);
+		if (statusTotal !== value.tasks) {
+			ctx.addIssue({
+				code: "custom",
+				message: "status counts must sum to tasks",
+				path: ["statuses"],
+			});
+		}
+		if (priorityTotal !== value.tasks) {
+			ctx.addIssue({
+				code: "custom",
+				message: "priority counts must sum to tasks",
+				path: ["priorities"],
+			});
+		}
+		for (const [name, range] of [
+			["titleLength", value.titleLength],
+			["descriptionLength", value.descriptionLength],
+		]) {
+			if (name === "titleLength" && range.min < 1) {
+				ctx.addIssue({
+					code: "custom",
+					message: "titleLength min must be at least 1",
+					path: [name],
+				});
+			}
+			if (range.min > range.max) {
+				ctx.addIssue({
+					code: "custom",
+					message: "min must not exceed max",
+					path: [name],
+				});
+			}
+		}
+		if (value.deletedTasks > value.tasks) {
+			ctx.addIssue({
+				code: "custom",
+				message: "deletedTasks must not exceed tasks",
+				path: ["deletedTasks"],
+			});
+		}
+	});
+
+function defaultProfile() {
+	const statuses = {};
+	const priorities = {};
+	for (const status of STATUSES) statuses[status] = 10;
+	for (const priority of PRIORITIES) priorities[priority] = 15;
+	return {
+		version: 1,
+		tasks: 60,
+		statuses,
+		priorities,
+		titleLength: { min: 12, max: 20 },
+		descriptionLength: { min: 0, max: 0 },
+		deletedTasks: 1,
+	};
+}
+
+function argument(name) {
+	const args = process.argv.slice(2);
+	const index = args.indexOf(name);
+	return index === -1 ? undefined : args[index + 1];
+}
+
+const profilePath = argument("--profile");
+const profile = Profile.parse(
+	profilePath === undefined
+		? defaultProfile()
+		: JSON.parse(readFileSync(profilePath, "utf8")),
+);
+const seed = Number(argument("--seed") ?? "1234");
+let draws = 0;
+function random(limit) {
+	draws += 1;
+	const digest = createHash("sha256")
+		.update(`${seed}:${draws}`)
+		.digest()
+		.readUInt32BE(0);
+	return digest % limit;
+}
+
+function text(range) {
+	const length = range.min + random(range.max - range.min + 1);
+	let value = "T";
+	while (value.length < length) {
+		value += LETTERS[random(LETTERS.length)];
+	}
+	return value.slice(0, length);
+}
+
+function pool(counts) {
+	return Object.entries(counts).flatMap(([value, count]) =>
+		Array.from({ length: count }, () => value),
+	);
+}
 
 function value(result) {
 	if (result.isError === true) {
@@ -56,15 +180,19 @@ try {
 	);
 	value(await client.callTool("tags_create", { name: "sample" }));
 
+	const statusPool = pool(profile.statuses);
+	const priorityPool = pool(profile.priorities);
 	const tasks = [];
-	for (let index = 0; index < 60; index += 1) {
+	for (let index = 0; index < profile.tasks; index += 1) {
+		const description = text(profile.descriptionLength);
 		tasks.push(
 			value(
 				await client.callTool("tasks_create", {
 					project_id: project.id,
-					title: `Sample task ${String(index + 1).padStart(3, "0")}`,
-					status: STATUSES[index % STATUSES.length],
-					priority: ["low", "medium", "high", "critical"][index % 4],
+					title: text(profile.titleLength),
+					status: statusPool[random(statusPool.length)],
+					priority: priorityPool[random(priorityPool.length)],
+					...(description === "" ? {} : { description }),
 					scope: "backend",
 					tags: ["sample"],
 				}),
@@ -140,13 +268,12 @@ try {
 		}),
 	);
 
-	const deleted = value(
-		await client.callTool("tasks_create", {
-			project_id: project.id,
-			title: "Deleted sample task",
-		}),
-	);
-	value(await client.callTool("tasks_delete", { task_id: deleted.id }));
+	for (const index of Array.from(
+		{ length: profile.deletedTasks },
+		(_, i) => i,
+	)) {
+		value(await client.callTool("tasks_delete", { task_id: tasks[index].id }));
+	}
 	const attachment = value(
 		await client.callTool("attachments_add", {
 			task_id: tasks[2].id,
@@ -177,6 +304,9 @@ try {
 }
 rmSync(server.dataDir, { recursive: true, force: true });
 console.log(`generated sample data in ${DB}`);
+console.log(
+	`shape: ${profile.tasks} tasks, ${profile.deletedTasks} deleted, seed ${seed}`,
+);
 console.log(
 	"restart the dev server if it is running to pick up the new database",
 );

@@ -6,7 +6,13 @@ test.describe.configure({ mode: "serial" });
 const f = createFixture("nav");
 const { tag, newProjectName, newProjectPrefix } = f;
 
-test.beforeAll(async ({ request }) => f.seed(request));
+test.beforeAll(async ({ request }) => {
+	await f.init(request);
+	await f.seedProject(request);
+	await f.seedTag(request);
+	await f.seedTask(request, "open");
+});
+
 test("a project is created from the sidebar", async ({ page }) => {
 	await page.goto("/tasks");
 	await page.getByRole("button", { name: "New project" }).click();
@@ -34,13 +40,11 @@ test("a project is created from the sidebar", async ({ page }) => {
 	).toBeVisible();
 });
 
-test("the tags page lists the tag", async ({ page }) => {
+test("the tags and activity pages show recorded data", async ({ page }) => {
 	await page.goto("/tags");
 	await expect(page.getByRole("heading", { name: "Tags" })).toBeVisible();
 	await expect(page.getByText(tag, { exact: true }).first()).toBeVisible();
-});
 
-test("the activity page shows the recorded changes", async ({ page }) => {
 	await page.goto("/activity");
 	await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
 	await expect(page.getByText("Task created").first()).toBeVisible();
@@ -79,7 +83,7 @@ test("the backend badge follows the reachability of the server", async ({
 	await expect(badge).toBeVisible();
 });
 
-test("pinned pages stay visible when navigation is collapsed", async ({
+test("pinned pages and the navigation mode survive a reload", async ({
 	page,
 }) => {
 	await page.goto("/tasks");
@@ -103,11 +107,7 @@ test("pinned pages stay visible when navigation is collapsed", async ({
 	await expect(page.getByTestId("nav-row-tags")).toBeHidden();
 	await page.reload();
 	await expect(page.getByTestId("nav-row-tags")).toBeHidden();
-});
 
-test("navigation mode survives a reload", async ({ page }) => {
-	await page.goto("/tasks");
-	await expect(page.getByTestId("nav-row-tags")).toBeHidden();
 	await page.getByTestId("nav-mode-toggle").click();
 	await expect(page.getByTestId("nav-row-tags")).toBeVisible();
 	await page.reload();

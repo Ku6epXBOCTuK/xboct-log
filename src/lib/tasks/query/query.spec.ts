@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Filters } from "#lib/state/ui/filters.svelte.ts";
 import { buildTaskQuery } from "#lib/tasks/query/query.ts";
@@ -126,5 +127,73 @@ describe("task query", () => {
 		expect(query.id_exact).toBeUndefined();
 		expect(query.project_id).toBe("spa");
 		expect(query.status).toEqual(["open"]);
+	});
+});
+
+describe("task query invariants", () => {
+	it("drops every filter for an exact-only number query", () => {
+		fc.assert(
+			fc.property(
+				fc.array(fc.integer({ min: 1, max: 999 }), {
+					minLength: 1,
+					maxLength: 4,
+				}),
+				(numbers) => {
+					const query = buildTaskQuery(
+						filters({
+							activeProject: "spa",
+							statuses: ["open"],
+							priority: "high",
+							epic: "SPA-1",
+							scope: 3,
+							selectedTags: ["ui"],
+							query: numbers.map((number) => `=${number}`).join(" "),
+						}),
+						1,
+						"SPA",
+					);
+
+					expect(query.id_exact).toEqual(
+						numbers.map((number) => `SPA-${number}`),
+					);
+					expect(query.number_exact).toBeUndefined();
+					expect(query.project_id).toBeUndefined();
+					expect(query.project_archived).toBeUndefined();
+					expect(query.status).toBeUndefined();
+					expect(query.priority).toBeUndefined();
+					expect(query.epic_id).toBeUndefined();
+					expect(query.scope_id).toBeUndefined();
+					expect(query.tag).toBeUndefined();
+				},
+			),
+			{ seed: 1234, numRuns: 100 },
+		);
+	});
+
+	it("uppercases a full exact id and drops the other filters", () => {
+		fc.assert(
+			fc.property(
+				fc.array(fc.stringMatching(/^[a-z][a-z0-9]{0,4}-\d{1,4}$/), {
+					minLength: 1,
+					maxLength: 4,
+				}),
+				(ids) => {
+					const query = buildTaskQuery(
+						filters({
+							activeProject: "spa",
+							statuses: ["open"],
+							query: ids.map((id) => `=${id}`).join(" "),
+						}),
+						1,
+						"SPA",
+					);
+
+					expect(query.id_exact).toEqual(ids.map((id) => id.toUpperCase()));
+					expect(query.project_id).toBeUndefined();
+					expect(query.status).toBeUndefined();
+				},
+			),
+			{ seed: 1234, numRuns: 100 },
+		);
 	});
 });
