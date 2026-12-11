@@ -483,4 +483,31 @@ describe("plan store mutations", () => {
 		expect(getPlans).toHaveBeenCalledTimes(1);
 		expect(onMutate).not.toHaveBeenCalled();
 	});
+
+	it("keeps hidden epics in the reorder list", async () => {
+		listPlanItems.mockImplementation((input: { include_epics?: boolean }) =>
+			Promise.resolve(
+				input.include_epics
+					? {
+							items: [
+								task("SPA-1"),
+								task("SPA-3", { is_epic: true }),
+								task("SPA-2"),
+							],
+							total: 3,
+						}
+					: { items: [task("SPA-1"), task("SPA-2")], total: 2 },
+			),
+		);
+		const store = await loaded();
+		store.setDragKey("SPA-1");
+		reorderPlanItems.mockResolvedValue([]);
+
+		await store.moveItem("SPA-2");
+
+		expect(reorderPlanItems).toHaveBeenCalledWith({
+			plan_id: "PL-1",
+			task_ids: ["SPA-2", "SPA-3", "SPA-1"],
+		});
+	});
 });

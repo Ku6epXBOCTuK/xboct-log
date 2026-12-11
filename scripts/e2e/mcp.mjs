@@ -147,6 +147,42 @@ try {
 		}
 	});
 
+	await check(
+		"plan and pagination rules are in tool documentation",
+		async () => {
+			const docs = async (name) => {
+				const result = ok(
+					await client.callTool("xboct_log_tool_description", { query: name }),
+					name,
+				);
+				const entry = items(result, name).find((item) => item.name === name);
+				assert.ok(entry, `${name} documentation is missing`);
+				return entry.body;
+			};
+			for (const name of [
+				"plans_items_add",
+				"plans_items_list",
+				"plans_items_remove",
+				"plans_get",
+				"plans_reorder",
+			]) {
+				const body = await docs(name);
+				assert.match(body, /A plan stores the tasks you add as roots/);
+				assert.match(body, /epic children and blockers/);
+			}
+			for (const name of [
+				"tasks_list",
+				"tasks_deleted_list",
+				"tasks_options",
+				"plans_items_list",
+			]) {
+				const body = await docs(name);
+				assert.match(body, /next_offset is offset \+ size/);
+				assert.match(body, /24 KB/);
+			}
+		},
+	);
+
 	console.log("\nsetup");
 	await check("projects_create", async () => {
 		const project = ok(

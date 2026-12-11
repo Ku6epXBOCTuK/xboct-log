@@ -15,25 +15,30 @@ pub mod tasks;
 pub mod workspace;
 
 pub(crate) const ASSIGNEES_CREATE_DESCRIPTION: &str = concat!(
-    "Name of an existing assignee: ",
+    "Name of an existing assignee. ",
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/docs/rules/assignees.md"
     )),
-    " null leaves the task unassigned."
+    " Pass null to leave the task unassigned."
 );
 pub(crate) const ASSIGNEES_UPDATE_DESCRIPTION: &str = concat!(
-    "Name of an existing assignee: ",
+    "Name of an existing assignee. ",
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/docs/rules/assignees.md"
     )),
-    " null clears the assignee."
+    " Pass null to clear the assignee."
 );
 
 pub(crate) const RULE_CODE_REF: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/docs/rules/code-ref.md"
+));
+
+pub(crate) const RULE_PAGINATION: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/docs/rules/pagination.md"
 ));
 
 pub(crate) const BLOCKED_REASON_DESCRIPTION: &str = include_str!(concat!(
@@ -42,15 +47,13 @@ pub(crate) const BLOCKED_REASON_DESCRIPTION: &str = include_str!(concat!(
 ));
 
 pub(crate) const TAGS_CREATE_DESCRIPTION: &str = concat!(
-    "Tags of the task, optional. Tags are a closed dictionary: ",
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/rules/tags.md")),
-    " Names are lowercased."
+    "Tags of the task, optional. ",
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/rules/tags.md"))
 );
 
 pub(crate) const TAGS_UPDATE_DESCRIPTION: &str = concat!(
-    "Tags of the task, optional; an empty array clears them. Tags are a closed dictionary: ",
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/rules/tags.md")),
-    " Names are lowercased."
+    "Tags of the task, optional; an empty array clears them. ",
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/rules/tags.md"))
 );
 
 pub use activity::activity_read;

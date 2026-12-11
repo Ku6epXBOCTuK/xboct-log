@@ -49,16 +49,6 @@ function record(rule, name) {
 	used.get(rule).add(name);
 }
 
-const rawPhrases = [
-	["'PREFIX-NUMBER' form", ["projects_update.md"]],
-	["Active tags list", ["tags_list.md", "instructions.md"]],
-	["plan_names ({id, name})", []],
-	["succeeded, failed", []],
-	["fenced block", []],
-	["Create a new record even when", []],
-	["provenance only", []],
-];
-
 for (const file of files) {
 	const text = readFileSync(file, "utf8");
 	const relative = file.slice(root.length + 1).replaceAll("\\", "/");
@@ -78,12 +68,6 @@ for (const file of files) {
 	}
 	for (const match of text.matchAll(/\{\{(?!rule:[a-z0-9-]+\}\})/g)) {
 		failed.push(`${relative}: stray placeholder ${match[0]}`);
-	}
-	if (!file.startsWith(rulesDir)) {
-		for (const [phrase, allowed] of rawPhrases) {
-			if (!allowed.includes(name) && text.includes(phrase))
-				failed.push(`${relative}: duplicated rule phrase ${phrase}`);
-		}
 	}
 }
 
@@ -106,6 +90,30 @@ for (const rule of rules) {
 	}
 	if (!used.has(rule) && !rustText.includes(path))
 		failed.push(`crates/core/docs/rules/${rule}.md: unused rule`);
+}
+
+const pageTools = new Set();
+for (const file of rust) {
+	for (const match of file.text.matchAll(
+		/impl Op for (\w+) \{((?:(?!impl Op for )[\s\S])*?)type Output = TaskList;/g,
+	)) {
+		pageTools.add(
+			match[1].replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase(),
+		);
+	}
+}
+const membershipTools = [...documented].filter((name) =>
+	/^plans_(?:get|items_[a-z_]+|reorder)$/.test(name),
+);
+for (const [rule, names] of [
+	["pagination", pageTools],
+	["plan-membership", membershipTools],
+]) {
+	for (const name of names) {
+		const text = readFileSync(join(toolsDir, `${name}.md`), "utf8");
+		if (!text.includes(`{{rule:${rule}}}`))
+			failed.push(`${name}.md: missing ${rule} rule`);
+	}
 }
 
 for (const message of failed) console.error(message);

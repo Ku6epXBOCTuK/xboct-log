@@ -44,13 +44,7 @@ pub(crate) const IDEMPOTENT_DESCRIPTION: &str = concat!(
     ))
 );
 
-pub(crate) const IDEMPOTENT_TASK_DESCRIPTION: &str = concat!(
-    "Create a new task even when the same task was created recently. ",
-    include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../core/docs/rules/idempotency-window.md"
-    ))
-);
+pub(crate) const IDEMPOTENT_TASK_DESCRIPTION: &str = IDEMPOTENT_DESCRIPTION;
 
 pub(crate) const COMMENT_BODY_DESCRIPTION: &str = concat!(
     "Comment text as Markdown for the human reader of the task: what changed and why, in a few sentences. ",

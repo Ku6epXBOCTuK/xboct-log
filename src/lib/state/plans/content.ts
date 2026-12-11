@@ -8,6 +8,7 @@ import {
 	addPlanNote,
 	deletePlanNote,
 	editPlanNote,
+	listPlanItems,
 	listPlanNoteRevisions,
 	type PlanNote,
 	removePlanItem,
@@ -113,10 +114,19 @@ export function createPlanContent(
 		state.reorderFailed = false;
 
 		try {
-			await reorderPlanItems({
+			const members = await listPlanItems({
 				plan_id: id,
-				task_ids: next.map((item) => item.id),
+				limit: 1000,
+				include_epics: true,
+				unfinished: false,
 			});
+			const visible = new Set(items.map((item) => item.id));
+			const reordered = next.map((item) => item.id);
+			let cursor = 0;
+			const task_ids = members.items.map((item) =>
+				visible.has(item.id) ? reordered[cursor++] : item.id,
+			);
+			await reorderPlanItems({ plan_id: id, task_ids });
 			deps.onMutate?.();
 		} catch {
 			state.reorderFailed = true;
