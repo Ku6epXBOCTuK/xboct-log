@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
 import {
 	ensureBinary,
 	errorOf,
@@ -11,7 +9,6 @@ import {
 	valueOf,
 	waitForHealth,
 } from "./lib/mcp.mjs";
-import { databaseArg, seedData } from "./lib/seed.mjs";
 
 const PORT = Number(process.env.E2E_MCP_PORT ?? 47281);
 const B64 = Buffer.from("hello from the e2e suite\n").toString("base64");
@@ -64,12 +61,7 @@ function items(value, label) {
 ensureBinary();
 let e2eId = "";
 let auxId = "";
-const dataDir = join(process.cwd(), ".dev", "e2e", "mcp-data");
-rmSync(dataDir, { recursive: true, force: true });
-const source = databaseArg();
-if (source) console.log(`[e2e] seeding from ${source}`);
-await seedData(dataDir, source);
-const server = startServer({ port: PORT, dataDir });
+const server = startServer({ port: PORT });
 const client = new McpClient(server.base);
 
 try {
@@ -1292,7 +1284,14 @@ try {
 	});
 	await check("tasks_stats", async () => {
 		const stats = ok(await client.callTool("tasks_stats", {}), "tasks_stats");
-		assert.ok(stats.tasks.open >= 1);
+		assert.deepEqual(Object.keys(stats.tasks).sort(), [
+			"backlog",
+			"blocked",
+			"cancelled",
+			"done",
+			"in-progress",
+			"open",
+		]);
 	});
 
 	console.log("\nattachments");
@@ -1732,5 +1731,5 @@ try {
 		process.exitCode = 1;
 	}
 } finally {
-	stopServer(server);
+	await stopServer(server);
 }

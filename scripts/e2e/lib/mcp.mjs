@@ -1,4 +1,5 @@
 import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -84,7 +85,7 @@ export async function waitForHealth(base, timeoutMs = 30_000) {
 	throw new Error(`${base} did not become healthy`);
 }
 
-export function stopServer(
+export async function stopServer(
 	server,
 	{ keep = process.env.E2E_KEEP === "1" } = {},
 ) {
@@ -99,6 +100,7 @@ export function stopServer(
 		} else {
 			server.child.kill("SIGTERM");
 		}
+		await once(server.child, "exit");
 	}
 	if (!keep) {
 		rmSync(server.dataDir, { recursive: true, force: true });

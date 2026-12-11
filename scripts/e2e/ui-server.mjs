@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	ensureBinary,
@@ -7,7 +7,6 @@ import {
 	stopServer,
 	waitForHealth,
 } from "./lib/mcp.mjs";
-import { databaseArg, seedData } from "./lib/seed.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const E2E = join(ROOT, ".dev", "e2e");
@@ -31,19 +30,10 @@ function build() {
 	}
 }
 
-const dataDir = join(E2E, "data");
-const source = databaseArg();
-
 ensureBinary();
 build();
 
-rmSync(dataDir, { recursive: true, force: true });
-if (source) {
-	console.log(`[e2e] seeding the server from ${source}`);
-}
-await seedData(dataDir, source);
-
-const server = startServer({ port: PORT, dataDir, args: ["--web", BUILD] });
+const server = startServer({ port: PORT, args: ["--web", BUILD] });
 
 let closing = false;
 function close() {
@@ -51,7 +41,7 @@ function close() {
 		return;
 	}
 	closing = true;
-	stopServer(server, { keep: true });
+	void stopServer(server, { keep: true });
 }
 
 process.on("SIGINT", () => {

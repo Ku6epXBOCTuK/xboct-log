@@ -27,9 +27,9 @@ pnpm dev
 The UI is served at `http://127.0.0.1:5173`. The server, including `/api`,
 `/media` and `/mcp`, listens on `127.0.0.1:45883`. The dev run uses a data
 folder inside this repository and has backups off. Never point it at another
-instance. See [AGENTS.md](./AGENTS.md) for the full policy. Put a database
-snapshot in `./.dev/seed/` and run `pnpm dev:seed` to reset the dev database.
-The repository does not download production data.
+instance. See [AGENTS.md](./AGENTS.md) for the full policy. Run `pnpm dev:seed`
+to reset the dev database to generated sample data. The repository does not
+download production data.
 
 ## Restore
 

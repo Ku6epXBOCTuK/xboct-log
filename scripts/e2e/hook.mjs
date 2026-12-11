@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
 import {
 	ensureBinary,
 	startServer,
@@ -9,7 +7,6 @@ import {
 } from "./lib/mcp.mjs";
 
 const PORT = Number(process.env.E2E_HOOK_PORT ?? 47282);
-const dataDir = join(process.cwd(), ".dev", "e2e", "hook-data");
 const failures = [];
 let passed = 0;
 let base = "";
@@ -47,9 +44,8 @@ async function task(projectId, title) {
 	return response.value;
 }
 
-rmSync(dataDir, { recursive: true, force: true });
 ensureBinary();
-const server = startServer({ port: PORT, dataDir });
+const server = startServer({ port: PORT });
 base = server.base;
 
 try {
@@ -158,5 +154,5 @@ try {
 	console.log(`\nhook: ${passed} passed, ${failures.length} failed`);
 	if (failures.length > 0) process.exitCode = 1;
 } finally {
-	stopServer(server);
+	await stopServer(server);
 }
