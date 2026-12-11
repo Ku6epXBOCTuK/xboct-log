@@ -63,12 +63,12 @@ impl Config {
         })
     }
 
-    pub fn sessions_path(&self) -> PathBuf {
+    pub fn sessions_db_path(&self) -> PathBuf {
         self.db_path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new(""))
-            .join("mcp-sessions.json")
+            .join("mcp-sessions.db")
     }
 
     pub fn resolved_media_dir(&self) -> PathBuf {
@@ -185,6 +185,18 @@ mod tests {
         assert_eq!(config.activity_keep_days, 365);
         assert_eq!(config.request_log_keep_days, 30);
         assert_eq!(config.idempotency_window_secs, 300);
+    }
+
+    #[test]
+    fn keeps_the_sessions_database_next_to_the_main_database() {
+        let config = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "C:/data/tasks.db")])).unwrap();
+        assert_eq!(
+            config.sessions_db_path(),
+            PathBuf::from("C:/data/mcp-sessions.db")
+        );
+
+        let config = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "tasks.db")])).unwrap();
+        assert_eq!(config.sessions_db_path(), PathBuf::from("mcp-sessions.db"));
     }
 
     #[test]

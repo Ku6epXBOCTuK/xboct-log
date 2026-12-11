@@ -7,7 +7,7 @@ use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use xboct_log_core::{Config, Db, Events};
-use xboct_log_server::{AppState, app};
+use xboct_log_server::{AppState, SqliteSessionStore, app};
 
 const LEGACY_VERSION: &str = "2025-06-18";
 
@@ -15,17 +15,7 @@ const LEGACY_VERSION: &str = "2025-06-18";
 async fn an_old_session_id_works_after_a_restart() {
     let dir = xboct_log_test_support::scratch_dir("mcp-sessions");
     let first = router(&dir).await;
-    let (status, session) = rpc(
-        &first,
-        "initialize",
-        json!({
-            "protocolVersion": LEGACY_VERSION,
-            "capabilities": {},
-            "clientInfo": { "name": "sessions-test", "version": "0.0.0" },
-        }),
-        None,
-    )
-    .await;
+    let (status, session) = rpc(&first, "initialize", initialize_params(), None).await;
     assert_eq!(status, StatusCode::OK);
     let session = session.expect("initialize answers with a session id");
 
@@ -39,17 +29,7 @@ async fn an_old_session_id_works_after_a_restart() {
 async fn a_deleted_session_stays_gone_after_a_restart() {
     let dir = xboct_log_test_support::scratch_dir("mcp-sessions");
     let first = router(&dir).await;
-    let (_, session) = rpc(
-        &first,
-        "initialize",
-        json!({
-            "protocolVersion": LEGACY_VERSION,
-            "capabilities": {},
-            "clientInfo": { "name": "sessions-test", "version": "0.0.0" },
-        }),
-        None,
-    )
-    .await;
+    let (_, session) = rpc(&first, "initialize", initialize_params(), None).await;
     let session = session.expect("initialize answers with a session id");
     let response = first
         .clone()
@@ -70,6 +50,57 @@ async fn a_deleted_session_stays_gone_after_a_restart() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+#[tokio::test]
+async fn sessions_expire_after_the_retention_window() {
+    let dir = xboct_log_test_support::scratch_dir("mcp-sessions-expiry");
+    let first = router(&dir).await;
+    let (_, session) = rpc(&first, "initialize", initialize_params(), None).await;
+    let session = session.expect("initialize answers with a session id");
+
+    let db = Db::open(dir.join("mcp-sessions.db")).await.unwrap();
+    sqlx::query("UPDATE sessions SET saved_at = 0 WHERE session_id = ?")
+        .bind(&session)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    db.close().await;
+    drop(first);
+
+    let second = router(&dir).await;
+    let (status, _) = rpc(&second, "tools/list", json!({}), Some(&session)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn two_stores_keep_both_sessions() {
+    let dir = xboct_log_test_support::scratch_dir("mcp-sessions-parallel");
+    let first = router(&dir).await;
+    let second = router(&dir).await;
+
+    let (_, one) = rpc(&first, "initialize", initialize_params(), None).await;
+    let (_, two) = rpc(&second, "initialize", initialize_params(), None).await;
+    let one = one.expect("first session id");
+    let two = two.expect("second session id");
+    assert_ne!(one, two);
+
+    drop(first);
+    drop(second);
+
+    let third = router(&dir).await;
+    for session in [&one, &two] {
+        let (status, _) = rpc(&third, "tools/list", json!({}), Some(session)).await;
+        assert_eq!(status, StatusCode::OK, "session {session} was lost");
+    }
+}
+
+fn initialize_params() -> Value {
+    json!({
+        "protocolVersion": LEGACY_VERSION,
+        "capabilities": {},
+        "clientInfo": { "name": "sessions-test", "version": "0.0.0" },
+    })
+}
+
 async fn router(dir: &Path) -> Router {
     let database = dir.join("xboct-log.db");
     let config = Arc::new(
@@ -81,11 +112,17 @@ async fn router(dir: &Path) -> Router {
         .unwrap(),
     );
     let db = Arc::new(Db::open(&config.db_path).await.unwrap());
+    let sessions = Arc::new(
+        SqliteSessionStore::open(config.sessions_db_path())
+            .await
+            .unwrap(),
+    );
     app(
         AppState {
             db,
             config,
             events: Arc::new(Events::new()),
+            sessions,
             tags_hint: String::new(),
             instance_id: "test-instance".to_owned(),
         },

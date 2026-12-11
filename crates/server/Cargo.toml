@@ -21,9 +21,9 @@ base64.workspace = true
 tower = { workspace = true, features = ["util"] }
 mime_guess.workspace = true
 async-trait.workspace = true
+sqlx.workspace = true
 
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }
-sqlx.workspace = true
 futures-util.workspace = true
 xboct-log-test-support.workspace = true

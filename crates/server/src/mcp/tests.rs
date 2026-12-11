@@ -419,6 +419,7 @@ async fn rest_and_mcp_validate_arguments_identically() {
         db: backlog.db.clone(),
         config: backlog.config.clone(),
         events: backlog.events.clone(),
+        sessions: Arc::new(crate::SqliteSessionStore::open(":memory:").await.unwrap()),
         tags_hint: String::new(),
         instance_id: "test-instance".to_owned(),
     };

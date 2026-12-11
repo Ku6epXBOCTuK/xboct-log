@@ -90,6 +90,7 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
         db: Arc::new(db),
         config: Arc::new(config),
         events: Arc::new(events),
+        sessions: Arc::new(SqliteSessionStore::open(":memory:").await.unwrap()),
         tags_hint: String::new(),
         instance_id: TEST_INSTANCE_ID.to_owned(),
     };

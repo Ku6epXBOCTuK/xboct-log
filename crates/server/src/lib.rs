@@ -31,6 +31,7 @@ use xboct_log_ops::{Ctx, dispatch, metadata, system::Health};
 pub mod mcp;
 mod mcp_sessions;
 mod mcp_text;
+pub use mcp_sessions::SqliteSessionStore;
 pub use mcp_text::active_tags_hint;
 pub mod openapi;
 pub mod static_files;
@@ -42,6 +43,7 @@ pub struct AppState {
     pub db: Arc<Db>,
     pub config: Arc<Config>,
     pub events: Arc<Events>,
+    pub sessions: Arc<dyn SessionStore>,
     pub tags_hint: String,
     pub instance_id: String,
 }
@@ -178,11 +180,8 @@ fn mcp_service(state: &AppState) -> McpService {
         state.events.clone(),
         state.tags_hint.clone(),
     );
-    let store: Arc<dyn SessionStore> = Arc::new(mcp_sessions::FileSessionStore::open(
-        state.config.sessions_path(),
-    ));
     let mut config = StreamableHttpServerConfig::default();
-    config.session_store = Some(store);
+    config.session_store = Some(state.sessions.clone());
     let mut manager = LocalSessionManager::default();
     manager.session_config.keep_alive = Some(Duration::from_secs(60 * 60));
     StreamableHttpService::new(move || Ok(backlog.clone()), Arc::new(manager), config)

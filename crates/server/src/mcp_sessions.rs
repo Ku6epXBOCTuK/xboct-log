@@ -1,122 +1,90 @@
-use std::{
-    collections::BTreeMap,
-    io,
-    path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::path::Path;
 
+use chrono::Utc;
 use rmcp::transport::streamable_http_server::session::{
     SessionState, SessionStore, SessionStoreError,
 };
-use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
+use sqlx::{SqlitePool, query, query_scalar};
+use xboct_log_core::Db;
 
-const FORMAT_VERSION: u32 = 1;
-const KEEP_FOR: i64 = 30 * 24 * 60 * 60;
+const KEEP_FOR_SECS: i64 = 30 * 24 * 60 * 60;
 
-// NOTE: rmcp keeps sessions in memory, so an idle worker or a restart drops
-// them and the client's stored session id gets 404 until it reconnects.
-pub struct FileSessionStore {
-    path: PathBuf,
-    sessions: Mutex<BTreeMap<String, Entry>>,
+pub struct SqliteSessionStore {
+    db: Db,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Entry {
-    saved_at: i64,
-    state: SessionState,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct SessionsFile {
-    version: u32,
-    sessions: BTreeMap<String, Entry>,
-}
-
-impl FileSessionStore {
-    pub fn open(path: PathBuf) -> Self {
-        let sessions = read(&path);
-        Self {
-            path,
-            sessions: Mutex::new(sessions),
-        }
+impl SqliteSessionStore {
+    pub async fn open(path: impl AsRef<Path>) -> Result<Self, SessionStoreError> {
+        let db = Db::open(path).await?;
+        query(
+            "CREATE TABLE IF NOT EXISTS sessions (
+                session_id TEXT PRIMARY KEY,
+                saved_at INTEGER NOT NULL,
+                state TEXT NOT NULL
+            )",
+        )
+        .execute(db.pool())
+        .await?;
+        Ok(Self { db })
     }
 
-    async fn flush(&self, sessions: &BTreeMap<String, Entry>) -> Result<(), SessionStoreError> {
-        let file = SessionsFile {
-            version: FORMAT_VERSION,
-            sessions: sessions.clone(),
-        };
-        let bytes = serde_json::to_vec(&file)?;
-        let path = self.path.clone();
-        tokio::task::spawn_blocking(move || write_atomic(&path, &bytes)).await??;
-        Ok(())
+    pub async fn close(&self) {
+        self.db.pool().close().await;
+    }
+
+    fn pool(&self) -> &SqlitePool {
+        self.db.pool()
     }
 }
 
 #[async_trait::async_trait]
-impl SessionStore for FileSessionStore {
+impl SessionStore for SqliteSessionStore {
     async fn load(&self, session_id: &str) -> Result<Option<SessionState>, SessionStoreError> {
-        Ok(self
-            .sessions
-            .lock()
-            .await
-            .get(session_id)
-            .map(|entry| entry.state.clone()))
+        let state: Option<String> =
+            query_scalar("SELECT state FROM sessions WHERE session_id = ? AND saved_at >= ?")
+                .bind(session_id)
+                .bind(cutoff())
+                .fetch_optional(self.pool())
+                .await?;
+        state
+            .map(|state| serde_json::from_str(&state))
+            .transpose()
+            .map_err(Into::into)
     }
 
     async fn store(&self, session_id: &str, state: &SessionState) -> Result<(), SessionStoreError> {
-        let mut sessions = self.sessions.lock().await;
-        sessions.insert(
-            session_id.to_owned(),
-            Entry {
-                saved_at: now(),
-                state: state.clone(),
-            },
-        );
-        self.flush(&sessions).await
+        let state = serde_json::to_string(state)?;
+        let mut tx = self.db.begin().await?;
+        query(
+            "INSERT INTO sessions (session_id, saved_at, state) VALUES (?, ?, ?)
+             ON CONFLICT(session_id) DO UPDATE SET saved_at = excluded.saved_at, state = excluded.state",
+        )
+        .bind(session_id)
+        .bind(now())
+        .bind(state)
+        .execute(&mut *tx)
+        .await?;
+        query("DELETE FROM sessions WHERE saved_at < ?")
+            .bind(cutoff())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn delete(&self, session_id: &str) -> Result<(), SessionStoreError> {
-        let mut sessions = self.sessions.lock().await;
-        if sessions.remove(session_id).is_none() {
-            return Ok(());
-        }
-        self.flush(&sessions).await
+        query("DELETE FROM sessions WHERE session_id = ?")
+            .bind(session_id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
     }
 }
 
-fn read(path: &Path) -> BTreeMap<String, Entry> {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
-    let file = serde_json::from_str::<SessionsFile>(&text).unwrap_or(SessionsFile {
-        version: FORMAT_VERSION,
-        sessions: BTreeMap::new(),
-    });
-    if file.version != FORMAT_VERSION {
-        return BTreeMap::new();
-    }
-    let cutoff = now() - KEEP_FOR;
-    file.sessions
-        .into_iter()
-        .filter(|(_, entry)| entry.saved_at >= cutoff)
-        .collect()
-}
-
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, bytes)?;
-    std::fs::rename(&temp, path)
+fn cutoff() -> i64 {
+    now() - KEEP_FOR_SECS
 }
 
 fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs() as i64)
-        .unwrap_or_default()
+    Utc::now().timestamp()
 }
