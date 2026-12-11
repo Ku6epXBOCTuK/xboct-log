@@ -21,24 +21,32 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
             reason.status().as_str()
         )));
     }
+    let needs_blockers = patch.status.is_some_and(|status| {
+        status != Status::Blocked && !status.is_closed() && !current.status.is_closed()
+    }) || (patch.blocked_reason.is_set()
+        && patch.status.is_none()
+        && current.status == Status::Blocked);
+    let open_blockers = if needs_blockers {
+        let mut conn = db.pool().acquire().await?;
+        list_open_blocked_by(&mut conn, target.as_str()).await?
+    } else {
+        Vec::new()
+    };
     if let Some(status) = patch.status
         && status != Status::Blocked
         && !status.is_closed()
         && !current.status.is_closed()
+        && !open_blockers.is_empty()
     {
-        let mut conn = db.pool().acquire().await?;
-        let blockers = list_open_blocked_by(&mut conn, target.as_str()).await?;
-        if !blockers.is_empty() {
-            let ids = blockers
-                .iter()
-                .map(TaskKey::as_str)
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(AppError::validation(format!(
-                "task {target} has open blocked_by [{ids}]; finish the blockers first with tasks_close (reason fixed) or tasks_update status 'done' before setting status to '{}'",
-                status.as_str()
-            )));
-        }
+        let ids = open_blockers
+            .iter()
+            .map(TaskKey::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(AppError::validation(format!(
+            "task {target} has open blocked_by [{ids}]; finish the blockers first with tasks_close (reason fixed) or tasks_update status 'done' before setting status to '{}'",
+            status.as_str()
+        )));
     }
 
     let now = now_iso();
@@ -101,6 +109,23 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         if next_status != current.status {
             next.auto_closed = false;
         }
+    }
+
+    if !status_touched
+        && patch.blocked_reason.is_set()
+        && current.blocked_reason.is_some()
+        && next.blocked_reason.is_none()
+        && let Some(restored) = release_decision(
+            current.status,
+            before.blocked_from_status.as_deref(),
+            false,
+            !open_blockers.is_empty(),
+            target.as_str(),
+        )?
+    {
+        next.status = restored;
+        next.blocked_from_status = None;
+        next.auto_closed = false;
     }
 
     let next_closed_reason = if !next_status.is_closed() {

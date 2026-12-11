@@ -63,6 +63,24 @@ pub(crate) fn is_restorable_status(status: Status) -> bool {
     matches!(status, Status::Backlog | Status::Open | Status::InProgress)
 }
 
+pub(crate) fn release_decision(
+    current: Status,
+    blocked_from: Option<&str>,
+    manual_reason_present: bool,
+    has_blocker: bool,
+    entity: &str,
+) -> Result<Option<Status>> {
+    if current != Status::Blocked || has_blocker || manual_reason_present {
+        return Ok(None);
+    }
+    let restored = blocked_from
+        .map(|value| Status::parse_db(value, entity))
+        .transpose()?
+        .filter(|status| is_restorable_status(*status))
+        .unwrap_or(Status::Open);
+    Ok(Some(restored))
+}
+
 pub(crate) async fn list_open_blocked_by(
     conn: &mut SqliteConnection,
     key: &str,
@@ -150,13 +168,13 @@ pub(crate) async fn sync_blocking_status(
 ) -> Result<Vec<StatusShift>> {
     let mut shifts = Vec::new();
     for key in keys {
-        let row: Option<(String, Option<String>)> = sqlx::query_as(
-            "SELECT status, blocked_from_status FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL",
+        let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT status, blocked_from_status, blocked_reason FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL",
         )
         .bind(key.as_str())
         .fetch_optional(&mut *conn)
         .await?;
-        let Some((status, blocked_from)) = row else {
+        let Some((status, blocked_from, blocked_reason)) = row else {
             continue;
         };
         let status = Status::parse_db(&status, &format!("task {}", key.as_str()))?;
@@ -183,15 +201,15 @@ pub(crate) async fn sync_blocking_status(
                 from: status,
                 to: Status::Blocked,
             });
-        } else if status == Status::Blocked {
-            let restored = blocked_from
-                .as_deref()
-                .map(|value| Status::parse_db(value, &format!("task {}", key.as_str())))
-                .transpose()?
-                .filter(|status| is_restorable_status(*status))
-                .unwrap_or(Status::Open);
+        } else if let Some(restored) = release_decision(
+            status,
+            blocked_from.as_deref(),
+            blocked_reason.is_some(),
+            false,
+            &format!("task {}", key.as_str()),
+        )? {
             sqlx::query(
-                "UPDATE tasks SET status = ?, blocked_from_status = NULL, blocked_reason = NULL, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+                "UPDATE tasks SET status = ?, blocked_from_status = NULL, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
             )
             .bind(restored.as_str())
             .bind(now_iso())

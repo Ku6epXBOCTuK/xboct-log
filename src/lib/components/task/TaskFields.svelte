@@ -86,7 +86,19 @@
 
 {#if editor.status === "blocked" && editor.onblockedreason !== undefined}
 	<div class="field detail-field">
-		Waiting for
+		<span class="field-label">
+			Waiting for (manual block)
+			<InfoPopover label="Manual block">
+				{#snippet icon()}
+					<CircleHelp />
+				{/snippet}
+				{#snippet content()}
+					Use this for a block outside the tracker. Task blockers are in the
+					Blocked by field; they do not fill this reason. Clearing the text
+					lifts the manual block.
+				{/snippet}
+			</InfoPopover>
+		</span>
 		<TextInput
 			value={editor.blockedReason}
 			maxlength={BLOCKED_REASON_MAX_LENGTH}

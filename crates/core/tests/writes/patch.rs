@@ -138,6 +138,32 @@ async fn an_explicit_null_clears_closed_and_blocked_reasons() {
         .await
         .expect("clear reason");
     assert_eq!(unblocked_reason.task.blocked_reason, None);
+    assert_eq!(unblocked_reason.task.status, Status::Backlog);
+}
+
+#[tokio::test]
+async fn clearing_a_manual_reason_keeps_a_task_blocked_by_a_link() {
+    let db = open().await;
+    for title in ["Blocker", "Dependent"] {
+        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
+            .await
+            .expect("create");
+    }
+    add_blocker(&db, "LOG-2", "LOG-1").await.expect("blocker");
+    update_task(
+        &db,
+        "LOG-2",
+        patch(json!({"status": "blocked", "blocked_reason": "vendor answer"})),
+    )
+    .await
+    .expect("manual reason");
+
+    let cleared = update_task(&db, "LOG-2", patch(json!({"blocked_reason": null})))
+        .await
+        .expect("clear reason");
+    assert_eq!(cleared.task.status, Status::Blocked);
+    assert_eq!(cleared.task.blocked_reason, None);
+    assert_eq!(cleared.task.blocked_by, vec!["LOG-1"]);
 }
 
 #[tokio::test]

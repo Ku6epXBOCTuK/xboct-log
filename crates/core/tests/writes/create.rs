@@ -281,7 +281,7 @@ async fn warns_about_a_blocked_task_without_a_reason() {
     );
     assert_eq!(
         updated["warnings"][0],
-        "task is blocked with no blocker task and no blocked_reason: say what or who it waits for, or add a blocker"
+        "task is blocked with no open blocker and no blocked_reason: set blocked_reason for a manual block outside the tracker, or add a blocker task"
     );
 }
 
@@ -328,11 +328,12 @@ async fn deletes_releases_restores_and_moves() {
     assert_eq!(deleted["changes"][1]["from"], json!([]));
     assert_eq!(deleted["changes"][1]["to"], json!([]));
     assert_eq!(deleted["released"][0]["task_id"], "LOG-2");
-    assert_eq!(deleted["released"][0]["changes"][1]["to"], "backlog");
+    assert_eq!(deleted["released"][0]["changes"][0]["field"], "blocked_by");
+    assert_eq!(deleted["released"][0]["changes"][0]["to"], json!([]));
 
     let released = get_task(&db, "LOG-2").await.expect("read blocked");
-    assert_eq!(released.status, Status::Backlog);
-    assert!(released.blocked_reason.is_none());
+    assert_eq!(released.status, Status::Blocked);
+    assert_eq!(released.blocked_reason.as_deref(), Some("wait"));
 
     let restored = restore_task(&db, "LOG-1").await.expect("restore");
     assert!(restored.deleted_at.is_none());

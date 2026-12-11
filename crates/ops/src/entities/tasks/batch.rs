@@ -40,17 +40,20 @@ impl Op for TasksCreateMany {
                 let mut items = Vec::with_capacity(input.items.len());
                 for (index, task) in input.items.into_iter().enumerate() {
                     match create_task(&ctx.db, task).await {
-                        Ok(created) => items.push(BatchItem::Ok(Box::new(BatchOk {
-                            index,
-                            id: Some(created.task.id.to_string()),
-                            ok: true,
-                            task: created.task,
-                            changes: Vec::new(),
-                            released: Vec::new(),
-                            warnings: created.warnings,
-                            closed_epic: None,
-                            reopened_epic: None,
-                        }))),
+                        Ok(created) => {
+                            let changes = crate::effects::creation_changes(&created.task);
+                            items.push(BatchItem::Ok(Box::new(BatchOk {
+                                index,
+                                id: Some(created.task.id.to_string()),
+                                ok: true,
+                                task: created.task,
+                                changes,
+                                released: Vec::new(),
+                                warnings: created.warnings,
+                                closed_epic: None,
+                                reopened_epic: None,
+                            })))
+                        }
                         Err(error) => items.push(batch_error(index, None, &error)),
                     }
                 }

@@ -662,6 +662,41 @@ async fn records_the_epic_blocker_in_the_creation_activity() {
 }
 
 #[tokio::test]
+async fn records_the_manual_reason_in_the_creation_activity() {
+    let ctx = context().await;
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    let created = dispatch(
+        &ctx,
+        "tasks_create",
+        json!({
+            "project_id": "log",
+            "title": "Waiting",
+            "status": "blocked",
+            "blocked_reason": "vendor answer"
+        }),
+    )
+    .await
+    .unwrap();
+
+    let row: (String, String) = sqlx::query_as(
+        "SELECT fields, changes FROM activity WHERE op = 'tasks_create' AND entity_id = ?",
+    )
+    .bind(created["id"].as_str().unwrap())
+    .fetch_one(ctx.db.pool())
+    .await
+    .unwrap();
+    let fields: Vec<String> = serde_json::from_str(&row.0).unwrap();
+    assert!(fields.contains(&"blocked_reason".to_string()));
+    let changes: Vec<serde_json::Value> = serde_json::from_str(&row.1).unwrap();
+    assert_eq!(changes[0]["field"], "blocked_reason");
+    assert_eq!(changes[0]["from"], serde_json::Value::Null);
+    assert_eq!(changes[0]["to"], "vendor answer");
+}
+
+#[tokio::test]
 async fn an_explicit_null_clears_a_project_repo() {
     let ctx = context().await;
     let created = dispatch(

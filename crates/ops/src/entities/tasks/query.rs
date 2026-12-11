@@ -67,7 +67,7 @@ impl Op for TasksCreate {
             let __entries = vec![crate::effects::task(
                 output.task.id.clone(),
                 crate::effects::creation_fields(&output.task),
-                Vec::new(),
+                crate::effects::values(&crate::effects::creation_changes(&output.task)),
             )];
             let __entities = vec![xboct_log_core::Entity::Tasks];
             Ok(crate::Change::changed(output, __entries, __entities))

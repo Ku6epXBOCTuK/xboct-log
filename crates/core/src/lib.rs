@@ -36,6 +36,11 @@ pub(crate) const RULE_CODE_REF: &str = include_str!(concat!(
     "/docs/rules/code-ref.md"
 ));
 
+pub(crate) const BLOCKED_REASON_DESCRIPTION: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/docs/rules/blocked-reason.md"
+));
+
 pub(crate) const TAGS_CREATE_DESCRIPTION: &str = concat!(
     "Tags of the task, optional. Tags are a closed dictionary: ",
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/rules/tags.md")),

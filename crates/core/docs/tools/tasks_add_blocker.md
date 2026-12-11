@@ -7,6 +7,7 @@ block itself and cycles are rejected. When the blocker is open (status not
 and its previous status is saved; tasks blocked downstream follow in a cascade.
 An already done or cancelled task is not reopened. The link is history and stays
 after the blocker is closed or the task is released, so never remove it for
-cleanup. Returns: the updated blocked task - {{rule:task-fields}} with a changes
-array describing the link and a released array listing cascaded status changes
-of downstream tasks.
+cleanup. This link never writes or clears blocked_reason; a task can wait for
+both reasons. Returns: the updated blocked task - {{rule:task-fields}} with a
+changes array describing the link and a released array listing cascaded status
+changes of downstream tasks.

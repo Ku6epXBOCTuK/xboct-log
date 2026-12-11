@@ -12,9 +12,8 @@
 	let { blockers, reason }: Props = $props();
 
 	const waitingFor = $derived(reason ?? "");
-	const externalBlock = $derived(blockers.length === 0 && waitingFor !== "");
 	const blockedText = $derived(`Blocked by ${blockers.join(", ")}`);
-	const waitingText = $derived(`Waiting for: ${waitingFor}`);
+	const waitingText = $derived(`Manual block: ${waitingFor}`);
 </script>
 
 <span class="blocked-badge" data-badge="blocked">
@@ -25,13 +24,14 @@
 			{/snippet}
 			{blockers.length}
 		</InfoPopover>
-	{:else if externalBlock}
+	{/if}
+	{#if waitingFor !== ""}
 		<InfoPopover text={waitingText}>
 			{#snippet icon()}
 				<Clock />
 			{/snippet}
 		</InfoPopover>
-	{:else}
+	{:else if blockers.length === 0}
 		<span data-state="empty" class="blocked-empty-slot">
 			<InfoPopover text="Blocked, no reason given">
 				{#snippet icon()}
@@ -46,6 +46,7 @@
 	.blocked-badge {
 		display: inline-flex;
 		flex: none;
+		gap: var(--ui-space-1);
 	}
 
 	.blocked-empty-slot {

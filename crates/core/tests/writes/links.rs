@@ -218,7 +218,7 @@ async fn a_manual_block_with_an_external_reason_is_untouched_by_other_links() {
 }
 
 #[tokio::test]
-async fn closing_a_blocker_releases_a_task_blocked_without_a_saved_status() {
+async fn closing_a_blocker_keeps_an_independent_manual_block() {
     let db = open().await;
     create_task(
         &db,
@@ -233,6 +233,40 @@ async fn closing_a_blocker_releases_a_task_blocked_without_a_saved_status() {
             "title": "Dependent",
             "status": "blocked",
             "blocked_reason": "waiting on a vendor"
+        })),
+    )
+    .await
+    .expect("dependent");
+    add_blocker(&db, "LOG-2", "LOG-1").await.expect("blocker");
+
+    let closed = jsonv(
+        close_task(&db, "LOG-1", ClosedReason::Fixed)
+            .await
+            .expect("close blocker"),
+    );
+    assert!(closed["released"].as_array().expect("released").is_empty());
+
+    let task = get_task(&db, "LOG-2").await.expect("read dependent");
+    assert_eq!(task.status, Status::Blocked);
+    assert_eq!(task.blocked_reason.as_deref(), Some("waiting on a vendor"));
+    assert_eq!(task.blocked_by, vec!["LOG-1"]);
+}
+
+#[tokio::test]
+async fn closing_a_blocker_releases_a_task_blocked_without_a_saved_status() {
+    let db = open().await;
+    create_task(
+        &db,
+        new_task(json!({"project_id": "log", "title": "Blocker"})),
+    )
+    .await
+    .expect("blocker");
+    create_task(
+        &db,
+        new_task(json!({
+            "project_id": "log",
+            "title": "Dependent",
+            "status": "blocked"
         })),
     )
     .await

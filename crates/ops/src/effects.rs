@@ -1,8 +1,8 @@
 use crate::entities::tasks::{BatchItem, BatchOk};
 use serde_json::Value;
 use xboct_log_core::{
-    ActivityEntity, ActivityEntry, DocumentIdRef, EntityId, PlanIdRef, ProjectId, ReleasedLink,
-    ScopeId, TagName, Task, TaskKey,
+    ActivityEntity, ActivityEntry, Change, DocumentIdRef, EntityId, PlanIdRef, ProjectId,
+    ReleasedLink, ScopeId, TagName, Task, TaskField, TaskKey,
 };
 
 pub fn project(id: ProjectId, fields: Vec<String>, changes: Vec<Value>) -> ActivityEntry {
@@ -90,7 +90,22 @@ pub fn creation_fields(task: &Task) -> Vec<String> {
     if task.due_at.is_some() {
         fields.push("due_at".to_string());
     }
+    if task.blocked_reason.is_some() {
+        fields.push("blocked_reason".to_string());
+    }
     fields
+}
+
+pub fn creation_changes(task: &Task) -> Vec<Change> {
+    let mut changes = Vec::new();
+    if let Some(reason) = &task.blocked_reason {
+        changes.push(Change {
+            field: TaskField::BlockedReason,
+            from: Value::Null,
+            to: serde_json::json!(reason),
+        });
+    }
+    changes
 }
 
 pub fn strings(fields: &[&str]) -> Vec<String> {

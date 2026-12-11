@@ -114,7 +114,7 @@ pub struct NewTask {
     #[serde(default)]
     pub due_at: Option<Option<String>>,
     #[schemars(
-        description = "Why the task is blocked, one line of free text. Use it when the blocker is outside the tracker (waiting for a release, an answer, an access). Only allowed on a task with status 'blocked'; null clears it."
+        description = crate::BLOCKED_REASON_DESCRIPTION
     )]
     #[serde(default)]
     pub blocked_reason: Option<Option<String>>,
@@ -179,7 +179,7 @@ pub struct TaskPatch {
     #[serde(default)]
     pub due_at: PatchField<String>,
     #[schemars(
-        description = "Why the task is blocked, one line of free text. Use it when the blocker is outside the tracker (waiting for a release, an answer, an access). Only allowed on a task with status 'blocked'; null clears it."
+        description = crate::BLOCKED_REASON_DESCRIPTION
     )]
     #[serde(default)]
     pub blocked_reason: PatchField<String>,
@@ -343,7 +343,7 @@ pub async fn warnings_for(db: &Db, task: &Task) -> Result<Vec<String>> {
     if task.status == Status::Blocked && task.blocked_by.is_empty() && task.blocked_reason.is_none()
     {
         warnings.push(
-            "task is blocked with no blocker task and no blocked_reason: say what or who it waits for, or add a blocker"
+            "task is blocked with no open blocker and no blocked_reason: set blocked_reason for a manual block outside the tracker, or add a blocker task"
                 .to_string(),
         );
     }
