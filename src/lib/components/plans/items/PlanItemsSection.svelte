@@ -1,4 +1,9 @@
 <script lang="ts">
+	import EmptyState from "@ku6epxboctuk/ui-kit/components/EmptyState.svelte";
+	import Label from "@ku6epxboctuk/ui-kit/components/Label.svelte";
+	import List from "@ku6epxboctuk/ui-kit/components/List.svelte";
+	import Notice from "@ku6epxboctuk/ui-kit/components/Notice.svelte";
+	import SectionTitle from "@ku6epxboctuk/ui-kit/components/SectionTitle.svelte";
 	import PlanItemCard from "#lib/components/plans/items/PlanItemCard.svelte";
 	import TaskAddPicker from "#lib/components/plans/items/TaskAddPicker.svelte";
 	import type { PlanStore } from "#lib/state/plans/plans.svelte.ts";
@@ -12,8 +17,8 @@
 </script>
 
 <div class="section-head">
-	<h3>Items</h3>
-	<span class="drag-hint">Drag to reorder</span>
+	<SectionTitle level={3} mono>Items</SectionTitle>
+	<span class="drag-hint"><Label>Drag to reorder</Label></span>
 </div>
 
 <TaskAddPicker
@@ -23,16 +28,20 @@
 />
 
 {#if store.itemFailed}
-	<p class="error-text">Could not change the plan items</p>
+	<Notice tone="danger" variant="inline" size="sm"
+		>Could not change the plan items</Notice
+	>
 {/if}
 
 {#if store.items.length === 0}
-	<p class="empty">No items in this plan</p>
+	<EmptyState>No items in this plan</EmptyState>
 {:else}
 	{#if store.reorderFailed}
-		<p class="error-text">Could not save the new order</p>
+		<Notice tone="danger" variant="inline" size="sm"
+			>Could not save the new order</Notice
+		>
 	{/if}
-	<ol class="items">
+	<List>
 		{#each store.items as item (item.id)}
 			<PlanItemCard
 				{store}
@@ -41,15 +50,19 @@
 				onremove={() => void store.removeItem(planId, item.id)}
 			/>
 		{/each}
-	</ol>
+	</List>
 {/if}
 
 {#if store.notesFailed}
-	<p class="error-text">Could not save the note</p>
+	<Notice tone="danger" variant="inline" size="sm"
+		>Could not save the note</Notice
+	>
 {/if}
 
 {#if store.revisionsFailed}
-	<p class="error-text">Could not load note history</p>
+	<Notice tone="danger" variant="inline" size="sm"
+		>Could not load note history</Notice
+	>
 {/if}
 
 <style>
@@ -58,44 +71,9 @@
 		align-items: center;
 		gap: var(--ui-space-2);
 		margin: var(--ui-space-5) 0 var(--ui-space-2);
-		color: var(--ui-fg-secondary);
-		font-family: var(--ui-font-mono);
-		font-size: var(--ui-fs-sm);
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-	}
-
-	h3 {
-		margin: 0;
-		font-family: inherit;
-		font-size: inherit;
-		font-weight: inherit;
-		letter-spacing: inherit;
-		text-transform: inherit;
 	}
 
 	.drag-hint {
 		margin-left: auto;
-	}
-
-	.error-text {
-		margin: 0;
-		color: var(--ui-danger);
-		font-size: var(--ui-fs-sm);
-	}
-
-	.empty {
-		margin: 0;
-		color: var(--ui-fg-secondary);
-		font-size: var(--ui-fs-sm);
-	}
-
-	.items {
-		display: flex;
-		flex-direction: column;
-		gap: var(--ui-space-2);
-		margin: 0;
-		padding: 0;
-		list-style: none;
 	}
 </style>

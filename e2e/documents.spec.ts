@@ -93,7 +93,7 @@ test("a plan note and a document link survive on the plans page", async ({
 		.click();
 	await page.getByRole("button", { name: "Confirm adding tasks" }).click();
 	await expect(
-		page.locator("ol.items li").filter({ hasText: created.open }),
+		page.getByTestId("plan-item").filter({ hasText: created.open }),
 	).toBeVisible();
 	await page.keyboard.press("Escape");
 

@@ -49,7 +49,7 @@ test("a plan is created and filled from the plans page", async ({ page }) => {
 		.click();
 	await page.getByRole("button", { name: "Confirm adding tasks" }).click();
 	await expect(
-		page.locator("ol.items li").filter({ hasText: created.open }),
+		page.getByTestId("plan-item").filter({ hasText: created.open }),
 	).toBeVisible();
 
 	await page.goto(`/tasks/${created.open}`);
@@ -77,7 +77,9 @@ test("a plan shows blockers and asks before removing an item", async ({
 		.click();
 	await page.getByRole("button", { name: "Confirm adding tasks" }).click();
 
-	const card = page.locator("ol.items li").filter({ hasText: created.blocked });
+	const card = page
+		.getByTestId("plan-item")
+		.filter({ hasText: created.blocked });
 	await expect(card).toContainText("blocked");
 	await expect(card.locator(".item-blockers a")).toHaveAttribute(
 		"href",
@@ -95,7 +97,7 @@ test("a plan shows blockers and asks before removing an item", async ({
 	await card.getByRole("button", { name: "Remove" }).click();
 	await dialog.getByRole("button", { name: "Remove", exact: true }).click();
 	await expect(
-		page.locator("ol.items li").filter({ hasText: created.blocked }),
+		page.getByTestId("plan-item").filter({ hasText: created.blocked }),
 	).toHaveCount(0);
 });
 
@@ -178,6 +180,33 @@ test("a plan id can be copied from the plans page", async ({
 	await expect(
 		page.getByRole("heading", { name: secondName, exact: true }),
 	).toBeVisible();
+});
+
+test("a task id can be copied from the plan items", async ({
+	page,
+	context,
+	request,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	const name = `UI Item Copy ${suffix}`;
+	const plan = await callTool(request, "plans_create", { name });
+	await callTool(request, "plans_items_add", {
+		plan_id: plan.id,
+		task_ids: [created.open],
+	});
+	await page.goto("/plans");
+	await page
+		.locator(".plan-row")
+		.filter({ hasText: name })
+		.getByRole("button")
+		.first()
+		.click();
+
+	const row = page.getByTestId("plan-item").filter({ hasText: created.open });
+	await row.getByRole("button", { name: "Copy task id" }).click();
+	await expect
+		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+		.toBe(created.open);
 });
 
 test("the plan list filters by status", async ({ page, request }) => {

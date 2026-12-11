@@ -55,6 +55,11 @@ export default defineConfig(() => {
 			// kit would pull its own copy of svelte and break runes at runtime.
 			dedupe: ["svelte"],
 		},
+		optimizeDeps: {
+			// NOTE: vite-plugin-svelte prebundles .svelte.ts without stripping types
+			// (sveltejs/vite-plugin-svelte#1396), and the kit ships TS sources.
+			exclude: ["@ku6epxboctuk/ui-kit"],
+		},
 		server: {
 			proxy: {
 				"/api": { target: RUST_DEV_SERVER, changeOrigin: true },
