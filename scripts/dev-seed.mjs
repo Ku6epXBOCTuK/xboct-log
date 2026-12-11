@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
-import { backup, DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
-import { z } from "zod";
+import { backup, DatabaseSync } from "node:sqlite";
 import {
 	ensureBinary,
 	McpClient,
@@ -10,103 +9,13 @@ import {
 	stopServer,
 	waitForHealth,
 } from "./e2e/lib/mcp.mjs";
+import { readProfile } from "./seed/profile.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
 const DB = process.env.XBOCT_LOG_DEV_DB ?? join(ROOT, ".dev", "xboct-log.db");
 const PORT = Number(process.env.DEV_SEED_PORT ?? 47283);
 const B64 = Buffer.from("sample attachment\n").toString("base64");
-const STATUSES = [
-	"backlog",
-	"open",
-	"in-progress",
-	"blocked",
-	"done",
-	"cancelled",
-];
-const PRIORITIES = ["low", "medium", "high", "critical"];
 const LETTERS = "abcdefghijklmnopqrstuvwxyz ";
-
-const LengthRange = z.object({
-	min: z.number().int().min(0).max(10_000),
-	max: z.number().int().min(0).max(10_000),
-});
-
-const Profile = z
-	.object({
-		version: z.literal(1),
-		tasks: z.number().int().min(2).max(10_000),
-		statuses: z.record(z.string(), z.number().int().nonnegative()),
-		priorities: z.record(z.string(), z.number().int().nonnegative()),
-		titleLength: LengthRange,
-		descriptionLength: LengthRange,
-		deletedTasks: z.number().int().nonnegative(),
-	})
-	.superRefine((value, ctx) => {
-		const statusTotal = Object.values(value.statuses).reduce(
-			(sum, count) => sum + count,
-			0,
-		);
-		const priorityTotal = Object.values(value.priorities).reduce(
-			(sum, count) => sum + count,
-			0,
-		);
-		if (statusTotal !== value.tasks) {
-			ctx.addIssue({
-				code: "custom",
-				message: "status counts must sum to tasks",
-				path: ["statuses"],
-			});
-		}
-		if (priorityTotal !== value.tasks) {
-			ctx.addIssue({
-				code: "custom",
-				message: "priority counts must sum to tasks",
-				path: ["priorities"],
-			});
-		}
-		for (const [name, range] of [
-			["titleLength", value.titleLength],
-			["descriptionLength", value.descriptionLength],
-		]) {
-			if (name === "titleLength" && range.min < 1) {
-				ctx.addIssue({
-					code: "custom",
-					message: "titleLength min must be at least 1",
-					path: [name],
-				});
-			}
-			if (range.min > range.max) {
-				ctx.addIssue({
-					code: "custom",
-					message: "min must not exceed max",
-					path: [name],
-				});
-			}
-		}
-		if (value.deletedTasks > value.tasks) {
-			ctx.addIssue({
-				code: "custom",
-				message: "deletedTasks must not exceed tasks",
-				path: ["deletedTasks"],
-			});
-		}
-	});
-
-function defaultProfile() {
-	const statuses = {};
-	const priorities = {};
-	for (const status of STATUSES) statuses[status] = 10;
-	for (const priority of PRIORITIES) priorities[priority] = 15;
-	return {
-		version: 1,
-		tasks: 60,
-		statuses,
-		priorities,
-		titleLength: { min: 12, max: 20 },
-		descriptionLength: { min: 0, max: 0 },
-		deletedTasks: 1,
-	};
-}
 
 function argument(name) {
 	const args = process.argv.slice(2);
@@ -114,15 +23,15 @@ function argument(name) {
 	return index === -1 ? undefined : args[index + 1];
 }
 
-const profilePath = argument("--profile");
-const profile = Profile.parse(
-	profilePath === undefined
-		? defaultProfile()
-		: JSON.parse(readFileSync(profilePath, "utf8")),
-);
+const profilePath =
+	argument("--profile") ??
+	join(ROOT, "scripts", "seed", "profile.example.json");
+const profile = readProfile(readFileSync(profilePath, "utf8"));
 const seed = Number(argument("--seed") ?? "1234");
 let draws = 0;
+
 function random(limit) {
+	if (limit <= 0) return 0;
 	draws += 1;
 	const digest = createHash("sha256")
 		.update(`${seed}:${draws}`)
@@ -160,132 +69,210 @@ try {
 	const client = new McpClient(server.base);
 	await client.initialize();
 
-	const project = value(
-		await client.callTool("projects_create", {
-			name: "Sample",
-			prefix: "SMP",
-		}),
-	);
-	const archive = value(
-		await client.callTool("projects_create", {
-			name: "Sample Archive",
-			prefix: "SMPA",
-		}),
-	);
-	value(
-		await client.callTool("scopes_create", {
-			project_id: project.id,
-			name: "backend",
-		}),
-	);
-	value(await client.callTool("tags_create", { name: "sample" }));
+	const projects = [];
+	for (let index = 0; index < profile.rows.projects; index += 1) {
+		projects.push(
+			value(
+				await client.callTool("projects_create", {
+					name: `Sample ${index}`,
+					prefix: `SMP${index}`,
+				}),
+			),
+		);
+	}
+	const main = projects[0];
+	const archive = projects[projects.length - 1];
+	if (projects.length > 1) {
+		value(
+			await client.callTool("projects_update", {
+				project_id: archive.id,
+				patch: { archived: true },
+			}),
+		);
+	}
+
+	const scopes = [];
+	for (let index = 0; index < profile.rows.scopes; index += 1) {
+		scopes.push(
+			value(
+				await client.callTool("scopes_create", {
+					project_id: main.id,
+					name: `scope-${index}`,
+				}),
+			),
+		);
+	}
+	const tags = [];
+	for (let index = 0; index < profile.rows.tags; index += 1) {
+		tags.push(
+			value(await client.callTool("tags_create", { name: `sample${index}` })),
+		);
+	}
 
 	const statusPool = pool(profile.statuses);
 	const priorityPool = pool(profile.priorities);
+	const documentKindPool = pool(profile.documentKinds);
+	const planStatusPool = pool(profile.planStatuses);
+	const epics = [];
+	for (let index = 0; index < profile.relations.epics; index += 1) {
+		epics.push(
+			value(
+				await client.callTool("tasks_create", {
+					project_id: main.id,
+					title: text(profile.lengths.title),
+					is_epic: true,
+				}),
+			),
+		);
+	}
 	const tasks = [];
-	for (let index = 0; index < profile.tasks; index += 1) {
-		const description = text(profile.descriptionLength);
+	for (
+		let index = 0;
+		index < profile.rows.tasks - profile.relations.epics;
+		index += 1
+	) {
+		const description = text(profile.lengths.description);
+		const hasDescription =
+			index >= profile.nulls.description && description !== "";
+		const tag =
+			profile.relations.taskTags > index && tags.length > 0
+				? [tags[index % tags.length].name]
+				: [];
 		tasks.push(
 			value(
 				await client.callTool("tasks_create", {
-					project_id: project.id,
-					title: text(profile.titleLength),
+					project_id: main.id,
+					title: text(profile.lengths.title),
 					status: statusPool[random(statusPool.length)],
 					priority: priorityPool[random(priorityPool.length)],
-					...(description === "" ? {} : { description }),
-					scope: "backend",
-					tags: ["sample"],
+					...(hasDescription ? { description } : {}),
+					...(scopes.length > 0
+						? { scope: scopes[index % scopes.length].name }
+						: {}),
+					...(tag.length > 0 ? { tags: tag } : {}),
+					...(epics.length > 0
+						? { epic_id: epics[index % epics.length].id }
+						: {}),
+				}),
+			),
+		);
+	}
+	for (let index = 0; index < profile.relations.blockers; index += 1) {
+		value(
+			await client.callTool("tasks_add_blocker", {
+				task_id: tasks[(index + 1) % tasks.length].id,
+				blocked_by: tasks[index % tasks.length].id,
+			}),
+		);
+	}
+
+	const documents = [];
+	for (let index = 0; index < profile.rows.documents; index += 1) {
+		documents.push(
+			value(
+				await client.callTool("documents_create", {
+					project_id: main.id,
+					kind:
+						documentKindPool.length > 0
+							? documentKindPool[index % documentKindPool.length]
+							: "adr",
+					title: text(profile.lengths.title),
+					body: text(profile.lengths.documentBody),
+				}),
+			),
+		);
+	}
+	const plans = [];
+	for (let index = 0; index < profile.rows.plans; index += 1) {
+		plans.push(
+			value(
+				await client.callTool("plans_create", {
+					name: `Sample plan ${index}`,
+					description: "Sample generated plan",
+					status:
+						planStatusPool.length > 0
+							? planStatusPool[index % planStatusPool.length]
+							: "backlog",
 				}),
 			),
 		);
 	}
 
-	const epic = value(
-		await client.callTool("tasks_create", {
-			project_id: project.id,
-			title: "Sample epic",
-			is_epic: true,
-		}),
-	);
-	value(
-		await client.callTool("tasks_create", {
-			project_id: project.id,
-			title: "Sample epic child",
-			epic_id: epic.id,
-		}),
-	);
-	value(
-		await client.callTool("tasks_add_blocker", {
-			task_id: tasks[3].id,
-			blocked_by: tasks[1].id,
-		}),
-	);
-	value(
-		await client.callTool("tasks_create", {
-			project_id: archive.id,
-			title: "Sample archived task",
-			status: "open",
-		}),
-	);
-	value(
-		await client.callTool("projects_update", {
-			project_id: archive.id,
-			patch: { archived: true },
-		}),
-	);
-
-	const document = value(
-		await client.callTool("documents_create", {
-			project_id: project.id,
-			kind: "adr",
-			title: "Sample ADR",
-			body: "Sample decision record",
-		}),
-	);
-	const plan = value(
-		await client.callTool("plans_create", {
-			name: "Sample plan",
-			description: "Sample generated plan",
-		}),
-	);
-	value(
-		await client.callTool("plans_items_add", {
-			plan_id: plan.id,
-			task_ids: [tasks[0].id, tasks[1].id, epic.id],
-		}),
-	);
-	value(
-		await client.callTool("plans_notes_add", {
-			plan_id: plan.id,
-			task_id: tasks[0].id,
-			body: "Sample plan note",
-		}),
-	);
-	value(
-		await client.callTool("plans_documents_link", {
-			plan_id: plan.id,
-			document_id: document.id,
-		}),
-	);
-
-	for (const index of Array.from(
-		{ length: profile.deletedTasks },
-		(_, i) => i,
-	)) {
-		value(await client.callTool("tasks_delete", { task_id: tasks[index].id }));
+	const liveTasks = tasks.slice(profile.deleted.tasks);
+	const liveDocuments = documents.slice(profile.deleted.documents);
+	const livePlans = plans.slice(profile.deleted.plans);
+	for (let index = 0; index < profile.relations.planItems; index += 1) {
+		if (liveTasks.length === 0 || livePlans.length === 0) break;
+		value(
+			await client.callTool("plans_items_add", {
+				plan_id: livePlans[index % livePlans.length].id,
+				task_ids: [
+					liveTasks[Math.floor(index / livePlans.length) % liveTasks.length].id,
+				],
+			}),
+		);
 	}
-	const attachment = value(
-		await client.callTool("attachments_add", {
-			task_id: tasks[2].id,
-			filename: "sample.txt",
-			content_base64: B64,
-		}),
-	);
-	value(
-		await client.callTool("attachments_delete", {
-			attachment_id: attachment.item.id,
-		}),
-	);
+	for (let index = 0; index < profile.relations.planDocuments; index += 1) {
+		if (liveDocuments.length === 0 || livePlans.length === 0) break;
+		value(
+			await client.callTool("plans_documents_link", {
+				plan_id: livePlans[index % livePlans.length].id,
+				document_id:
+					liveDocuments[
+						Math.floor(index / livePlans.length) % liveDocuments.length
+					].id,
+			}),
+		);
+	}
+	if (liveTasks.length > 0 && livePlans.length > 0) {
+		value(
+			await client.callTool("plans_notes_add", {
+				plan_id: livePlans[0].id,
+				task_id: liveTasks[0].id,
+				body: "Sample plan note",
+			}),
+		);
+	}
+	for (let index = 0; index < profile.relations.comments; index += 1) {
+		value(
+			await client.callTool("tasks_comments_add", {
+				task_id: liveTasks[index % liveTasks.length].id,
+				body: "Sample comment",
+			}),
+		);
+	}
+
+	for (const task of tasks.slice(0, profile.deleted.tasks)) {
+		value(await client.callTool("tasks_delete", { task_id: task.id }));
+	}
+	for (const document of documents.slice(0, profile.deleted.documents)) {
+		value(
+			await client.callTool("documents_delete", { document_id: document.id }),
+		);
+	}
+	for (const plan of plans.slice(0, profile.deleted.plans)) {
+		value(await client.callTool("plans_delete", { plan_id: plan.id }));
+	}
+
+	const attachments = [];
+	for (let index = 0; index < profile.rows.attachments; index += 1) {
+		attachments.push(
+			value(
+				await client.callTool("attachments_add", {
+					task_id: liveTasks[index % liveTasks.length].id,
+					filename: `sample${index}.txt`,
+					content_base64: B64,
+				}),
+			),
+		);
+	}
+	for (const attachment of attachments.slice(0, profile.deleted.attachments)) {
+		value(
+			await client.callTool("attachments_delete", {
+				attachment_id: attachment.item.id,
+			}),
+		);
+	}
 } finally {
 	await stopServer(server, { keep: true });
 }
@@ -305,7 +292,7 @@ try {
 rmSync(server.dataDir, { recursive: true, force: true });
 console.log(`generated sample data in ${DB}`);
 console.log(
-	`shape: ${profile.tasks} tasks, ${profile.deletedTasks} deleted, seed ${seed}`,
+	`shape: ${profile.rows.tasks} tasks, ${profile.deleted.tasks} deleted, seed ${seed}`,
 );
 console.log(
 	"restart the dev server if it is running to pick up the new database",

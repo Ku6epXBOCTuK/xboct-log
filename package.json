@@ -12,6 +12,7 @@
 	"scripts": {
 		"dev": "pnpm contract:generate && node scripts/dev.mjs",
 		"dev:seed": "node scripts/dev-seed.mjs",
+		"seed:profile": "node scripts/seed-from-shape.mjs",
 		"build": "pnpm contract:generate && vite build",
 		"build:ext": "node vscode-extension/scripts/build-ext.mjs",
 		"build:ext:debug": "node vscode-extension/scripts/build-ext.mjs --debug",

@@ -44,6 +44,7 @@ fn lists_the_registered_operations() {
             "scopes_create",
             "scopes_update",
             "scopes_delete",
+            "data_shape",
             "tasks_stats",
             "tasks_list",
             "tasks_deleted_list",
@@ -157,6 +158,7 @@ fn lists_the_registered_operations() {
         "hook",
     ];
     let common = [
+        "data_shape",
         "tasks_list",
         "tasks_get",
         "tasks_create",

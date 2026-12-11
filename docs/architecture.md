@@ -8,6 +8,9 @@ generated Rust output. Tool counts, test scenarios and work status live in
 
 - `OpName` declares each operation once. REST routes and MCP tools come from the
   same registry.
+- `core::shape` is the only place that names tables, columns and code-defined
+  values for anonymous data shape. `data_shape` publishes its facts; the seed
+  profile is derived from those facts and stays a file input to the generator.
 - Write transactions go through the `Tx` guard with `BEGIN IMMEDIATE`. Without
   it, parallel writes return `SQLITE_BUSY_SNAPSHOT`.
 - `unsafe` is allowed only in `core::db::ulower`. Other crates use

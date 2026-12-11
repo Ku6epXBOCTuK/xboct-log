@@ -89,6 +89,14 @@ export default defineConfig(() => {
 					},
 				},
 				{
+					test: {
+						name: "scripts",
+						environment: "node",
+						expect: { requireAssertions: true },
+						include: ["scripts/**/*.{test,spec}.{js,mjs,ts}"],
+					},
+				},
+				{
 					define: {
 						__DEBUG_LOGS__: false,
 						__PRODUCT_DEFAULT_SERVER_URL__: JSON.stringify(

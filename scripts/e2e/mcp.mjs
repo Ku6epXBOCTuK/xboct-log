@@ -81,6 +81,7 @@ try {
 	await check("tools/list exposes every registered tool", () => {
 		const names = new Set(tools.map((tool) => tool.name));
 		for (const name of [
+			"data_shape",
 			"tasks_create",
 			"attachments_read",
 			"backup_create",
@@ -1281,6 +1282,34 @@ try {
 		);
 		assert.ok(exported.count >= 1);
 		assert.equal(exported.content.trim().split("\n").length, exported.count);
+	});
+	await check("data_shape", async () => {
+		const shape = ok(await client.callTool("data_shape", {}), "data_shape");
+		const text = JSON.stringify(shape);
+		assert.equal(shape.version, 1);
+		assert.ok(shape.min_group >= 2);
+		assert.ok(!text.includes("Root task"));
+		assert.ok(!text.includes(e2eId));
+		assert.ok(
+			shape.facts.some(
+				(fact) =>
+					fact.kind === "rows" && fact.table === "tasks" && fact.count > 0,
+			),
+		);
+		assert.ok(
+			shape.facts.some(
+				(fact) =>
+					fact.kind === "domain" &&
+					fact.table === "tasks" &&
+					fact.column === "status" &&
+					fact.values.includes("backlog"),
+			),
+		);
+		for (const fact of shape.facts) {
+			if (["length", "nulls", "value"].includes(fact.kind)) {
+				assert.ok(fact.count >= shape.min_group);
+			}
+		}
 	});
 	await check("tasks_stats", async () => {
 		const stats = ok(await client.callTool("tasks_stats", {}), "tasks_stats");

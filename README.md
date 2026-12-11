@@ -31,15 +31,21 @@ instance. See [AGENTS.md](./AGENTS.md) for the full policy. Run `pnpm dev:seed`
 to reset the dev database to generated sample data. The repository does not
 download production data.
 
-To match a measured data shape without copying values, pass an anonymous profile
-and a fixed random seed:
+To match a measured data shape without copying values, capture the anonymous
+`data_shape` result into a profile, then pass that profile and a fixed random
+seed:
 
 ```sh
-node scripts/dev-seed.mjs --profile scripts/seed/profile.example.json --seed 42
+pnpm seed:profile --url http://127.0.0.1:45883 --out scripts/seed/profile.json
+pnpm seed:profile --shape shape.json --out scripts/seed/profile.json
+pnpm dev:seed --profile scripts/seed/profile.json --seed 42
 ```
 
-The profile holds only counts and string length ranges. A profile file must not
-contain task titles, descriptions, names, tags or ids.
+`--url` calls `data_shape` over MCP; supply the address of the instance
+yourself. `--shape` reads a result saved by any MCP client. The profile holds
+only counts, length ranges and code-defined enum values. It must not contain
+task titles, descriptions, names, tags or ids. `pnpm dev:seed` without
+`--profile` uses `scripts/seed/profile.example.json`.
 
 ## Restore
 

@@ -10,6 +10,7 @@ pub mod idempotency;
 pub mod media;
 mod migrations;
 pub mod plans;
+pub mod shape;
 mod sql;
 pub mod tasks;
 pub mod workspace;
@@ -154,6 +155,7 @@ pub use scopes::{
     delete_scope_detailed, find_scope_by_name, get_scope, list_scopes, preview_scope_delete,
     scoped_project_ids, update_scope,
 };
+pub use shape::{DataShape, MIN_GROUP, ShapeFact, data_shape};
 pub use tags::{
     TAG_NAME_MAX_LENGTH, TagCount, TagInventoryEntry, TagQuery, TagRecord, ensure_tag, get_tag,
     list_dictionary, list_tag_inventory, list_tags, normalize_tag_name, rename_tag,

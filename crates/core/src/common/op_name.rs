@@ -89,6 +89,7 @@ op_names![
     ScopesCreate => "scopes_create", "Create a scope in a project.",
     ScopesUpdate => "scopes_update", "Rename a scope by scope_id: pass the new name in patch next to scope_id (e.g. {scope_id: 3, patch: {name: 'Design'}}).",
     ScopesDelete => "scopes_delete", "Delete a scope by scope_id; its tasks lose the scope assignment.",
+    DataShape => "data_shape", "Read the anonymized data shape: row counts, nulls, length buckets, code-defined values and relations.",
     TasksStats => "tasks_stats", "Read aggregate task counts per status and per epic.",
     TasksList => "tasks_list", "List tasks with filters, sorting and pagination.",
     TasksDeletedList => "tasks_deleted_list", "List the soft-deleted tasks of the backlog: the ones that were deleted and are still recoverable.",

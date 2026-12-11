@@ -1,6 +1,21 @@
 {
-	"version": 1,
-	"tasks": 60,
+	"version": 2,
+	"rows": {
+		"projects": 2,
+		"scopes": 1,
+		"tags": 1,
+		"tasks": 60,
+		"documents": 1,
+		"plans": 1,
+		"comments": 0,
+		"attachments": 1
+	},
+	"deleted": {
+		"tasks": 1,
+		"documents": 0,
+		"plans": 0,
+		"attachments": 0
+	},
 	"statuses": {
 		"backlog": 10,
 		"open": 10,
@@ -15,7 +30,27 @@
 		"high": 15,
 		"critical": 15
 	},
-	"titleLength": { "min": 12, "max": 80 },
-	"descriptionLength": { "min": 0, "max": 4000 },
-	"deletedTasks": 1
+	"documentKinds": {
+		"adr": 1
+	},
+	"planStatuses": {
+		"backlog": 1
+	},
+	"lengths": {
+		"title": { "min": 12, "max": 80 },
+		"description": { "min": 0, "max": 4000 },
+		"documentBody": { "min": 0, "max": 4000 }
+	},
+	"nulls": {
+		"description": 0
+	},
+	"relations": {
+		"epics": 1,
+		"blockers": 1,
+		"taskTags": 60,
+		"planItems": 2,
+		"planDocuments": 1,
+		"comments": 0,
+		"attachments": 1
+	}
 }

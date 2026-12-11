@@ -418,6 +418,7 @@ pub use entities::projects::{ProjectsCreate, ProjectsGet, ProjectsList, Projects
 pub use entities::scopes::{
     ScopesCreate, ScopesDelete, ScopesGet, ScopesList, ScopesProjectIds, ScopesUpdate,
 };
+pub use entities::shape::DataShapeOp;
 pub use entities::tasks::{
     TasksAddBlocker, TasksAddLink, TasksClose, TasksCloseMany, TasksCreate, TasksCreateMany,
     TasksDelete, TasksDeletedList, TasksGet, TasksGetMany, TasksList, TasksMove, TasksOptions,
@@ -479,6 +480,7 @@ crate::ops![
     ScopesCreate,
     ScopesUpdate,
     ScopesDelete,
+    DataShapeOp,
     TasksStats,
     TasksList,
     TasksDeletedList,
