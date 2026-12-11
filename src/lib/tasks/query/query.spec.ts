@@ -46,7 +46,7 @@ describe("task query", () => {
 	it("splits the search into text, number and id terms", () => {
 		const query = buildTaskQuery(filters({ query: 'login "=29" =LOG-42' }));
 
-		expect(query.q_any).toEqual(["login"]);
+		expect(query.q).toBe("login");
 		expect(query.number_exact).toEqual([29]);
 		expect(query.id_exact).toEqual(["LOG-42"]);
 	});
@@ -54,7 +54,7 @@ describe("task query", () => {
 	it("keeps words of an empty exact token out of the search", () => {
 		const query = buildTaskQuery(filters({ query: "plain words" }));
 
-		expect(query.q_any).toEqual(["plain", "words"]);
+		expect(query.q).toBe("plain words");
 		expect(query.number_exact).toBeUndefined();
 		expect(query.id_exact).toBeUndefined();
 	});
@@ -121,7 +121,7 @@ describe("task query", () => {
 			"SPA",
 		);
 
-		expect(query.q_any).toEqual(["login"]);
+		expect(query.q).toBe("login");
 		expect(query.number_exact).toEqual([29]);
 		expect(query.id_exact).toBeUndefined();
 		expect(query.project_id).toBe("spa");

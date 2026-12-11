@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -8,6 +10,7 @@ use crate::{
 };
 
 use super::model::{Estimate, Priority, Status};
+use super::search::SearchQuery;
 use crate::query::{FieldSelection, OneOrList, Order};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -131,19 +134,15 @@ pub struct TaskFilters {
     )]
     pub blocks: Option<TaskKey>,
     #[schemars(
-        description = "Case-insensitive substring search across title, description, id, the id of the epic and tags. Tags match by substring: q='est:' finds tasks with a tag like 'est:L'. Use tag for a whole-tag match."
+        description = "Ranked search across title, description, comments, id, epic id and tags, including typos and other word forms. Several terms are combined with OR; every term needs at least three characters, and results are ordered by relevance. Use title or code_path for short exact text, and number_exact or id_exact for exact numbers and ids."
     )]
     pub q: Option<String>,
     #[schemars(
-        description = "Search terms combined with OR: a task matches when any term matches its title, description, id, epic id or tags as a substring. Combined with the other filters by AND. Use it instead of q for multi-word input."
-    )]
-    pub q_any: Option<Vec<String>>,
-    #[schemars(
-        description = "Exact task numbers (the part after the prefix, e.g. 29 for LOG-29). A task matches any of them. Exact hits are returned first and are OR-ed with q_any and id_exact."
+        description = "Exact task numbers (the part after the prefix, e.g. 29 for LOG-29). A task matches any of them and narrows the result together with q and the other filters."
     )]
     pub number_exact: Option<Vec<Seq>>,
     #[schemars(
-        description = "Exact full task ids (e.g. 'LOG-29'), matched case-insensitively. A task matches any of them. Exact hits are returned first and are OR-ed with q_any and number_exact."
+        description = "Exact full task ids (e.g. 'LOG-29'), matched case-insensitively. A task matches any of them and narrows the result together with q and the other filters."
     )]
     pub id_exact: Option<Vec<TaskKey>>,
     #[schemars(description = "Case-insensitive substring match on the task title.")]
@@ -213,8 +212,13 @@ impl TaskFilters {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if self.q_any.as_ref().is_some_and(Vec::is_empty) {
-            return Err(AppError::validation("q_any needs at least one term"));
+        if let Some(term) = &self.q {
+            let query = SearchQuery::from_str(term)?;
+            if query.has_exact_terms() {
+                return Err(AppError::validation(
+                    "q does not accept exact terms: use number_exact or id_exact",
+                ));
+            }
         }
         if self.number_exact.as_ref().is_some_and(Vec::is_empty) {
             return Err(AppError::validation(

@@ -80,7 +80,12 @@ fn unrecognized_fields_return_the_whole_task() {
 }
 
 #[tokio::test]
-async fn task_search_treats_like_metacharacters_literally() {
+async fn task_search_finds_word_forms_typos_and_comment_text() {
+    use crate::{
+        CommentId,
+        tasks::comments::{add_comment, delete_comment},
+    };
+
     let db = Db::open(":memory:").await.expect("open");
     db.migrate().await.expect("migrate");
     sqlx::query(
@@ -124,19 +129,29 @@ async fn task_search_treats_like_metacharacters_literally() {
                 .expect("task tag");
         }
     }
+    add_comment(&db, &TaskKey::new("LOG-2"), "Port the tasks module")
+        .await
+        .expect("comment");
+    let key = TaskKey::new("LOG-3");
+    let comment = add_comment(&db, &key, "The quick brown fox")
+        .await
+        .expect("comment");
 
     for (term, expected) in [
-        ("100%", "LOG-1"),
         ("a_b", "LOG-2"),
         ("under_score", "LOG-2"),
+        ("porter", "LOG-2"),
+        ("quik", "LOG-3"),
+        ("brown", "LOG-3"),
     ] {
         let found = list_tasks(&db, &filters(json!({ "q": term })))
             .await
             .expect("q search");
-        assert_eq!(found.total, 1, "term {term}");
+        let first = found.items.first().expect(term);
         assert_eq!(
-            serde_json::to_value(&found.items[0]).unwrap()["id"],
-            json!(expected)
+            serde_json::to_value(first).unwrap()["id"],
+            json!(expected),
+            "term {term}"
         );
     }
 
@@ -158,13 +173,120 @@ async fn task_search_treats_like_metacharacters_literally() {
         json!("LOG-2")
     );
 
-    let any = list_tasks(&db, &filters(json!({ "q_any": ["100%", "a_b"] })))
+    delete_comment(
+        &db,
+        &CommentId::parse(comment.id.as_str()).expect("comment id"),
+    )
+    .await
+    .expect("delete comment");
+    let after_delete = list_tasks(&db, &filters(json!({ "q": "brown" })))
         .await
-        .expect("q_any search");
-    assert_eq!(any.total, 2);
+        .expect("q search");
+    assert_eq!(after_delete.total, 0);
 
-    let plain = list_tasks(&db, &filters(json!({ "q": "done" })))
+    let short = list_tasks(&db, &filters(json!({ "q": "ab" })))
         .await
-        .expect("plain search");
-    assert_eq!(plain.total, 3);
+        .expect_err("short term");
+    assert_eq!(short.kind(), crate::AppErrorKind::Validation);
+}
+
+#[tokio::test]
+async fn task_search_index_follows_task_and_tag_writes() {
+    let db = Db::open(":memory:").await.expect("open");
+    db.migrate().await.expect("migrate");
+    sqlx::query(
+        "INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')",
+    )
+    .execute(db.pool())
+    .await
+    .expect("project");
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, created_at, updated_at)
+         VALUES ('LOG-1', 'log', 1, 'Alpha task', 'first body', 'open', 'medium', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    )
+    .execute(db.pool())
+    .await
+    .expect("task");
+    async fn total(db: &Db, term: &str) -> i64 {
+        let filters: TaskFilters = serde_json::from_value(json!({ "q": term })).expect("filters");
+        list_tasks(db, &filters).await.expect("list").total
+    }
+
+    assert_eq!(total(&db, "alpha").await, 1);
+    sqlx::query("UPDATE tasks SET title = 'Beta task' WHERE id = 'LOG-1'")
+        .execute(db.pool())
+        .await
+        .expect("rename");
+    assert_eq!(total(&db, "alpha").await, 0);
+    assert_eq!(total(&db, "beta").await, 1);
+
+    sqlx::query("INSERT INTO tags (name, created_at) VALUES ('gamma', '2026-01-01T00:00:00.000Z')")
+        .execute(db.pool())
+        .await
+        .expect("tag");
+    sqlx::query("INSERT INTO task_tags (task_id, tag) VALUES ('LOG-1', 'gamma')")
+        .execute(db.pool())
+        .await
+        .expect("task tag");
+    assert_eq!(total(&db, "gamma").await, 1);
+    sqlx::query("DELETE FROM task_tags WHERE task_id = 'LOG-1'")
+        .execute(db.pool())
+        .await
+        .expect("untag");
+    assert_eq!(total(&db, "gamma").await, 0);
+}
+
+#[tokio::test]
+async fn task_search_ignores_tasks_that_share_only_one_trigram() {
+    let db = Db::open(":memory:").await.expect("open");
+    db.migrate().await.expect("migrate");
+    sqlx::query(
+        "INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')",
+    )
+    .execute(db.pool())
+    .await
+    .expect("project");
+    for (number, title) in [(1, "Опечатки в поиске"), (2, "чат атк")] {
+        sqlx::query(
+            "INSERT INTO tasks (id, project_id, number, title, description, status, priority, is_epic, created_at, updated_at)
+             VALUES (?, 'log', ?, ?, 'body', 'open', 'medium', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+        )
+        .bind(format!("LOG-{number}"))
+        .bind(number)
+        .bind(title)
+        .execute(db.pool())
+        .await
+        .expect("task");
+    }
+
+    let filters: TaskFilters = serde_json::from_value(json!({ "q": "опечатки" })).expect("filters");
+    let page = list_tasks(&db, &filters).await.expect("list");
+    assert_eq!(page.total, 1);
+    assert_eq!(
+        serde_json::to_value(&page.items[0]).unwrap()["id"],
+        json!("LOG-1")
+    );
+}
+
+#[tokio::test]
+async fn task_search_query_uses_the_fts_index() {
+    let db = Db::open(":memory:").await.expect("open");
+    db.migrate().await.expect("migrate");
+    let expression = SearchQuery::from_str("port")
+        .expect("query")
+        .match_expression()
+        .expect("expression");
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN SELECT tasks.rowid FROM tasks
+         JOIN task_search_fts ON task_search_fts.rowid = tasks.rowid
+         WHERE task_search_fts MATCH ?",
+    )
+    .bind(expression)
+    .fetch_all(db.pool())
+    .await
+    .expect("plan");
+    assert!(
+        plan.iter().any(|row| row.3.contains("task_search_fts")),
+        "{plan:?}"
+    );
 }

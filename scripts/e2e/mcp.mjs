@@ -381,6 +381,36 @@ try {
 			assert.equal(page.items[0].code_symbol, "TaskField::as_str");
 		},
 	);
+	await check("tasks_list finds typos and comment text with q", async () => {
+		const fixture = ok(
+			await client.callTool("tasks_create", {
+				project_id: e2eId,
+				title: "Search fixture",
+				description: "retrive the payload",
+			}),
+			"tasks_create search fixture",
+		);
+		ok(
+			await client.callTool("tasks_comments_add", {
+				task_id: idOf(fixture),
+				body: "The quick brown fox",
+			}),
+			"search fixture comment",
+		);
+		const typo = ok(
+			await client.callTool("tasks_list", { project_id: e2eId, q: "retrieve" }),
+			"tasks_list typo",
+		);
+		assert.ok(typo.items.some((item) => item.id === idOf(fixture)));
+		const comment = ok(
+			await client.callTool("tasks_list", { project_id: e2eId, q: "quik" }),
+			"tasks_list comment typo",
+		);
+		assert.deepEqual(
+			comment.items.map((item) => item.id),
+			[idOf(fixture)],
+		);
+	});
 	await check("tasks_options", async () => {
 		const result = ok(
 			await client.callTool("tasks_options", { project_id: e2eId, q: "Root" }),

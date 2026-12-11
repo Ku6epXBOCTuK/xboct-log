@@ -1,5 +1,3 @@
-import type { Task } from "#lib/types.ts";
-
 export type SearchTerm =
 	| { kind: "number"; number: number }
 	| { kind: "id"; id: string }
@@ -49,46 +47,4 @@ export function parseSearchQuery(input: string): SearchTerm[] {
 	return tokenize(input)
 		.map(parseTerm)
 		.filter((term): term is SearchTerm => term !== null);
-}
-
-export function isExactTerm(term: SearchTerm): boolean {
-	return term.kind === "number" || term.kind === "id";
-}
-
-function matchesTerm(task: Task, term: SearchTerm): boolean {
-	switch (term.kind) {
-		case "number":
-			return task.number === term.number;
-		case "id":
-			return task.id.toUpperCase() === term.id;
-		case "text":
-			return (
-				task.id.toLowerCase().includes(term.text) ||
-				task.title.toLowerCase().includes(term.text) ||
-				(task.description ?? "").toLowerCase().includes(term.text) ||
-				(task.epic_id !== null &&
-					task.epic_id !== undefined &&
-					task.epic_id.toLowerCase().includes(term.text))
-			);
-	}
-}
-
-export function matchesSearch(task: Task, terms: SearchTerm[]): boolean {
-	if (terms.length === 0) return true;
-	return terms.some((term) => matchesTerm(task, term));
-}
-
-export function exactFirst(tasks: Task[], terms: SearchTerm[]): Task[] {
-	const exact = terms.filter(isExactTerm);
-	if (exact.length === 0) return tasks;
-
-	const hits: Task[] = [];
-	const rest: Task[] = [];
-
-	for (const task of tasks) {
-		if (matchesSearch(task, exact)) hits.push(task);
-		else rest.push(task);
-	}
-
-	return [...hits, ...rest];
 }

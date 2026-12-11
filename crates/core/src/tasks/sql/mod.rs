@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, str::FromStr};
 
 use sqlx::{QueryBuilder, Sqlite};
 
@@ -11,14 +11,16 @@ use super::model::{
     BlockingInfo, Estimate, Priority, Status, Task, TaskList, TaskListEntry, TaskRow, TaskView,
 };
 use super::resolve::resolve_task_id;
+use super::search::SearchQuery;
 use crate::query::{FieldSelection, push_in_text, push_like, push_not_in_text};
 
-const SEARCH_COLUMNS: [&str; 4] = [
-    "ULOWER(tasks.title)",
-    "ULOWER(tasks.description)",
-    "ULOWER(keys.key)",
-    "ULOWER((SELECT key FROM task_keys WHERE task_id = tasks.epic_id))",
-];
+fn search_match(filters: &TaskFilters) -> Option<String> {
+    filters
+        .q
+        .as_deref()
+        .and_then(|term| SearchQuery::from_str(term).ok())
+        .and_then(|query| query.match_expression())
+}
 
 fn push_and(qb: &mut QueryBuilder<Sqlite>, first: &mut bool) {
     if *first {
@@ -60,19 +62,6 @@ fn push_priority_rank(qb: &mut QueryBuilder<Sqlite>) -> &mut QueryBuilder<Sqlite
         ));
     }
     qb.push(" ELSE 99 END ")
-}
-
-fn push_search(qb: &mut QueryBuilder<Sqlite>, term: &str) {
-    qb.push("(");
-    for (index, column) in SEARCH_COLUMNS.iter().enumerate() {
-        if index > 0 {
-            qb.push(" OR ");
-        }
-        push_like(qb, column, term);
-    }
-    qb.push(" OR EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = tasks.id AND ");
-    push_like(qb, "ULOWER(tt.tag)", term);
-    qb.push("))");
 }
 
 fn exact_values(filters: &TaskFilters) -> (Vec<i64>, Vec<String>) {
@@ -317,39 +306,11 @@ fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
         }
         separated.push_unseparated("))");
     }
-    if let Some(term) = &filters.q {
+    if let Some(expression) = search_match(filters) {
         push_and(qb, &mut first);
-        push_search(qb, term);
+        qb.push("task_search_fts MATCH ").push_bind(expression);
     }
-    if let Some(terms) = &filters.q_any {
-        let terms: Vec<&str> = terms
-            .iter()
-            .map(|term| term.trim())
-            .filter(|term| !term.is_empty())
-            .collect();
-        push_and(qb, &mut first);
-        if terms.is_empty() {
-            qb.push("0");
-        } else {
-            qb.push("(");
-            for (index, term) in terms.iter().enumerate() {
-                if index > 0 {
-                    qb.push(" OR ");
-                }
-                qb.push("(");
-                push_search(qb, term);
-                let (numbers, ids) = exact_values(filters);
-                if !numbers.is_empty() || !ids.is_empty() {
-                    qb.push(" OR ");
-                    push_exact(qb, filters);
-                }
-                qb.push(")");
-            }
-            qb.push(")");
-        }
-    }
-    let exact_only = filters.q.is_none() && filters.q_any.is_none();
-    if exact_only && (filters.number_exact.is_some() || filters.id_exact.is_some()) {
+    if filters.number_exact.is_some() || filters.id_exact.is_some() {
         push_and(qb, &mut first);
         if !push_exact(qb, filters) {
             qb.push("0");
@@ -381,6 +342,9 @@ fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
 
 fn push_from(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
     qb.push(" LEFT JOIN task_keys keys ON keys.task_id = tasks.id");
+    if search_match(filters).is_some() {
+        qb.push(" JOIN task_search_fts ON task_search_fts.rowid = tasks.rowid");
+    }
     if filters.include_project == Some(true) || filters.project_archived.is_some() {
         qb.push(" LEFT JOIN projects ON tasks.project_id = projects.id");
     }
@@ -391,12 +355,9 @@ fn push_from(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
 
 fn push_order(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
     let order = if filters.descending() { "DESC" } else { "ASC" };
-    let (numbers, ids) = exact_values(filters);
     qb.push(" ORDER BY ");
-    if !numbers.is_empty() || !ids.is_empty() {
-        qb.push("CASE WHEN ");
-        push_exact(qb, filters);
-        qb.push(" THEN 0 ELSE 1 END, ");
+    if search_match(filters).is_some() {
+        qb.push("rank ASC, ");
     }
     match filters.sort() {
         Sort::Priority => {

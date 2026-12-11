@@ -1,20 +1,24 @@
 List tasks with filters (project, status, unfinished, priority, estimate,
 assignee, due date, tags, epic, scope, blocked_by, blocks, text query, title,
 title_exact, code_path, plan, has_plan), sorting and pagination. Use q to locate
-a task by id, title, description, the id of its epic or a partial tag (e.g.
-q='LOG-4', q='26', q='est:'). Returns: {items, total, offset, size, page_size,
-next_offset} - items is the list of matching tasks, total is the count of all
-matching tasks before limit/offset, offset is the page start, size is the number
-of tasks actually returned and page_size is the effective size of the page. Use
-size for the visible range, never the requested limit. next_offset is present
-when more tasks match: repeat the same filters with offset=next_offset until it
-disappears. MCP responses are capped at about 24 KB, so a page may hold fewer
-items than limit; the response always arrives whole. limit defaults to 100 (max
-1000). Use fields to limit returned columns; the field names it accepts are
-listed in the description of the fields parameter, unknown names are ignored,
-and id, project_id and number always stay in the result. By default each task
-carries short_description (first line, ~120 chars) instead of the full
-description. For a whole backlog start with a compact index:
+a task by id, title, description, comment, the id of its epic or a tag (e.g.
+q='LOG-4', q='porting', q='login form'). Search is ranked and trigram-based: it
+finds word forms and typos, combines several terms with OR, and orders matches
+by relevance before the chosen sort. Every text term needs at least three
+characters; use title or code_path for shorter text, and number_exact or
+id_exact for exact numbers and ids. Returns: {items, total, offset, size,
+page_size, next_offset} - items is the list of matching tasks, total is the
+count of all matching tasks before limit/offset, offset is the page start, size
+is the number of tasks actually returned and page_size is the effective size of
+the page. Use size for the visible range, never the requested limit. next_offset
+is present when more tasks match: repeat the same filters with
+offset=next_offset until it disappears. MCP responses are capped at about 24 KB,
+so a page may hold fewer items than limit; the response always arrives whole.
+limit defaults to 100 (max 1000). Use fields to limit returned columns; the
+field names it accepts are listed in the description of the fields parameter,
+unknown names are ignored, and id, project_id and number always stay in the
+result. By default each task carries short_description (first line, ~120 chars)
+instead of the full description. For a whole backlog start with a compact index:
 {"fields":["id","title","status","priority","tags","updated_at"],"limit":1000},
 follow next_offset, then call tasks_get for the few tasks that need full text.
 To skim descriptions across many tasks add description_chars (1..=2000) - it

@@ -52,7 +52,7 @@ async fn applies_filters_like_the_node_registry() {
         (json!({"scope_id": [1, 2]}), 2),
         (json!({"scope_id": []}), 6),
         (json!({"has_tags": false}), 3),
-        (json!({"q": "detailed"}), 1),
+        (json!({"q": "detailed"}), 2),
         (json!({"title_exact": "write docs"}), 1),
         (json!({"code_path": "tasks/model.rs"}), 1),
         (
@@ -133,32 +133,24 @@ fn tells_a_missing_link_filter_from_an_explicit_null() {
 async fn searching_for_null_does_not_match_missing_epic_or_source() {
     let db = database().await;
 
-    for filter in [json!({"q": "null"}), json!({"q_any": ["null"]})] {
-        let page = list_tasks(&db, &filters(filter.clone())).await.unwrap();
-        assert_eq!(page.total, 0, "{filter}");
-        assert!(page.items.is_empty(), "{filter}");
-    }
+    let filter = json!({"q": "null"});
+    let page = list_tasks(&db, &filters(filter.clone())).await.unwrap();
+    assert_eq!(page.total, 0, "{filter}");
+    assert!(page.items.is_empty(), "{filter}");
 }
 
 #[tokio::test]
-async fn keeps_exact_matches_first_next_to_text_terms() {
+async fn exact_filters_narrow_text_results() {
     let db = database().await;
     let page = list_tasks(
         &db,
-        &filters(json!({"sort": "title", "q_any": ["port"], "id_exact": ["LOG-4"]})),
+        &filters(json!({"sort": "title", "q": "detailed", "id_exact": ["LOG-4"]})),
     )
     .await
     .unwrap();
-    assert_eq!(
-        page.items
-            .iter()
-            .map(|item| match item {
-                TaskListEntry::Full(task) => task.id.as_str(),
-                TaskListEntry::Projected(view) => view.id.as_str(),
-            })
-            .collect::<Vec<_>>(),
-        ["LOG-4", "LOG-2", "LOG-1"]
-    );
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].as_json()["id"], "LOG-4");
+
     let paged = list_tasks(
         &db,
         &filters(json!({"sort": "title", "limit": 2, "offset": 1})),

@@ -4,13 +4,13 @@ mod filters;
 mod links;
 mod model;
 mod resolve;
+mod search;
 mod sql;
 mod write;
 pub use crate::query::{FieldSelection, OneOrList, Order};
 pub use extra::{
-    Revision, RevisionsPage, SearchTerm, TaskMany, count_by_status, count_children_by_epic,
-    count_tasks_by_status, get_tasks_by_ids, list_revisions, parse_search_query, task_options,
-    task_stats,
+    Revision, RevisionsPage, TaskMany, count_by_status, count_children_by_epic,
+    count_tasks_by_status, get_tasks_by_ids, list_revisions, task_options, task_stats,
 };
 pub use filters::{LinkFilter, Sort, TaskFilters};
 pub use links::{
@@ -22,6 +22,7 @@ pub use model::{
     Updated,
 };
 pub use resolve::{resolve_task_id, resolve_task_id_any};
+pub use search::{SearchQuery, SearchTerm, parse_search_query};
 pub use sql::{count_epic_children_by_status, get_task, list_tasks};
 pub use write::{
     NewTask, PreparedTask, TaskPatch, UpdateOutcome, close_task, close_task_detailed, create_task,

@@ -2,70 +2,25 @@ use schemars::JsonSchema;
 
 use serde::Serialize;
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, HashSet},
+    str::FromStr,
+};
 
 use crate::ids::{ProjectId, TaskKey};
 use crate::{AppError, Db, Result, validate_limit, validate_offset};
 
 use super::filters::TaskFilters;
-use super::model::{EpicSummary, Status, Task, TaskStats};
+use super::model::{EpicSummary, Status, Task, TaskList, TaskListEntry, TaskStats};
 use super::resolve::resolve_task_id;
+use super::search::SearchQuery;
 use super::sql::{list_tasks_unchecked, task_by_key};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SearchTerm {
-    Text(String),
-    Number(i64),
-    Id(String),
-}
-
-fn is_digits(value: &str) -> bool {
-    !value.is_empty() && value.chars().all(|character| character.is_ascii_digit())
-}
-
-fn tokenize(input: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    let mut quoted = false;
-    for character in input.chars() {
-        if character == '"' {
-            quoted = !quoted;
-        } else if character.is_whitespace() && !quoted {
-            if !current.is_empty() {
-                tokens.push(std::mem::take(&mut current));
-            }
-        } else {
-            current.push(character);
-        }
+fn entry_id(item: &TaskListEntry) -> &str {
+    match item {
+        TaskListEntry::Full(task) => task.id.as_str(),
+        TaskListEntry::Projected(view) => view.id.as_str(),
     }
-    if !current.is_empty() {
-        tokens.push(current);
-    }
-    tokens
-}
-
-fn parse_term(token: &str) -> Option<SearchTerm> {
-    if let Some(rest) = token.strip_prefix('=') {
-        let value = rest.trim();
-        if value.is_empty() {
-            return None;
-        }
-        if is_digits(value) {
-            return value.parse::<i64>().ok().map(SearchTerm::Number);
-        }
-        if let Ok(key) = TaskKey::parse(value) {
-            return Some(SearchTerm::Id(key.into_string()));
-        }
-        return Some(SearchTerm::Text(value.to_lowercase()));
-    }
-    Some(SearchTerm::Text(token.to_lowercase()))
-}
-
-pub fn parse_search_query(input: &str) -> Vec<SearchTerm> {
-    tokenize(input)
-        .iter()
-        .filter_map(|token| parse_term(token))
-        .collect()
 }
 
 pub async fn count_by_status(
@@ -141,47 +96,91 @@ pub async fn task_options(
     project_id: Option<&str>,
     query: Option<&str>,
     limit: Option<i64>,
-) -> Result<super::model::TaskList> {
+) -> Result<TaskList> {
+    let parsed = query.map(SearchQuery::from_str).transpose()?;
+    let (text, numbers, ids) = match &parsed {
+        Some(query) => (
+            query.text_terms().map(str::to_owned).collect::<Vec<_>>(),
+            query.numbers(),
+            query.ids(),
+        ),
+        None => (Vec::new(), Vec::new(), Vec::new()),
+    };
+    let default = if text.is_empty() && numbers.is_empty() && ids.is_empty() {
+        5000
+    } else {
+        50
+    };
+    let limit = validate_limit(limit, default, 5000)?;
+    let offset = validate_offset(None)?;
     let mut input = json!({
         "include_description": false,
         "sort": "number",
-        "order": "asc"
+        "order": "asc",
+        "limit": limit.get()
     });
     if let Some(project_id) = project_id {
         input["project_id"] = json!(project_id);
     }
-    let terms = query.map(parse_search_query).unwrap_or_default();
-    let default = if terms.is_empty() { 5000 } else { 50 };
-    if !terms.is_empty() {
-        let mut q_any = Vec::new();
-        let mut number_exact = Vec::new();
-        let mut id_exact = Vec::new();
-        for term in &terms {
-            match term {
-                SearchTerm::Text(text) => q_any.push(text.clone()),
-                SearchTerm::Number(number) => {
-                    q_any.push(number.to_string());
-                    number_exact.push(*number);
-                }
-                SearchTerm::Id(id) => {
-                    q_any.push(id.clone());
-                    id_exact.push(id.clone());
-                }
+
+    let mut inputs = Vec::new();
+    if text.is_empty() && numbers.is_empty() && ids.is_empty() {
+        inputs.push(input);
+    } else {
+        if !text.is_empty() {
+            let mut text_input = input.clone();
+            text_input["q"] = json!(text.join(" "));
+            inputs.push(text_input);
+        }
+        if !numbers.is_empty() || !ids.is_empty() {
+            let mut exact_input = input;
+            if !numbers.is_empty() {
+                exact_input["number_exact"] = json!(numbers);
             }
-        }
-        input["q_any"] = json!(q_any);
-        if !number_exact.is_empty() {
-            input["number_exact"] = json!(number_exact);
-        }
-        if !id_exact.is_empty() {
-            input["id_exact"] = json!(id_exact);
+            if !ids.is_empty() {
+                exact_input["id_exact"] = json!(ids);
+            }
+            inputs.push(exact_input);
         }
     }
-    let limit = validate_limit(limit, default, 5000)?;
-    let offset = validate_offset(None)?;
-    input["limit"] = json!(limit.get());
-    let filters: TaskFilters = serde_json::from_value(input)?;
-    list_tasks_unchecked(db, &filters, limit, offset).await
+
+    let mut total = 0;
+    let mut matched = Vec::new();
+    for value in inputs {
+        let filters: TaskFilters = serde_json::from_value(value)?;
+        filters.validate()?;
+        let page = list_tasks_unchecked(db, &filters, limit, offset).await?;
+        total += page.total;
+        matched.extend(page.items);
+    }
+
+    let mut seen = HashSet::new();
+    let mut duplicates = 0;
+    let mut items = Vec::new();
+    for item in matched {
+        if seen.insert(entry_id(&item).to_owned()) {
+            items.push(item);
+        } else {
+            duplicates += 1;
+        }
+    }
+    total -= duplicates;
+    let items: Vec<TaskListEntry> = items
+        .into_iter()
+        .take(usize::try_from(limit.get()).unwrap_or(usize::MAX))
+        .collect();
+    let size = items.len();
+    let next = offset
+        .get()
+        .saturating_add(i64::try_from(size).unwrap_or(i64::MAX));
+    Ok(TaskList {
+        items,
+        total,
+        offset: offset.get(),
+        size,
+        page_size: limit.get(),
+        next_offset: (total > next).then_some(next),
+    })
 }
 
 pub fn revision_item(
@@ -274,25 +273,4 @@ async fn read_task(db: &Db, key: &TaskKey) -> Result<super::model::Task> {
     task_by_key(db, key.as_str())
         .await?
         .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn classifies_task_ids_with_the_strict_parser() {
-        assert_eq!(
-            parse_search_query("=log-1"),
-            [SearchTerm::Id("LOG-1".to_owned())]
-        );
-        assert_eq!(
-            parse_search_query("=LOG-DOC-1"),
-            [SearchTerm::Text("log-doc-1".to_owned())]
-        );
-        assert_eq!(
-            parse_search_query("=log_1"),
-            [SearchTerm::Text("log_1".to_owned())]
-        );
-    }
 }

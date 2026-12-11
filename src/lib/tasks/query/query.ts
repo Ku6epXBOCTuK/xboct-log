@@ -1,5 +1,5 @@
 import type { Filters } from "#lib/state/ui/filters.svelte.ts";
-import { isExactTerm, parseSearchQuery } from "#lib/tasks/query/search.ts";
+import { parseSearchQuery } from "#lib/tasks/query/search.ts";
 import type { SortOrder, TaskSortKey } from "#lib/tasks/query/sort.ts";
 import type { Priority, Status } from "#lib/types.ts";
 
@@ -13,7 +13,7 @@ export interface TaskQueryArgs {
 	epic_id?: string;
 	scope_id?: number | null;
 	has_epic?: boolean;
-	q_any?: string[];
+	q?: string;
 	number_exact?: number[];
 	id_exact?: string[];
 	sort: TaskSortKey;
@@ -23,7 +23,7 @@ export interface TaskQueryArgs {
 
 function isExactOnly(input: string): boolean {
 	const terms = parseSearchQuery(input);
-	return terms.length > 0 && terms.every(isExactTerm);
+	return terms.length > 0 && terms.every((term) => term.kind !== "text");
 }
 
 function addSearch(
@@ -47,7 +47,7 @@ function addSearch(
 		args.number_exact = numbers;
 	}
 
-	if (text.length > 0) args.q_any = text;
+	if (text.length > 0) args.q = text.join(" ");
 	if (ids.length > 0) args.id_exact = ids;
 }
 
