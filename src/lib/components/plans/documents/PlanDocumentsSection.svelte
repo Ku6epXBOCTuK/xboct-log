@@ -1,7 +1,11 @@
 <script lang="ts">
-	import type { PlanStore } from "#lib/state/plans/plans.svelte.ts";
+	import EmptyState from "@ku6epxboctuk/ui-kit/components/EmptyState.svelte";
+	import List from "@ku6epxboctuk/ui-kit/components/List.svelte";
+	import Notice from "@ku6epxboctuk/ui-kit/components/Notice.svelte";
+	import SectionTitle from "@ku6epxboctuk/ui-kit/components/SectionTitle.svelte";
 	import PlanDocumentCard from "#lib/components/plans/documents/PlanDocumentCard.svelte";
 	import PlanDocumentPicker from "#lib/components/plans/documents/PlanDocumentPicker.svelte";
+	import type { PlanStore } from "#lib/state/plans/plans.svelte.ts";
 
 	interface Props {
 		store: PlanStore;
@@ -12,11 +16,13 @@
 </script>
 
 <div class="section-head">
-	<h3>Documents</h3>
+	<SectionTitle level={3} mono>Documents</SectionTitle>
 </div>
 
 {#if store.documentFailed}
-	<p class="error-text">Could not change the plan documents</p>
+	<Notice tone="danger" variant="inline" size="sm"
+		>Could not change the plan documents</Notice
+	>
 {/if}
 
 {#if store.documentsToLink.length > 0}
@@ -24,52 +30,17 @@
 {/if}
 
 {#if store.planDocuments.length === 0}
-	<p class="empty">No documents linked to this plan</p>
+	<EmptyState>No documents linked to this plan</EmptyState>
 {:else}
-	<ul class="plan-documents">
+	<List>
 		{#each store.planDocuments as document (document.id)}
 			<PlanDocumentCard {store} {planId} {document} />
 		{/each}
-	</ul>
+	</List>
 {/if}
 
 <style>
 	.section-head {
 		margin: var(--ui-space-5) 0 var(--ui-space-2);
-		color: var(--ui-fg-secondary);
-		font-family: var(--ui-font-mono);
-		font-size: var(--ui-fs-sm);
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-	}
-
-	h3 {
-		margin: 0;
-		font-family: inherit;
-		font-size: inherit;
-		font-weight: inherit;
-		letter-spacing: inherit;
-		text-transform: inherit;
-	}
-
-	.error-text {
-		margin: 0;
-		color: var(--ui-danger);
-		font-size: var(--ui-fs-sm);
-	}
-
-	.empty {
-		margin: 0;
-		color: var(--ui-fg-secondary);
-		font-size: var(--ui-fs-sm);
-	}
-
-	.plan-documents {
-		display: flex;
-		flex-direction: column;
-		gap: var(--ui-space-2);
-		margin: 0;
-		padding: 0;
-		list-style: none;
 	}
 </style>

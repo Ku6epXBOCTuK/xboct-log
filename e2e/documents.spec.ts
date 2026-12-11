@@ -140,7 +140,7 @@ test("a plan note and a document link survive on the plans page", async ({
 		.first()
 		.click();
 	const documentCard = page
-		.locator(".plan-documents li")
+		.getByTestId("plan-document")
 		.filter({ hasText: "UI document" });
 	await expect(documentCard).toBeVisible();
 
@@ -152,4 +152,29 @@ test("a plan note and a document link survive on the plans page", async ({
 	await documentLink.click();
 	await expect(page).toHaveURL(/\/documents\/project\/[^/]+\/[^/]+/);
 	await expect(page.locator(".detail-head")).toContainText("UI document");
+});
+
+test("unlinking a document restores the plan documents empty state", async ({
+	page,
+}) => {
+	const name = `UI Unlink ${suffix}`;
+	await page.goto("/plans");
+	await page.getByLabel("New plan name").fill(name);
+	await page.getByRole("button", { name: "Create", exact: true }).click();
+	await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+
+	await page.getByRole("button", { name: "Document to link" }).click();
+	await page
+		.getByRole("option")
+		.filter({ hasText: "UI document" })
+		.first()
+		.click();
+
+	const documentCard = page.getByTestId("plan-document");
+	await expect(documentCard).toHaveCount(1);
+	await documentCard.getByRole("button", { name: "Unlink" }).click();
+	await expect(documentCard).toHaveCount(0);
+	await expect(
+		page.getByText("No documents linked to this plan"),
+	).toBeVisible();
 });
