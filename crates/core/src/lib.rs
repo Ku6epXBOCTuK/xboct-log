@@ -140,8 +140,8 @@ pub use projects::{
 };
 pub use request_log::{
     RequestLogEntry, RequestLogExport, RequestLogFilter, RequestLogItem, RequestLogPage,
-    RequestStatus, export_request_log, params_hash, prune_request_log, record_request,
-    redact_params, search_request_log,
+    RequestStatus, export_request_log, omit_payloads, params_hash, prune_request_log,
+    record_request, search_request_log,
 };
 pub use restore::{
     RestoreOutcome, SnapshotInfo, inspect_snapshot, resolve_backup, restore_backup,

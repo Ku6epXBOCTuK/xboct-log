@@ -1274,6 +1274,33 @@ try {
 		);
 		assert.ok(log.total >= 1);
 		assert.ok(log.items.some((item) => item.op === "tasks_list"));
+
+		const created = ok(
+			await client.callTool("request_log_list", {
+				op: "tasks_create",
+				limit: 50,
+			}),
+			"request_log_list values",
+		);
+		const rootCall = created.items.find(
+			(item) => item.params?.title === "Root task",
+		);
+		assert.ok(rootCall, "the create call is absent from the log");
+		assert.equal(rootCall.params.description, "first description");
+		assert.deepEqual(rootCall.params.tags, ["e2e-renamed"]);
+
+		const errors = ok(
+			await client.callTool("request_log_list", {
+				op: "tasks_create_many",
+				status: "error",
+				limit: 50,
+			}),
+			"request_log_list error text",
+		);
+		assert.ok(
+			errors.items.some((item) => /project_id/.test(item.error_message ?? "")),
+			"the error text is absent from the log",
+		);
 	});
 	await check("request_log_export", async () => {
 		const exported = ok(

@@ -47,6 +47,10 @@ only counts, length ranges and code-defined enum values. It must not contain
 task titles, descriptions, names, tags or ids. `pnpm dev:seed` without
 `--profile` uses `scripts/seed/profile.example.json`.
 
+The request log is internal diagnostics: it keeps argument values and error text
+so a call can be reconstructed. Use `data_shape`, not the log, when an
+anonymized shape is needed.
+
 ## Restore
 
 Restoring replaces the live database, so stop the server first. The command is
