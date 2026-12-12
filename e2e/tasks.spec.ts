@@ -141,6 +141,31 @@ test("an attachment is uploaded and removed, Escape closes the panel", async ({
 	await expect(panel).toBeHidden();
 });
 
+test("Escape closes panel overlays before the panel", async ({ page }) => {
+	await page.goto(`/tasks/project/${f.project}`);
+	await page.waitForLoadState("networkidle");
+	await page.locator(`[data-task-id="${created.open}"]`).click();
+	const panel = page.getByRole("complementary", { name: "Task details" });
+	await expect(panel).toBeVisible();
+
+	await panel.getByRole("button", { name: "Task history" }).click();
+	const history = panel.getByRole("dialog", { name: "Task history" });
+	await expect(history).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(history).toHaveCount(0);
+	await expect(panel).toBeVisible();
+
+	await panel.getByRole("button", { name: "Task comments" }).click();
+	const comments = panel.getByRole("dialog", { name: "Task comments" });
+	await expect(comments).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(comments).toHaveCount(0);
+	await expect(panel).toBeVisible();
+
+	await page.keyboard.press("Escape");
+	await expect(panel).toBeHidden();
+});
+
 test("a task is deleted and restored", async ({ page }) => {
 	await page.goto(`/tasks/project/${f.project}`);
 	await page.locator(`[data-task-id="${created.deletable}"]`).click();

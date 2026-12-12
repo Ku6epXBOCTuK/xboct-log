@@ -1,9 +1,9 @@
 import { getTaskOptions } from "#lib/api/tasks/options.ts";
-import type { DataLayer } from "#lib/data/data.svelte.ts";
+import type { DataAccess } from "#lib/data/data.svelte.ts";
 import { createDebouncedValue } from "#lib/state/ui/debounce.svelte.ts";
 import type { Task } from "#lib/types.ts";
 
-export function createTaskFinder(data: DataLayer) {
+export function createTaskFinder(data: DataAccess) {
 	const search = createDebouncedValue("");
 	const found = data.cell<Task[]>("finder:found", []);
 

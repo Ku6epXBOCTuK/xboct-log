@@ -14,30 +14,9 @@
 	import DropOverlay from "#lib/components/ui/DropOverlay.svelte";
 	import { fileDrop } from "#lib/files/drop.ts";
 	import { fieldNavigation } from "#lib/hotkeys/fields.ts";
-	import { taskHrefFor } from "#lib/navigation/href.ts";
-	import { createSavedAttachments } from "#lib/state/attachments/attachments.svelte.ts";
 	import { useBoard } from "#lib/state/board.svelte.ts";
-	import { createTaskDraft } from "#lib/state/drafts/task-draft.ts";
-	import { buildTaskEditor } from "#lib/state/tasks/build-task-editor.ts";
-	import { createTaskFinder } from "#lib/state/tasks/task-finder.svelte.ts";
-	import {
-		provideTaskPanel,
-		type TaskPanel,
-	} from "#lib/state/tasks/task-panel.ts";
-	import {
-		siblingEpics,
-		type TaskPatch,
-		validateTaskDraft,
-	} from "#lib/tasks/fields/fields.ts";
-	import { messageOf } from "#lib/tasks/presentation/display.ts";
-	import { blockingIds } from "#lib/tasks/relations/blocking.ts";
-	import {
-		addConnection,
-		connectionCandidates,
-		removeConnection,
-	} from "#lib/tasks/relations/connections.ts";
-	import type { LinkField } from "#lib/tasks/relations/links.ts";
-	import type { ClosedReason, Status, Task } from "#lib/types.ts";
+	import type { Task } from "#lib/types.ts";
+	import { createDetailPanel } from "./detail-panel.svelte.ts";
 
 	interface Props {
 		task: Task;
@@ -49,208 +28,27 @@
 
 	let { task, onclear, ondelete, oncreatechild, onmoved }: Props = $props();
 
-	const {
-		tasks,
-		projects,
-		scopes,
-		tags,
-		data,
-		projectData: projectDataStore,
-		comments,
-		stats,
-		epicProgress: epicProgressStore,
-		ui,
-	} = useBoard();
-
-	let saving = $state(false);
-	let failure = $state<string | null>(null);
-	let historyOpen = $state(false);
-	let commentsOpen = $state(false);
-	const attachments = createSavedAttachments(
-		data,
-		() => task,
-		() => tasks,
+	const board = useBoard();
+	const detail = untrack(() =>
+		createDetailPanel({
+			task: () => task,
+			data: board.data,
+			tasks: board.tasks,
+			projects: board.projects,
+			scopes: board.scopes,
+			tags: board.tags,
+			projectData: board.projectData,
+			comments: board.comments,
+			stats: board.stats,
+			epicProgress: board.epicProgress,
+			ui: board.ui,
+			bumpAttachments: (id, delta) => board.tasks.bumpAttachments(id, delta),
+			onclear,
+			ondelete,
+			oncreatechild,
+			onmoved,
+		}),
 	);
-	let dragging = $state(false);
-	let projectData = $derived(projectDataStore.of(task.project_id));
-	let projectRepo = $derived(
-		projects.all.find((project) => project.id === task.project_id)?.repo ??
-			null,
-	);
-	let tagPicker = $derived(tags.picker(projectData?.tags ?? []));
-	let epicProgress = $derived(
-		task.is_epic ? epicProgressStore.of(task.id) : null,
-	);
-
-	async function onunknowntag(name: string) {
-		await tags.create(name);
-	}
-
-	const finder = createTaskFinder(data);
-	const searchTasks = finder.search;
-
-	const canMarkBlocked = $derived(
-		(task.blocked_by ?? []).length > 0 &&
-			task.status !== "blocked" &&
-			task.status !== "done",
-	);
-
-	let candidates = $derived(
-		connectionCandidates(projectData?.tasks ?? [], finder.found, task),
-	);
-
-	// NOTE: the derived value only changes when the task id changes, so a live
-	// refresh of the task itself keeps the open overlay open.
-	const taskId = $derived(task.id);
-
-	$effect(() => {
-		projectDataStore.ensure(task.project_id);
-	});
-
-	$effect(() => {
-		if (task.is_epic) epicProgressStore.load(task.id);
-	});
-
-	$effect(() => {
-		const referenced = [
-			...(task.relates_to ?? []),
-			...(task.duplicates ?? []),
-			...(task.duplicated_by ?? []),
-			...(task.blocked_by ?? []),
-			...blockingIds(task),
-		];
-		const missing = referenced.filter(
-			(id) => tasks.byId(id) === undefined && !tasks.isAbsent(id),
-		);
-		if (missing.length === 0) return;
-		void tasks.pin(missing);
-	});
-
-	function unavailable(id: string): string | null {
-		if (tasks.byId(id) !== undefined) return null;
-		if (tasks.isAbsent(id)) return `${id} is unavailable: the task is gone`;
-		if (tasks.isFailed(id)) return `${id} could not be loaded`;
-		return `Loading ${id}…`;
-	}
-
-	$effect(() => {
-		const id = taskId;
-		comments.watch(id);
-		void comments.load(id).catch(() => {});
-	});
-
-	async function perform(work: () => Promise<Task>) {
-		saving = true;
-		failure = null;
-
-		try {
-			await work();
-		} catch (error) {
-			failure = messageOf(error);
-		} finally {
-			saving = false;
-		}
-	}
-
-	function save(patch: TaskPatch) {
-		void perform(() => tasks.save(task.id, patch));
-	}
-
-	const drafts = createTaskDraft({
-		save: (id, patch) => void perform(() => tasks.save(id, patch)),
-	});
-
-	function draft(patch: TaskPatch) {
-		drafts.draft(task.id, patch);
-	}
-
-	function cancelDraft() {
-		drafts.cancel();
-	}
-
-	$effect(() => {
-		const id = taskId;
-		untrack(() => {
-			drafts.release(id);
-			historyOpen = false;
-			commentsOpen = false;
-		});
-	});
-
-	$effect(() => {
-		const flush = drafts.flush;
-		window.addEventListener("pagehide", flush);
-		return () => window.removeEventListener("pagehide", flush);
-	});
-
-	$effect(() => () => drafts.flush());
-
-	async function onnewscope(name: string): Promise<number> {
-		const scope = await scopes.create({
-			project_id: task.project_id,
-			name,
-		});
-		return scope.id;
-	}
-
-	function moveTo(projectId: string) {
-		if (projectId === task.project_id) return;
-		void perform(async () => {
-			const moved = await tasks.moveTo(task.id, projectId);
-			onmoved?.(moved.id);
-			return moved;
-		});
-	}
-
-	function createChild() {
-		oncreatechild?.(task);
-	}
-
-	function close(reason: ClosedReason) {
-		void perform(() => tasks.close(task.id, reason));
-	}
-
-	function setStatus(status: Status) {
-		save({ status });
-	}
-
-	function addLinkField(field: LinkField, id: string) {
-		void perform(() => addConnection(tasks, task, field, id));
-	}
-
-	function removeLinkField(field: LinkField, id: string) {
-		void perform(() => removeConnection(tasks, task, field, id));
-	}
-
-	function reopen() {
-		save({ status: "open" });
-	}
-
-	function saveTitle(title: string) {
-		const invalid = validateTaskDraft({ title });
-		if (invalid !== null) {
-			failure = invalid;
-			return;
-		}
-		if (title.trim() === task.title) return;
-		draft({ title: title.trim() });
-	}
-
-	async function remove() {
-		const id = task.id;
-		saving = true;
-		failure = null;
-
-		try {
-			await tasks.destroy(id);
-			onclear();
-			ondelete?.(id);
-		} catch (error) {
-			failure = messageOf(error);
-		} finally {
-			saving = false;
-		}
-	}
 
 	function slideRight(node: HTMLElement) {
 		const width = node.offsetWidth;
@@ -261,117 +59,9 @@
 			css: (t: number) => `transform: translateX(${(1 - t) * width}px)`,
 		};
 	}
-
-	function takeFiles(files: File[]) {
-		void attachments.addFiles(files);
-	}
-
-	function onkeydown(event: KeyboardEvent) {
-		if (event.key !== "Escape") return;
-		if (historyOpen) {
-			historyOpen = false;
-			return;
-		}
-		if (commentsOpen) {
-			commentsOpen = false;
-			return;
-		}
-		if (document.querySelector("dialog[open]") !== null) return;
-
-		// NOTE: fields commit on change (blur), so the focused control must be
-		// blurred before closing or its edit is lost.
-		const active = document.activeElement;
-		if (active instanceof HTMLElement) {
-			active.blur();
-		}
-
-		// NOTE: a focused select swallows Escape (it belongs to the native
-		// dropdown), so the first press only releases it; the second closes.
-		if (active instanceof HTMLSelectElement) return;
-
-		onclear();
-	}
-
-	const panel: TaskPanel = {
-		get task() {
-			return task;
-		},
-		get epicProgress() {
-			return epicProgress;
-		},
-		get saving() {
-			return saving;
-		},
-		get failure() {
-			return failure;
-		},
-		get repo() {
-			return projectRepo;
-		},
-		get historyOpen() {
-			return historyOpen;
-		},
-		get commentsOpen() {
-			return commentsOpen;
-		},
-		openHistory() {
-			historyOpen = true;
-		},
-		closeHistory() {
-			historyOpen = false;
-		},
-		openComments() {
-			commentsOpen = true;
-		},
-		closeComments() {
-			commentsOpen = false;
-		},
-		close: () => onclear(),
-		closeTask: close,
-		reopen,
-		remove,
-	};
-
-	provideTaskPanel(panel);
-
-	const editor = $derived(
-		buildTaskEditor({
-			kind: "edit",
-			value: task,
-			task,
-			repo: projectRepo,
-			epics: siblingEpics(stats.epics, task),
-			projects: projects.all,
-			scopes: scopes.listFor(task.project_id),
-			tagPicker,
-			commentsCount: comments.count(task.id),
-			advancedOpen: ui.advanced,
-			candidates,
-			canMarkBlocked,
-			busy: saving,
-			onfield: save,
-			onproject: moveTo,
-			onnewscope,
-			onerror: (message) => (failure = message),
-			onstatus: setStatus,
-			onblockedreason: (reason) => save({ blocked_reason: reason }),
-			ondraft: draft,
-			oncanceldraft: cancelDraft,
-			oncreatechild: createChild,
-			oncomments: () => (commentsOpen = true),
-			onunknowntag,
-			onlinkadd: addLinkField,
-			onlinkremove: removeLinkField,
-			linkHref: (id) => taskHrefFor(tasks.byId, id),
-			onlinksearch: searchTasks,
-			linkUnavailable: unavailable,
-			onmarkblocked: () => setStatus("blocked"),
-			onadvancedchange: (value) => ui.set(value),
-		}),
-	);
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window onkeydown={detail.onkeydown} />
 
 <aside
 	class="detail-panel"
@@ -379,32 +69,32 @@
 	aria-label="Task details"
 	use:fieldNavigation={{ exclude: ".panel-overlay" }}
 	use:fileDrop={{
-		onfiles: takeFiles,
-		ondragchange: (value) => (dragging = value),
+		onfiles: detail.takeFiles,
+		ondragchange: (value) => (detail.dragging = value),
 	}}
 >
-	<DetailHeader />
+	<DetailHeader panel={detail} />
 	{#snippet attachmentSection()}
-		<TaskAttachments store={attachments} />
+		<TaskAttachments store={detail.attachments} />
 	{/snippet}
 	{#snippet titleTrailing()}
 		<CopyButton text={task.title} label="copy title" />
 		<AttachButton
-			count={attachments.count}
-			fresh={attachments.fresh}
-			denied={attachments.denied}
-			onpick={attachments.openPicker}
+			count={detail.attachments.count}
+			fresh={detail.attachments.fresh}
+			denied={detail.attachments.denied}
+			onpick={detail.attachments.openPicker}
 		/>
 	{/snippet}
 	<div class="panel-body">
 		{#key task.id}
 			<TaskEditorFields
-				{editor}
+				editor={detail.editor}
 				title={task.title}
 				titleId={`task-title-${task.id}`}
 				{titleTrailing}
-				ontitlecommit={saveTitle}
-				ontitlefocus={cancelDraft}
+				ontitlecommit={detail.saveTitle}
+				ontitlefocus={detail.cancelDraft}
 				attachments={attachmentSection}
 			/>
 		{/key}
@@ -417,13 +107,13 @@
 			</div>
 		{/if}
 	</div>
-	<DetailActions />
-	{#if historyOpen}
+	<DetailActions panel={detail} />
+	{#if detail.historyOpen}
 		<PanelOverlay
 			title="History"
 			label="Task history"
-			onback={() => (historyOpen = false)}
-			onclose={onclear}
+			onback={detail.closeHistory}
+			onclose={detail.close}
 		>
 			<TaskHistory {task} />
 			<div class="previous-versions">
@@ -432,10 +122,10 @@
 			</div>
 		</PanelOverlay>
 	{/if}
-	{#if commentsOpen}
-		<CommentsOverlay />
+	{#if detail.commentsOpen}
+		<CommentsOverlay panel={detail} comments={board.comments} />
 	{/if}
-	{#if dragging}
+	{#if detail.dragging}
 		<DropOverlay z={30} />
 	{/if}
 </aside>

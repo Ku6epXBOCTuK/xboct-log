@@ -5,10 +5,9 @@ import {
 	moveTaskAttachment,
 	removeTaskAttachment,
 } from "#lib/api/tasks/attachments.ts";
-import type { DataLayer } from "#lib/data/data.svelte.ts";
+import type { DataAccess } from "#lib/data/data.svelte.ts";
 import { createAttachmentFlash } from "#lib/state/attachments/attachment-flash.svelte.ts";
 import { createAttachmentNotice } from "#lib/state/attachments/attachment-notice.svelte.ts";
-import type { TaskStore } from "#lib/state/tasks/tasks.svelte.ts";
 import {
 	filterFiles,
 	rejectionMessage,
@@ -124,10 +123,14 @@ export function createDraftAttachments() {
 	};
 }
 
+export interface AttachmentTaskBumps {
+	bumpAttachments(id: string, delta: number): void;
+}
+
 export function createSavedAttachments(
-	data: DataLayer,
+	data: DataAccess,
 	getTask: () => Task | null,
-	getTasks: () => TaskStore,
+	getTasks: () => AttachmentTaskBumps,
 ) {
 	let items = $state<TaskAttachment[]>([]);
 	let failed = $state(false);

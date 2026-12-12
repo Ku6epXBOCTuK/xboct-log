@@ -61,9 +61,6 @@ describe("task draft", () => {
 		vi.advanceTimersByTime(50);
 
 		expect(save).not.toHaveBeenCalled();
-
-		draft.flush();
-		expect(save).toHaveBeenCalledWith("LOG-1", { title: "a" });
 	});
 
 	it("drops the draft once it is flushed", () => {

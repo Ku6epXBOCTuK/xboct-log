@@ -4,13 +4,17 @@
 	import PanelOverlay from "#lib/components/detail/panel/PanelOverlay.svelte";
 	import MarkdownView from "#lib/components/markdown/MarkdownView.svelte";
 	import StatusDot from "#lib/components/ui/StatusDot.svelte";
-	import { useBoard } from "#lib/state/board.svelte.ts";
-	import { useTaskPanel } from "#lib/state/tasks/task-panel.ts";
+	import type { CommentsStore } from "#lib/state/tasks/comments.svelte.ts";
+	import type { TaskPanel } from "#lib/state/tasks/task-panel.ts";
 	import { STATUS_LABELS } from "#lib/tasks/presentation/display.ts";
 	import RefreshCw from "~icons/lucide/refresh-cw";
 
-	const { comments } = useBoard();
-	const panel = useTaskPanel();
+	interface Props {
+		panel: TaskPanel;
+		comments: CommentsStore;
+	}
+
+	let { panel, comments }: Props = $props();
 	const task = $derived(panel.task);
 </script>
 
@@ -24,9 +28,7 @@
 		<IconButton
 			label="Reload comments"
 			title="Reload comments"
-			onclick={() => {
-				void comments.load(task.id).catch(() => {});
-			}}
+			onclick={panel.reloadComments}
 		>
 			<RefreshCw />
 		</IconButton>

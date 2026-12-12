@@ -2,7 +2,7 @@
 	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
 	import ControlRow from "@ku6epxboctuk/ui-kit/components/ControlRow.svelte";
 	import SingleSelect from "#lib/components/ui/select/SingleSelect.svelte";
-	import { useTaskPanel } from "#lib/state/tasks/task-panel.ts";
+	import type { TaskPanel } from "#lib/state/tasks/task-panel.ts";
 	import {
 		CLOSED_REASON_LABELS,
 		STATUS_LABELS,
@@ -13,7 +13,11 @@
 		STATUS_BY_REASON,
 	} from "#lib/types.ts";
 
-	const panel = useTaskPanel();
+	interface Props {
+		panel: TaskPanel;
+	}
+
+	let { panel }: Props = $props();
 	const closed = $derived(panel.task.closed_at !== null);
 	const openChildren = $derived(
 		panel.epicProgress === null

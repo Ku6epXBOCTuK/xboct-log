@@ -4,7 +4,7 @@
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
 	import StatusDot from "#lib/components/ui/StatusDot.svelte";
-	import { useTaskPanel } from "#lib/state/tasks/task-panel.ts";
+	import type { TaskPanel } from "#lib/state/tasks/task-panel.ts";
 	import {
 		CLOSED_REASON_LABELS,
 		formatDateTime,
@@ -16,7 +16,11 @@
 	import MessageSquare from "~icons/lucide/message-square";
 	import X from "~icons/lucide/x";
 
-	const panel = useTaskPanel();
+	interface Props {
+		panel: TaskPanel;
+	}
+
+	let { panel }: Props = $props();
 	const task = $derived(panel.task);
 
 	function stamp(value: Task): string {

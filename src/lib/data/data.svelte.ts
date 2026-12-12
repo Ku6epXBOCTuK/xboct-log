@@ -24,12 +24,8 @@ export interface EntityCollection<T extends { id: string }> {
 	clear(): void;
 }
 
-export interface DataLayer {
+export interface DataAccess {
 	cell<T>(key: string, initial: T): DataCell<T>;
-	entities<T extends { id: string }>(
-		name: string,
-		merge?: (current: T, next: T) => T,
-	): EntityCollection<T>;
 	load<T>(
 		key: string,
 		fetch: () => Promise<T>,
@@ -37,6 +33,13 @@ export interface DataLayer {
 		force?: boolean,
 	): Promise<void>;
 	touch(prefix: string): void;
+}
+
+export interface DataLayer extends DataAccess {
+	entities<T extends { id: string }>(
+		name: string,
+		merge?: (current: T, next: T) => T,
+	): EntityCollection<T>;
 }
 
 export function createDataLayer(): DataLayer {
