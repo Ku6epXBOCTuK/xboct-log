@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDataLayer } from "#lib/data/data.svelte.ts";
+import { childrenCounts } from "#lib/tasks/progress/children-counts.fixture.ts";
 
 const getTask = vi.fn();
 
@@ -19,7 +20,7 @@ describe("epic progress store", () => {
 	it("loads fresh counts from the task endpoint", async () => {
 		getTask.mockResolvedValue({
 			id: "E-1",
-			children_counts: { open: 0, done: 4, total: 4 },
+			children_counts: childrenCounts({ open: 0, done: 4, total: 4 }),
 		});
 		const store = createEpicProgress(createDataLayer());
 
@@ -39,8 +40,8 @@ describe("epic progress store", () => {
 				id: input.task_id,
 				children_counts:
 					input.task_id === "E-1"
-						? { done: 4, total: 4 }
-						: { done: 1, total: 2 },
+						? childrenCounts({ done: 4, total: 4 })
+						: childrenCounts({ done: 1, total: 2 }),
 			}),
 		);
 		const store = createEpicProgress(createDataLayer());
@@ -56,7 +57,7 @@ describe("epic progress store", () => {
 	it("reloads tracked epics on refresh", async () => {
 		getTask.mockResolvedValueOnce({
 			id: "E-1",
-			children_counts: { done: 3, total: 7 },
+			children_counts: childrenCounts({ done: 3, total: 7 }),
 		});
 		const store = createEpicProgress(createDataLayer());
 		store.load("E-1");
@@ -64,7 +65,7 @@ describe("epic progress store", () => {
 
 		getTask.mockResolvedValueOnce({
 			id: "E-1",
-			children_counts: { done: 4, total: 4 },
+			children_counts: childrenCounts({ done: 4, total: 4 }),
 		});
 		await store.refresh();
 
@@ -74,7 +75,7 @@ describe("epic progress store", () => {
 	it("deduplicates concurrent loads of the same epic", async () => {
 		getTask.mockResolvedValue({
 			id: "E-1",
-			children_counts: { done: 4, total: 4 },
+			children_counts: childrenCounts({ done: 4, total: 4 }),
 		});
 		const store = createEpicProgress(createDataLayer());
 
@@ -94,7 +95,7 @@ describe("epic progress store", () => {
 
 		getTask.mockResolvedValueOnce({
 			id: "E-1",
-			children_counts: { done: 4, total: 4 },
+			children_counts: childrenCounts({ done: 4, total: 4 }),
 		});
 		await store.refresh();
 

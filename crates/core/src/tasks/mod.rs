@@ -9,8 +9,8 @@ mod sql;
 mod write;
 pub use crate::query::{FieldSelection, OneOrList, Order};
 pub use extra::{
-    Revision, RevisionsPage, TaskMany, count_by_status, count_children_by_epic,
-    count_tasks_by_status, get_tasks_by_ids, list_revisions, task_options, task_stats,
+    Revision, RevisionsPage, TaskMany, count_by_status, count_tasks_by_status, get_tasks_by_ids,
+    list_revisions, task_options, task_stats,
 };
 pub use filters::{LinkFilter, Sort, TaskFilters};
 pub use links::{
@@ -18,15 +18,15 @@ pub use links::{
     link_report, link_task, remove_blocker, remove_link, remove_link_in_tx, remove_link_outcome,
 };
 pub use model::{
-    BlockingInfo, Closed, ClosedReason, Created, Deleted, EpicSummary, Estimate, FieldDelta,
-    Linked, Priority, ReleasedLink, Status, Task, TaskField, TaskList, TaskListEntry, TaskStats,
-    TaskView, Updated,
+    BlockingInfo, ChildrenCounts, Closed, ClosedReason, Created, Deleted, EpicSummary, Estimate,
+    FieldDelta, Linked, Priority, ReleasedLink, Status, Task, TaskField, TaskList, TaskListEntry,
+    TaskStats, TaskView, Updated,
 };
 pub use resolve::{
     resolve_task_id, resolve_task_id_any, resolve_task_id_any_str, resolve_task_id_str,
 };
 pub use search::{SearchQuery, SearchTerm, parse_search_query};
-pub use sql::{count_epic_children_by_status, get_task, list_tasks};
+pub use sql::{count_children_by_epic, count_epic_children_by_status, get_task, list_tasks};
 pub use write::{
     LinkAction, LinkMutation, NewTask, NewTaskAttachment, PreparedTask, TaskLinkField, TaskPatch,
     TaskUpdate, UpdateOutcome, close_task, close_task_detailed, create_task, delete_task,

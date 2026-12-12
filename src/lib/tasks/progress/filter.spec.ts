@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import {
+	childrenCounts,
+	epicSummary,
+} from "#lib/tasks/progress/children-counts.fixture.ts";
 import type { Task } from "#lib/types.ts";
 import { collectEpicProgress } from "./filter";
 
@@ -67,17 +71,16 @@ describe("collectEpicProgress", () => {
 		const progress = collectEpicProgress(
 			[task({ id: "E-1", is_epic: true })],
 			[
-				task({
+				epicSummary({
 					id: "E-1",
-					is_epic: true,
-					children_counts: {
+					children_counts: childrenCounts({
 						open: 9,
 						"in-progress": 1,
 						blocked: 0,
 						done: 11,
 						cancelled: 0,
 						total: 21,
-					},
+					}),
 				}),
 			],
 		);
@@ -89,23 +92,13 @@ describe("collectEpicProgress", () => {
 		const progress = collectEpicProgress(
 			[task({ id: "A-1", epic_id: "E-1" })],
 			[
-				task({
+				epicSummary({
 					id: "E-1",
-					is_epic: true,
-					children_counts: { open: 0, done: 4, total: 4 },
+					children_counts: childrenCounts({ open: 0, done: 4, total: 4 }),
 				}),
 			],
 		);
 
 		expect(progress.get("E-1")).toEqual({ closed: 4, total: 4 });
-	});
-
-	it("falls back to the page when an epic has no server counts", () => {
-		const progress = collectEpicProgress(
-			[task({ id: "E-1", is_epic: true }), task({ id: "A-1", epic_id: "E-1" })],
-			[task({ id: "E-1", is_epic: true })],
-		);
-
-		expect(progress.get("E-1")).toEqual({ closed: 0, total: 1 });
 	});
 });

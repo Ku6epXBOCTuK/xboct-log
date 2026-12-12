@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDataLayer } from "#lib/data/data.svelte.ts";
-import type { Task } from "#lib/types.ts";
+import { childrenCounts } from "#lib/tasks/progress/children-counts.fixture.ts";
+import type { ChildrenCounts, Task } from "#lib/types.ts";
 
 const getTaskStats = vi.fn();
 
@@ -12,7 +13,7 @@ const { createStatsStore } = await import(
 	"#lib/state/workspace/stats.svelte.ts"
 );
 
-function epic(id: string, counts: Record<string, number>): Task {
+function epic(id: string, counts: ChildrenCounts): Task {
 	return {
 		attachments_count: 0,
 		blocked_by: [],
@@ -47,7 +48,7 @@ function epic(id: string, counts: Record<string, number>): Task {
 
 const stats = {
 	tasks: { open: 3, "in-progress": 2, blocked: 1, done: 9, cancelled: 4 },
-	epics: [epic("SPA-1", { open: 1, done: 2, total: 3 })],
+	epics: [epic("SPA-1", childrenCounts({ open: 1, done: 2, total: 3 }))],
 };
 
 describe("stats store", () => {
@@ -84,11 +85,9 @@ describe("stats store", () => {
 		});
 		expect(store.inProgress).toBe(2);
 		expect(store.epics.map((item) => item.id)).toEqual(["SPA-1"]);
-		expect(store.epics[0]?.children_counts).toEqual({
-			open: 1,
-			done: 2,
-			total: 3,
-		});
+		expect(store.epics[0]?.children_counts).toEqual(
+			childrenCounts({ open: 1, done: 2, total: 3 }),
+		);
 	});
 
 	it("ignores a response that a newer request overtook", async () => {

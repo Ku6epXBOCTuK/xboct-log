@@ -141,6 +141,17 @@ if (
 		"openapi.json: default and closed statuses must cover all statuses once",
 	);
 }
+const childrenCounts = schemas.ChildrenCounts?.properties;
+if (
+	!childrenCounts ||
+	Object.keys(childrenCounts).length !== statuses.length + 1 ||
+	statuses.some((status) => !(status in childrenCounts)) ||
+	!("total" in childrenCounts)
+) {
+	throw new Error(
+		"openapi.json: ChildrenCounts must carry every status and total",
+	);
+}
 if (
 	Object.values(constants.statusByReason).some(
 		(value) => !constants.closedStatuses.includes(value),

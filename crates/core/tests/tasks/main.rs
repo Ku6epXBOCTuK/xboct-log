@@ -1,9 +1,9 @@
 use serde_json::{Value, json};
 use xboct_log_core::TaskKey;
 use xboct_log_core::{
-    AppErrorKind, Db, LinkFilter, NewTask, TaskFilters, TaskListEntry, TaskPatch, add_plan_items,
-    count_epic_children_by_status, create_task, delete_task, get_task, list_tasks, move_task,
-    resolve_task_id, update_task_detailed,
+    AppErrorKind, Db, LinkFilter, NewTask, Status, TaskFilters, TaskListEntry, TaskPatch,
+    add_plan_items, count_epic_children_by_status, create_task, delete_task, get_task, list_tasks,
+    move_task, resolve_task_id, update_task_detailed,
 };
 
 trait AsJson {

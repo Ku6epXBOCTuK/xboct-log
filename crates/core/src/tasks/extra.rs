@@ -11,10 +11,10 @@ use crate::ids::{ProjectId, TaskKey};
 use crate::{AppError, Db, Result, validate_limit, validate_offset};
 
 use super::filters::TaskFilters;
-use super::model::{EpicSummary, Status, Task, TaskList, TaskListEntry, TaskStats};
+use super::model::{ChildrenCounts, EpicSummary, Status, Task, TaskList, TaskListEntry, TaskStats};
 use super::resolve::resolve_task_id;
 use super::search::SearchQuery;
-use super::sql::{list_tasks_unchecked, task_by_key};
+use super::sql::{count_children_by_epic, list_tasks_unchecked, task_by_key};
 
 fn entry_id(item: &TaskListEntry) -> &str {
     match item {
@@ -35,33 +35,10 @@ pub async fn count_tasks_by_status(db: &Db) -> Result<BTreeMap<Status, i64>> {
     count_by_status(db, None, false).await
 }
 
-pub async fn count_children_by_epic(db: &Db) -> Result<BTreeMap<String, BTreeMap<String, i64>>> {
-    let rows: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT (SELECT key FROM task_keys WHERE task_id = epic.id), tasks.status, COUNT(*) FROM tasks JOIN tasks epic ON epic.id = tasks.epic_id WHERE tasks.deleted_at IS NULL GROUP BY epic.id, tasks.status",
-    )
-    .fetch_all(db.pool())
-    .await?;
-    let mut counts: BTreeMap<String, BTreeMap<String, i64>> = BTreeMap::new();
-    for (epic, status, count) in rows {
-        let entry = counts.entry(epic).or_insert_with(|| {
-            let mut empty = BTreeMap::new();
-            for status in Status::ALL {
-                let name = serde_json::to_value(status)
-                    .ok()
-                    .and_then(|value| value.as_str().map(str::to_owned))
-                    .unwrap_or_default();
-                empty.insert(name, 0);
-            }
-            empty.insert("total".to_string(), 0);
-            empty
-        });
-        entry.insert(status, count);
-        *entry.entry("total".to_string()).or_insert(0) += count;
-    }
-    Ok(counts)
-}
-
-async fn list_epics_for_stats(db: &Db) -> Result<Vec<EpicSummary>> {
+async fn list_epics_for_stats(
+    db: &Db,
+    children: &BTreeMap<TaskKey, ChildrenCounts>,
+) -> Result<Vec<EpicSummary>> {
     let rows: Vec<(String, String, String, String)> = sqlx::query_as(
         "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_key, project_id, title, status FROM tasks WHERE is_epic = 1 AND deleted_at IS NULL ORDER BY number ASC",
     )
@@ -69,13 +46,14 @@ async fn list_epics_for_stats(db: &Db) -> Result<Vec<EpicSummary>> {
     .await?;
     rows.into_iter()
         .map(|(key, project_id, title, status)| {
-            let status = Status::parse_db(&status, &format!("task {key}"))?;
+            let id = TaskKey::parse(&key)?;
+            let status = Status::parse_db(&status, &format!("task {id}"))?;
             Ok(EpicSummary {
-                id: TaskKey::from(key),
+                id: id.clone(),
                 project_id: ProjectId::from(project_id),
                 title,
                 status,
-                children_counts: None,
+                children_counts: children.get(&id).cloned().unwrap_or_default(),
             })
         })
         .collect()
@@ -84,10 +62,7 @@ async fn list_epics_for_stats(db: &Db) -> Result<Vec<EpicSummary>> {
 pub async fn task_stats(db: &Db) -> Result<TaskStats> {
     let tasks = count_tasks_by_status(db).await?;
     let children = count_children_by_epic(db).await?;
-    let mut epics = list_epics_for_stats(db).await?;
-    for epic in &mut epics {
-        epic.children_counts = children.get(epic.id.as_str()).cloned();
-    }
+    let epics = list_epics_for_stats(db, &children).await?;
     Ok(TaskStats { tasks, epics })
 }
 

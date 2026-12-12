@@ -506,11 +506,9 @@ pub async fn warnings_for(db: &Db, task: &Task) -> Result<Vec<String>> {
         );
     }
     if task.is_epic && task.status.is_closed() {
-        let counts = count_epic_children_by_status(db, task.id.as_str()).await?;
-        let total = counts.get("total").copied().unwrap_or(0);
-        let done = counts.get("done").copied().unwrap_or(0);
-        let cancelled = counts.get("cancelled").copied().unwrap_or(0);
-        let open = total - done - cancelled;
+        let counts = count_epic_children_by_status(db, &task.id).await?;
+        let total = counts.total();
+        let open = total - counts.closed();
         if open > 0 {
             warnings.push(format!(
                 "epic is {} while {open} of {total} subtasks are still open: close them too or reopen the epic",

@@ -124,6 +124,76 @@ impl ClosedReason {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub struct ChildrenCounts {
+    backlog: i64,
+    open: i64,
+    in_progress: i64,
+    blocked: i64,
+    done: i64,
+    cancelled: i64,
+    total: i64,
+}
+
+impl ChildrenCounts {
+    pub fn get(self, status: Status) -> i64 {
+        match status {
+            Status::Backlog => self.backlog,
+            Status::Open => self.open,
+            Status::InProgress => self.in_progress,
+            Status::Blocked => self.blocked,
+            Status::Done => self.done,
+            Status::Cancelled => self.cancelled,
+        }
+    }
+
+    pub fn total(self) -> i64 {
+        self.total
+    }
+
+    pub fn closed(self) -> i64 {
+        self.done + self.cancelled
+    }
+}
+
+impl<'de> Deserialize<'de> for ChildrenCounts {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let values = BTreeMap::<String, i64>::deserialize(deserializer)?;
+        let counts = values
+            .into_iter()
+            .filter_map(|(name, count)| Status::from_db(&name).map(|status| (status, count)))
+            .collect();
+        Ok(counts)
+    }
+}
+
+impl FromIterator<(Status, i64)> for ChildrenCounts {
+    fn from_iter<T: IntoIterator<Item = (Status, i64)>>(iter: T) -> Self {
+        let mut counts = Self::default();
+        for (status, count) in iter {
+            match status {
+                Status::Backlog => counts.backlog += count,
+                Status::Open => counts.open += count,
+                Status::InProgress => counts.in_progress += count,
+                Status::Blocked => counts.blocked += count,
+                Status::Done => counts.done += count,
+                Status::Cancelled => counts.cancelled += count,
+            }
+        }
+        counts.total = counts.backlog
+            + counts.open
+            + counts.in_progress
+            + counts.blocked
+            + counts.done
+            + counts.cancelled;
+        counts
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct Task {
     pub id: TaskKey,
@@ -162,7 +232,7 @@ pub struct Task {
     pub duplicates: Vec<TaskKey>,
     pub duplicated_by: Vec<TaskKey>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub children_counts: Option<BTreeMap<String, i64>>,
+    pub children_counts: Option<ChildrenCounts>,
     pub plan_ids: Vec<PlanId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_names: Option<Vec<PlanRef>>,
@@ -230,7 +300,7 @@ pub struct TaskView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duplicated_by: Option<Vec<TaskKey>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub children_counts: Option<BTreeMap<String, i64>>,
+    pub children_counts: Option<ChildrenCounts>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_ids: Option<Vec<PlanId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -444,8 +514,7 @@ pub struct EpicSummary {
     pub project_id: ProjectId,
     pub title: String,
     pub status: Status,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub children_counts: Option<BTreeMap<String, i64>>,
+    pub children_counts: ChildrenCounts,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

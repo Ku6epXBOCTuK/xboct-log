@@ -38,7 +38,7 @@ impl Op for TasksGet {
         crate::plain(async {
             let mut task = get_task(&ctx.db, input.task_id.as_str()).await?;
             if task.is_epic {
-                let counts = count_epic_children_by_status(&ctx.db, task.id.as_str()).await?;
+                let counts = count_epic_children_by_status(&ctx.db, &task.id).await?;
                 task.children_counts = Some(counts);
             }
             Ok(task)

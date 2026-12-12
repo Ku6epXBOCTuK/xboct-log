@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { STATUSES, type Task } from "#lib/types.ts";
+import { epicSummary } from "#lib/tasks/progress/children-counts.fixture.ts";
+import { STATUSES } from "#lib/types.ts";
 import {
 	activeCount,
 	emptyCounts,
@@ -38,13 +39,6 @@ describe("counts", () => {
 		expect(totalCount(undefined)).toBe(0);
 	});
 
-	it("ignores the extra total key that epic counters carry", () => {
-		const withTotal = { open: 1, done: 2, total: 3 };
-
-		expect(activeCount(withTotal)).toBe(1);
-		expect(totalCount(withTotal)).toBe(3);
-	});
-
 	it("reads project counters from the server snapshot", () => {
 		const project = {
 			id: "spa",
@@ -73,7 +67,7 @@ describe("counts", () => {
 			created_at: "2026-01-01T00:00:00.000Z",
 			archived_at: null,
 			task_counts: { ...counts, backlog: 3 },
-			epic_counts: { open: 2, blocked: 1, done: 1, total: 4 },
+			epic_counts: { open: 2, blocked: 1, done: 1 },
 		};
 
 		expect(projectCounts(project)).toEqual({
@@ -111,10 +105,10 @@ describe("counts", () => {
 
 	it("summarizes the whole tracker together with its epics", () => {
 		const epics = [
-			{ status: "backlog" },
-			{ status: "open" },
-			{ status: "blocked" },
-		] as Task[];
+			epicSummary({ id: "E-1", status: "backlog" }),
+			epicSummary({ id: "E-2", status: "open" }),
+			epicSummary({ id: "E-3", status: "blocked" }),
+		];
 
 		expect(summarize({ open: 3, "in-progress": 2, blocked: 1 }, epics)).toEqual(
 			{ backlog: 1, active: 6, blocked: 2, complete: 0 },
@@ -123,12 +117,12 @@ describe("counts", () => {
 
 	it("counts the open epics of the whole tracker", () => {
 		const epics = [
-			{ status: "backlog" },
-			{ status: "open" },
-			{ status: "in-progress" },
-			{ status: "done" },
-			{ status: "cancelled" },
-		] as Task[];
+			epicSummary({ id: "E-1", status: "backlog" }),
+			epicSummary({ id: "E-2", status: "open" }),
+			epicSummary({ id: "E-3", status: "in-progress" }),
+			epicSummary({ id: "E-4", status: "done" }),
+			epicSummary({ id: "E-5", status: "cancelled" }),
+		];
 
 		expect(epicActive(epics)).toBe(2);
 		expect(epicActive([])).toBe(0);

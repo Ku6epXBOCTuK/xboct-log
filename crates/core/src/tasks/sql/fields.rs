@@ -1,5 +1,6 @@
 use super::rows::blocking_info_for;
 use super::*;
+use crate::tasks::model::ChildrenCounts;
 use crate::tasks::resolve::resolve_task_id_str;
 
 pub(crate) fn fields_of(filters: &TaskFilters) -> Option<Vec<String>> {
@@ -220,29 +221,40 @@ pub(crate) async fn list_tasks_unchecked(
     })
 }
 
-pub async fn count_epic_children_by_status(
+pub async fn count_children_by_epic(
     db: &Db,
-    epic_key: &str,
-) -> Result<std::collections::BTreeMap<String, i64>> {
+) -> Result<std::collections::BTreeMap<TaskKey, ChildrenCounts>> {
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT (SELECT key FROM task_keys WHERE task_id = epic.id), tasks.status, COUNT(*) FROM tasks JOIN tasks epic ON epic.id = tasks.epic_id WHERE tasks.deleted_at IS NULL GROUP BY epic.id, tasks.status",
+    )
+    .fetch_all(db.pool())
+    .await?;
+    let mut entries: std::collections::BTreeMap<TaskKey, std::collections::BTreeMap<Status, i64>> =
+        std::collections::BTreeMap::new();
+    for (epic, status, count) in rows {
+        let epic = TaskKey::parse(&epic)?;
+        let status = Status::parse_db(&status, &format!("child of epic {epic}"))?;
+        *entries.entry(epic).or_default().entry(status).or_insert(0) += count;
+    }
+    Ok(entries
+        .into_iter()
+        .map(|(epic, counts)| (epic, counts.into_iter().collect()))
+        .collect())
+}
+
+pub async fn count_epic_children_by_status(db: &Db, epic_key: &TaskKey) -> Result<ChildrenCounts> {
     let rows: Vec<(String, i64)> = sqlx::query_as(
-		"SELECT status, COUNT(*) FROM tasks WHERE epic_id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL GROUP BY status",
-	)
-	.bind(epic_key)
-	.fetch_all(db.pool())
-	.await?;
-    let mut counts: std::collections::BTreeMap<String, i64> = Status::ALL
-        .iter()
-        .map(|status| (status.as_str().to_string(), 0))
-        .collect();
-    let mut total = 0;
+        "SELECT tasks.status, COUNT(*) FROM tasks JOIN tasks epic ON epic.id = tasks.epic_id WHERE tasks.deleted_at IS NULL AND epic.id = (SELECT task_id FROM task_keys WHERE key = ?) GROUP BY tasks.status",
+    )
+    .bind(epic_key.as_str())
+    .fetch_all(db.pool())
+    .await?;
+    let mut counts = std::collections::BTreeMap::new();
     for (status, count) in rows {
         let status = Status::parse_db(&status, &format!("child of epic {epic_key}"))?;
-        let name = status.as_str().to_string();
-        total += count;
-        counts.insert(name, count);
+        counts.insert(status, count);
     }
-    counts.insert("total".to_string(), total);
-    Ok(counts)
+    Ok(counts.into_iter().collect())
 }
 
 pub(crate) async fn task_by_key(db: &Db, key: &str) -> Result<Option<Task>> {

@@ -4,9 +4,10 @@ import {
 	type Project,
 	type Scope,
 	STATUSES,
+	type Status,
 } from "#lib/types.ts";
 
-export type StatusCounts = Record<string, number>;
+export type StatusCounts = Partial<Record<Status, number>>;
 
 export interface CountGroups {
 	backlog: number;
@@ -16,15 +17,19 @@ export interface CountGroups {
 }
 
 export function emptyCounts(): StatusCounts {
-	return Object.fromEntries(STATUSES.map((status) => [status, 0]));
+	return STATUSES.reduce<StatusCounts>((counts, status) => {
+		counts[status] = 0;
+		return counts;
+	}, {});
 }
 
 function mergeCounts(...sources: (StatusCounts | undefined)[]): StatusCounts {
 	const merged: StatusCounts = {};
 
 	for (const source of sources) {
-		for (const [status, count] of Object.entries(source ?? {})) {
-			merged[status] = (merged[status] ?? 0) + count;
+		for (const status of STATUSES) {
+			const count = source?.[status];
+			if (count !== undefined) merged[status] = (merged[status] ?? 0) + count;
 		}
 	}
 

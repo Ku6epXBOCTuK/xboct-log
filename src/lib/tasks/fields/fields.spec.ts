@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import {
+	childrenCounts,
+	epicSummary,
+} from "#lib/tasks/progress/children-counts.fixture.ts";
 import type { Project, Scope, Task } from "#lib/types.ts";
 import {
 	advancedFilledCount,
@@ -66,9 +70,9 @@ describe("advancedFilledCount", () => {
 describe("epicsForProject", () => {
 	it("keeps open and in-progress epics of the project", () => {
 		const epics = [
-			task({ id: "E-1", status: "open" }),
-			task({ id: "E-2", status: "in-progress" }),
-			task({ id: "E-3", status: "blocked" }),
+			epicSummary({ id: "E-1", status: "open" }),
+			epicSummary({ id: "E-2", status: "in-progress" }),
+			epicSummary({ id: "E-3", status: "blocked" }),
 		];
 
 		const options = epicsForProject(epics, "inbox");
@@ -78,9 +82,9 @@ describe("epicsForProject", () => {
 
 	it("drops closed epics", () => {
 		const epics = [
-			task({ id: "E-1", status: "open" }),
-			task({ id: "E-2", status: "done" }),
-			task({ id: "E-3", status: "cancelled" }),
+			epicSummary({ id: "E-1", status: "open" }),
+			epicSummary({ id: "E-2", status: "done" }),
+			epicSummary({ id: "E-3", status: "cancelled" }),
 		];
 
 		const options = epicsForProject(epics, "inbox");
@@ -90,15 +94,15 @@ describe("epicsForProject", () => {
 
 	it("keeps a closed epic whose children are still open", () => {
 		const epics = [
-			task({
+			epicSummary({
 				id: "E-1",
 				status: "done",
-				children_counts: { open: 2, done: 1, total: 3 },
+				children_counts: childrenCounts({ open: 2, done: 1, total: 3 }),
 			}),
-			task({
+			epicSummary({
 				id: "E-2",
 				status: "cancelled",
-				children_counts: { open: 1, cancelled: 1, total: 2 },
+				children_counts: childrenCounts({ open: 1, cancelled: 1, total: 2 }),
 			}),
 		];
 
@@ -109,10 +113,10 @@ describe("epicsForProject", () => {
 
 	it("drops a closed epic whose children are all closed", () => {
 		const epics = [
-			task({
+			epicSummary({
 				id: "E-1",
 				status: "done",
-				children_counts: { done: 2, cancelled: 1, total: 3 },
+				children_counts: childrenCounts({ done: 2, cancelled: 1, total: 3 }),
 			}),
 		];
 
@@ -123,8 +127,8 @@ describe("epicsForProject", () => {
 
 	it("drops epics from other projects", () => {
 		const epics = [
-			task({ id: "E-1", project_id: "inbox" }),
-			task({ id: "E-2", project_id: "other" }),
+			epicSummary({ id: "E-1", project_id: "inbox" }),
+			epicSummary({ id: "E-2", project_id: "other" }),
 		];
 
 		const options = epicsForProject(epics, "inbox");
@@ -134,8 +138,8 @@ describe("epicsForProject", () => {
 
 	it("keeps the already assigned epic even when it is closed", () => {
 		const epics = [
-			task({ id: "E-1", status: "open" }),
-			task({ id: "E-2", status: "done" }),
+			epicSummary({ id: "E-1", status: "open" }),
+			epicSummary({ id: "E-2", status: "done" }),
 		];
 
 		const options = epicsForProject(epics, "inbox", "E-2");
@@ -146,7 +150,7 @@ describe("epicsForProject", () => {
 
 describe("siblingEpics", () => {
 	it("drops the selected task itself", () => {
-		const epics = [task({ id: "E-1" }), task({ id: "E-2" })];
+		const epics = [epicSummary({ id: "E-1" }), epicSummary({ id: "E-2" })];
 
 		const options = siblingEpics(epics, task({ id: "E-1" }));
 
@@ -155,9 +159,9 @@ describe("siblingEpics", () => {
 
 	it("hides closed epics but keeps the current assignment", () => {
 		const epics = [
-			task({ id: "E-1", status: "done" }),
-			task({ id: "E-2", status: "open" }),
-			task({ id: "E-3", status: "cancelled" }),
+			epicSummary({ id: "E-1", status: "done" }),
+			epicSummary({ id: "E-2", status: "open" }),
+			epicSummary({ id: "E-3", status: "cancelled" }),
 		];
 
 		const options = siblingEpics(epics, task({ id: "T-1", epic_id: "E-3" }));
@@ -166,7 +170,7 @@ describe("siblingEpics", () => {
 	});
 
 	it("returns nothing when no task is selected", () => {
-		expect(siblingEpics([task({ id: "E-1" })], null)).toEqual([]);
+		expect(siblingEpics([epicSummary({ id: "E-1" })], null)).toEqual([]);
 	});
 });
 
@@ -235,8 +239,8 @@ describe("draftHasContent", () => {
 describe("fitDraftToProjects", () => {
 	const projects = [project("inbox"), project("other")];
 	const epics = [
-		task({ id: "E-1", project_id: "inbox" }),
-		task({ id: "E-2", project_id: "other" }),
+		epicSummary({ id: "E-1", project_id: "inbox" }),
+		epicSummary({ id: "E-2", project_id: "other" }),
 	];
 	const scopes = [scope(1, "inbox"), scope(2, "other")];
 

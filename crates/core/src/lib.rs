@@ -128,18 +128,18 @@ pub use tags::{
     set_tag_archived, tag_name_error,
 };
 pub use tasks::{
-    BlockingInfo, Closed, ClosedReason, Created, Deleted, EpicSummary, Estimate, FieldDelta,
-    FieldSelection, LinkAction, LinkFields, LinkFilter, LinkMutation, LinkOutcome, LinkType,
-    Linked, NewTask, NewTaskAttachment, OneOrList, Order, Priority, ReleasedLink, Revision,
-    RevisionsPage, SearchQuery, SearchTerm, Sort, Status, Task, TaskField, TaskFilters,
+    BlockingInfo, ChildrenCounts, Closed, ClosedReason, Created, Deleted, EpicSummary, Estimate,
+    FieldDelta, FieldSelection, LinkAction, LinkFields, LinkFilter, LinkMutation, LinkOutcome,
+    LinkType, Linked, NewTask, NewTaskAttachment, OneOrList, Order, Priority, ReleasedLink,
+    Revision, RevisionsPage, SearchQuery, SearchTerm, Sort, Status, Task, TaskField, TaskFilters,
     TaskLinkField, TaskList, TaskListEntry, TaskMany, TaskPatch, TaskStats, TaskUpdate, TaskView,
     UpdateOutcome, Updated, add_blocker, add_link, add_link_in_tx, add_link_outcome, close_task,
-    close_task_detailed, count_by_status, count_epic_children_by_status, create_task, delete_task,
-    get_task, get_tasks_by_ids, link_report, list_revisions, list_tasks, move_task, now_iso,
-    parse_search_query, prepare_task, remove_blocker, remove_link, remove_link_in_tx,
-    remove_link_outcome, resolve_task_id, resolve_task_id_any, resolve_task_id_any_str,
-    resolve_task_id_str, restore_task, task_options, task_stats, update_task, update_task_detailed,
-    warnings_for,
+    close_task_detailed, count_by_status, count_children_by_epic, count_epic_children_by_status,
+    create_task, delete_task, get_task, get_tasks_by_ids, link_report, list_revisions, list_tasks,
+    move_task, now_iso, parse_search_query, prepare_task, remove_blocker, remove_link,
+    remove_link_in_tx, remove_link_outcome, resolve_task_id, resolve_task_id_any,
+    resolve_task_id_any_str, resolve_task_id_str, restore_task, task_options, task_stats,
+    update_task, update_task_detailed, warnings_for,
 };
 pub use workspace::assignees;
 pub use workspace::comments;

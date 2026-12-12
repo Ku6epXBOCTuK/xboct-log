@@ -106,6 +106,8 @@ export type ChangedTaskWithWarnings = TaskWithChanges & { warnings: string[] };
 
 export type EpicSummary = components["schemas"]["EpicSummary"];
 
+export type ChildrenCounts = components["schemas"]["ChildrenCounts"];
+
 export type TaskAttachment = components["schemas"]["Attachment"];
 
 export type DeletedAttachment = TaskAttachment & {

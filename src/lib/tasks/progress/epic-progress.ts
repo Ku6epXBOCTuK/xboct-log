@@ -1,11 +1,9 @@
-import { CLOSED_STATUSES, type EpicSummary } from "#lib/types.ts";
+import type { ChildrenCounts, EpicSummary } from "#lib/types.ts";
 
 export interface EpicProgress {
 	closed: number;
 	total: number;
 }
-
-export type ChildrenCounts = Record<string, number>;
 
 export function epicProgress(
 	counts: ChildrenCounts | null | undefined,
@@ -13,11 +11,8 @@ export function epicProgress(
 	if (counts === undefined || counts === null) return null;
 
 	return {
-		closed: CLOSED_STATUSES.reduce(
-			(sum, status) => sum + (counts[status] ?? 0),
-			0,
-		),
-		total: counts.total ?? 0,
+		closed: counts.done + counts.cancelled,
+		total: counts.total,
 	};
 }
 

@@ -402,7 +402,7 @@ fn push_order(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
 
 mod fields;
 mod rows;
-pub use fields::{count_epic_children_by_status, get_task, list_tasks};
+pub use fields::{count_children_by_epic, count_epic_children_by_status, get_task, list_tasks};
 #[cfg(test)]
 pub(crate) use fields::{description_preview, parse_fields, pick_fields};
 pub(crate) use fields::{list_tasks_unchecked, task_by_key};

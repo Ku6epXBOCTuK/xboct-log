@@ -8,7 +8,6 @@
 		activeCount,
 		scopeActive,
 		scopeTotal,
-		totalCount,
 	} from "#lib/tasks/presentation/counts.ts";
 	import type { TagCount } from "#lib/tasks/progress/filter.ts";
 	import type { EpicSummary, Scope } from "#lib/types.ts";
@@ -32,7 +31,7 @@
 	);
 
 	function countEpic(epicId: string): number {
-		return totalCount(epicCounts.get(epicId));
+		return epicCounts.get(epicId)?.total ?? 0;
 	}
 
 	function countActiveEpic(epicId: string): number {

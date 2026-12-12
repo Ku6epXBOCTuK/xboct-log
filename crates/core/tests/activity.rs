@@ -316,10 +316,19 @@ async fn lists_the_status_of_every_epic_child() {
         .iter()
         .find(|epic| epic["id"] != epic_id && epic["title"] == "Lonely")
         .expect("the lonely epic");
-    assert!(
-        lonely.get("children_counts").is_none(),
-        "an epic without children has no counts at all"
-    );
+    let lonely_counts = &lonely["children_counts"];
+    assert_eq!(lonely_counts.as_object().expect("counts").len(), 7);
+    for status in [
+        "backlog",
+        "open",
+        "in-progress",
+        "blocked",
+        "done",
+        "cancelled",
+    ] {
+        assert_eq!(lonely_counts[status], 0, "{status} is always listed");
+    }
+    assert_eq!(lonely_counts["total"], 0);
 }
 
 #[tokio::test]

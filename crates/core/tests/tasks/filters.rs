@@ -215,11 +215,17 @@ async fn limits_the_payload_to_the_requested_fields() {
 #[tokio::test]
 async fn counts_epic_children_by_status() {
     let db = database().await;
-    let counts = count_epic_children_by_status(&db, "LOG-1").await.unwrap();
-    assert_eq!(counts.get("backlog"), Some(&1));
-    assert_eq!(counts.get("done"), Some(&1));
-    assert_eq!(counts.get("open"), Some(&0));
-    assert_eq!(counts.get("total"), Some(&2));
+    let counts = count_epic_children_by_status(&db, &TaskKey::from("LOG-1"))
+        .await
+        .unwrap();
+    assert_eq!(counts.get(Status::Backlog), 1);
+    assert_eq!(counts.get(Status::Open), 0);
+    assert_eq!(counts.get(Status::InProgress), 0);
+    assert_eq!(counts.get(Status::Blocked), 0);
+    assert_eq!(counts.get(Status::Done), 1);
+    assert_eq!(counts.get(Status::Cancelled), 0);
+    assert_eq!(counts.total(), 2);
+    assert_eq!(counts.closed(), 1);
 }
 
 #[tokio::test]

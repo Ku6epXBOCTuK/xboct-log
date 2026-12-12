@@ -14,11 +14,9 @@ pub(crate) async fn auto_close_epic(db: &Db, child: &TaskKey, now: &str) -> Resu
     if epic.status == Status::Blocked || epic.status.is_closed() {
         return Ok(None);
     }
-    let counts = count_epic_children_by_status(db, epic.id.as_str()).await?;
-    let total = counts.get("total").copied().unwrap_or(0);
-    let done = counts.get("done").copied().unwrap_or(0);
-    let cancelled = counts.get("cancelled").copied().unwrap_or(0);
-    if total == 0 || total > done + cancelled {
+    let counts = count_epic_children_by_status(db, &epic.id).await?;
+    let total = counts.total();
+    if total == 0 || total > counts.closed() {
         return Ok(None);
     }
     sqlx::query(

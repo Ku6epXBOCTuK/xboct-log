@@ -1,8 +1,9 @@
 use serde_json::{Value, json};
 use xboct_log_core::{
     AppErrorKind, Db, NewTask, SearchTerm, TaskFilters, TaskKey, TaskListEntry, TaskPatch,
-    TaskUpdate, create_task, delete_task, get_task, get_tasks_by_ids, list_dictionary,
-    list_revisions, list_tasks, parse_search_query, task_options, task_stats, update_task,
+    TaskUpdate, count_epic_children_by_status, create_task, delete_task, get_task,
+    get_tasks_by_ids, list_dictionary, list_revisions, list_tasks, parse_search_query,
+    task_options, task_stats, update_task,
 };
 
 trait AsJson {
@@ -131,8 +132,45 @@ async fn answers_options_and_stats() {
     let epics = stats["epics"].as_array().expect("epics");
     assert_eq!(epics.len(), 1);
     assert_eq!(epics[0]["id"], "LOG-1");
-    assert_eq!(epics[0]["children_counts"]["total"], 2);
-    assert_eq!(epics[0]["children_counts"]["backlog"], 2);
+    let counts = &epics[0]["children_counts"];
+    assert_eq!(counts.as_object().expect("counts").len(), 7);
+    assert_eq!(counts["backlog"], 2);
+    for status in ["open", "in-progress", "blocked", "done", "cancelled"] {
+        assert_eq!(counts[status], 0, "{status} is always listed");
+    }
+    assert_eq!(counts["total"], 2);
+}
+
+#[tokio::test]
+async fn children_counts_match_between_task_and_stats_reads() {
+    let db = database().await;
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
+    )
+    .await
+    .expect("epic");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-1"})),
+    )
+    .await
+    .expect("child");
+
+    let from_task = count_epic_children_by_status(&db, &TaskKey::from("LOG-1"))
+        .await
+        .expect("task counts");
+    let stats = task_stats(&db).await.expect("stats");
+    let from_stats = stats
+        .epics
+        .iter()
+        .find(|epic| epic.id.as_str() == "LOG-1")
+        .expect("epic")
+        .children_counts;
+    assert_eq!(from_task, from_stats);
+    assert_eq!(from_task.total(), 1);
 }
 
 #[tokio::test]
