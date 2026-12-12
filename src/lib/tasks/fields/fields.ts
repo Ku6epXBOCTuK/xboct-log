@@ -3,6 +3,7 @@ import { hasLinks, type TaskLinkDraft } from "#lib/tasks/relations/links.ts";
 import {
 	CLOSED_STATUSES,
 	type EpicSummary,
+	INBOX_PROJECT_ID,
 	type Project,
 	type ProjectFilter,
 	type Scope,
@@ -45,6 +46,66 @@ export type TaskFieldValues = Pick<
 	| "description"
 > &
 	Partial<Pick<Task, "status" | "closed_at" | "closed_reason" | "updated_at">>;
+
+export function defaultTaskProject(
+	projectId: string | undefined,
+	projects: Project[],
+): string {
+	if (
+		projectId !== undefined &&
+		projects.some((project) => project.id === projectId)
+	) {
+		return projectId;
+	}
+	if (projects.some((project) => project.id === INBOX_PROJECT_ID)) {
+		return INBOX_PROJECT_ID;
+	}
+	return projects[0]?.id ?? "";
+}
+
+export function blankTaskDraft(
+	initial: {
+		projectId?: string;
+		epicId: string | null;
+		scopeId: number | null;
+	},
+	projects: Project[],
+): TaskFieldValues {
+	return {
+		project_id: defaultTaskProject(initial.projectId, projects),
+		status: "backlog",
+		priority: "medium",
+		is_epic: false,
+		epic_id: initial.epicId,
+		scope_id: initial.scopeId,
+		code_path: null,
+		code_symbol: null,
+		tags: [],
+		estimate: null,
+		assignee: null,
+		due_at: null,
+		description: "",
+	};
+}
+
+export function taskCreatePayload(values: TaskFieldValues, title: string) {
+	return {
+		project_id: values.project_id,
+		title: title.trim(),
+		description: values.description,
+		status: values.status,
+		priority: values.priority,
+		is_epic: values.is_epic,
+		epic_id: values.is_epic ? null : values.epic_id,
+		scope_id: values.scope_id,
+		code_path: values.code_path,
+		code_symbol: values.code_symbol,
+		tags: values.tags,
+		estimate: values.estimate,
+		assignee: values.assignee,
+		due_at: values.due_at,
+	};
+}
 
 export function validateTaskDraft(draft: { title?: string }): string | null {
 	if (draft.title !== undefined && draft.title.trim() === "") {

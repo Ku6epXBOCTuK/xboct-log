@@ -27,6 +27,17 @@ export function isClosedReason(
 	);
 }
 
+export function failureMessage(
+	items: readonly { label: string; message: string }[],
+	noun: string,
+	verb: string,
+): string {
+	const details = items
+		.map(({ label, message }) => `${label}: ${message}`)
+		.join("; ");
+	return `${items.length} ${noun} ${items.length === 1 ? "was" : "were"} ${verb}: ${details}`;
+}
+
 export function messageOf(error: unknown): string {
 	if (error !== null && typeof error === "object" && "body" in error) {
 		const { message } = error.body as { message?: string };

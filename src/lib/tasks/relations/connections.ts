@@ -56,7 +56,7 @@ export function connectionCandidates(
 
 export function addConnection(
 	commands: LinkCommands,
-	task: Task,
+	task: Pick<Task, "id">,
 	field: LinkField,
 	id: string,
 ): Promise<Task> {
@@ -76,7 +76,7 @@ export function addConnection(
 
 export function removeConnection(
 	commands: LinkCommands,
-	task: Task,
+	task: Pick<Task, "id">,
 	field: LinkField,
 	id: string,
 ): Promise<Task> {

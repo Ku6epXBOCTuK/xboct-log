@@ -4,11 +4,11 @@
 	import AttachButton from "#lib/components/attachments/AttachButton.svelte";
 	import TaskAttachments from "#lib/components/attachments/TaskAttachments.svelte";
 	import CommentsOverlay from "#lib/components/detail/comments/CommentsOverlay.svelte";
+	import TaskHistory from "#lib/components/detail/history/TaskHistory.svelte";
+	import TaskRevisions from "#lib/components/detail/history/TaskRevisions.svelte";
 	import DetailActions from "#lib/components/detail/panel/DetailActions.svelte";
 	import DetailHeader from "#lib/components/detail/panel/DetailHeader.svelte";
 	import PanelOverlay from "#lib/components/detail/panel/PanelOverlay.svelte";
-	import TaskHistory from "#lib/components/detail/history/TaskHistory.svelte";
-	import TaskRevisions from "#lib/components/detail/history/TaskRevisions.svelte";
 	import TaskEditorFields from "#lib/components/task/TaskEditorFields.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import DropOverlay from "#lib/components/ui/DropOverlay.svelte";
@@ -18,24 +18,24 @@
 	import { createSavedAttachments } from "#lib/state/attachments/attachments.svelte.ts";
 	import { useBoard } from "#lib/state/board.svelte.ts";
 	import { createTaskDraft } from "#lib/state/drafts/task-draft.ts";
-	import type { TaskEditor } from "#lib/state/tasks/task-editor.ts";
+	import { buildTaskEditor } from "#lib/state/tasks/build-task-editor.ts";
 	import { createTaskFinder } from "#lib/state/tasks/task-finder.svelte.ts";
 	import {
 		provideTaskPanel,
 		type TaskPanel,
 	} from "#lib/state/tasks/task-panel.ts";
+	import {
+		siblingEpics,
+		type TaskPatch,
+		validateTaskDraft,
+	} from "#lib/tasks/fields/fields.ts";
+	import { messageOf } from "#lib/tasks/presentation/display.ts";
 	import { blockingIds } from "#lib/tasks/relations/blocking.ts";
 	import {
 		addConnection,
 		connectionCandidates,
 		removeConnection,
 	} from "#lib/tasks/relations/connections.ts";
-	import { messageOf } from "#lib/tasks/presentation/display.ts";
-	import {
-		siblingEpics,
-		type TaskPatch,
-		validateTaskDraft,
-	} from "#lib/tasks/fields/fields.ts";
 	import type { LinkField } from "#lib/tasks/relations/links.ts";
 	import type { ClosedReason, Status, Task } from "#lib/types.ts";
 
@@ -334,50 +334,41 @@
 
 	provideTaskPanel(panel);
 
-	const editor = $derived<TaskEditor>({
-		value: task,
-		editing: true,
-		taskId: task.id,
-		repo: projectRepo,
-		epics: siblingEpics(stats.epics, task),
-		projects: projects.all,
-		scopes: scopes.listFor(task.project_id),
-		tagPicker,
-		status: task.status,
-		statusWarn: false,
-		blockedReason: task.blocked_reason ?? "",
-		commentsCount: comments.count(task.id),
-		advancedOpen: ui.advanced,
-		linkFields: {
-			blocked_by: task.blocked_by ?? [],
-			blocks: blockingIds(task),
-			relates_to: task.relates_to ?? [],
-			duplicates: task.duplicates ?? [],
-			duplicated_by: task.duplicated_by ?? [],
-		},
-		linkCandidates: candidates.links,
-		blockerCandidates: candidates.blockers,
-		canMarkBlocked,
-		busy: saving,
-		onfield: save,
-		onproject: moveTo,
-		onnewscope,
-		onerror: (message) => (failure = message),
-		onstatus: setStatus,
-		onblockedreason: (reason) => save({ blocked_reason: reason }),
-		ondraft: draft,
-		oncanceldraft: cancelDraft,
-		oncreatechild: createChild,
-		oncomments: () => (commentsOpen = true),
-		onunknowntag,
-		onlinkadd: addLinkField,
-		onlinkremove: removeLinkField,
-		linkHref: (id) => taskHrefFor(tasks.byId, id),
-		onlinksearch: searchTasks,
-		linkUnavailable: unavailable,
-		onmarkblocked: () => setStatus("blocked"),
-		onadvancedchange: (value) => ui.set(value),
-	});
+	const editor = $derived(
+		buildTaskEditor({
+			kind: "edit",
+			value: task,
+			task,
+			repo: projectRepo,
+			epics: siblingEpics(stats.epics, task),
+			projects: projects.all,
+			scopes: scopes.listFor(task.project_id),
+			tagPicker,
+			commentsCount: comments.count(task.id),
+			advancedOpen: ui.advanced,
+			candidates,
+			canMarkBlocked,
+			busy: saving,
+			onfield: save,
+			onproject: moveTo,
+			onnewscope,
+			onerror: (message) => (failure = message),
+			onstatus: setStatus,
+			onblockedreason: (reason) => save({ blocked_reason: reason }),
+			ondraft: draft,
+			oncanceldraft: cancelDraft,
+			oncreatechild: createChild,
+			oncomments: () => (commentsOpen = true),
+			onunknowntag,
+			onlinkadd: addLinkField,
+			onlinkremove: removeLinkField,
+			linkHref: (id) => taskHrefFor(tasks.byId, id),
+			onlinksearch: searchTasks,
+			linkUnavailable: unavailable,
+			onmarkblocked: () => setStatus("blocked"),
+			onadvancedchange: (value) => ui.set(value),
+		}),
+	);
 </script>
 
 <svelte:window {onkeydown} />

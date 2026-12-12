@@ -1,4 +1,7 @@
 ﻿<script lang="ts">
+	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
+	import ScrollArea from "@ku6epxboctuk/ui-kit/components/ScrollArea.svelte";
+	import { untrack } from "svelte";
 	import AttachButton from "#lib/components/attachments/AttachButton.svelte";
 	import AttachmentBody from "#lib/components/attachments/AttachmentBody.svelte";
 	import AttachmentSection from "#lib/components/attachments/AttachmentSection.svelte";
@@ -8,10 +11,8 @@
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
 	import { fileDrop } from "#lib/files/drop.ts";
 	import { fieldNavigation } from "#lib/hotkeys/fields.ts";
+	import { matchesHotkey } from "#lib/hotkeys/hotkeys.ts";
 	import { ATTACHMENT_ACCEPT } from "#lib/tasks/attachments/attachment-kinds.ts";
-	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
-	import ScrollArea from "@ku6epxboctuk/ui-kit/components/ScrollArea.svelte";
-	import { untrack } from "svelte";
 	import ArrowLeft from "~icons/lucide/arrow-left";
 	import Paperclip from "~icons/lucide/paperclip";
 	import { createTaskForm, type TaskFormProps } from "./TaskForm.svelte.ts";
@@ -20,9 +21,31 @@
 	const form = untrack(() => createTaskForm(props));
 	const created = $derived(form.created);
 	const last = $derived(form.last);
+
+	function onkeydown(event: KeyboardEvent) {
+		if (matchesHotkey(event, "ctrl+alt+c")) {
+			event.preventDefault();
+			form.keepOpen = !form.keepOpen;
+			return;
+		}
+
+		if (event.key !== "Enter") return;
+		if (!event.ctrlKey && !event.metaKey) return;
+
+		event.preventDefault();
+		if (form.saving) return;
+
+		// NOTE: fields commit on change (blur), so the focused control must be
+		// blurred before submit or its edit is missing from the draft.
+		if (document.activeElement instanceof HTMLElement) {
+			document.activeElement.blur();
+		}
+
+		form.formElement?.requestSubmit();
+	}
 </script>
 
-<svelte:window onkeydown={form.onkeydown} onpaste={form.paste} />
+<svelte:window {onkeydown} onpaste={form.paste} />
 
 <form
 	bind:this={form.formElement}

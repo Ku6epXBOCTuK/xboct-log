@@ -7,12 +7,18 @@ export type LinkField =
 	| "blocked_by"
 	| "blocks";
 
-export interface TaskLinkDraft {
-	blocked_by: string[];
-	blocks: string[];
-	relates_to: string[];
-	duplicates: string[];
-	duplicated_by: string[];
+export const LINK_FIELDS = [
+	"blocked_by",
+	"blocks",
+	"relates_to",
+	"duplicates",
+	"duplicated_by",
+] as const satisfies readonly LinkField[];
+
+export type TaskLinkDraft = Record<LinkField, string[]>;
+
+export function linkLabel(field: LinkField, target: string): string {
+	return `${field.replaceAll("_", " ")} ${target}`;
 }
 
 export function emptyLinkDraft(): TaskLinkDraft {
