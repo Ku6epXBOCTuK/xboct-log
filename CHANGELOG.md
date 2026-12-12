@@ -2,6 +2,31 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.24.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/cfc9c1617e4d490220082791097382a86c42be86..v0.24.0) - 2026-12-12
+#### Features
+- (**mcp**) add anonymized data shape tool and profile-driven seed - ([21af952](https://github.com/Ku6epXBOCTuK/xboct-log/commit/21af952f9fd85833c3c28383a40893db02b3d811)) - Ku6epXBOCTuK
+- (**tags**) assign new tags in task writes and centralize the dictionery rule - ([3200d29](https://github.com/Ku6epXBOCTuK/xboct-log/commit/3200d292ba5349a6393d9994a5c4e0540d1876f0)) - Ku6epXBOCTuK
+- (**tasks**) create tasks with attachmenst and links aromically - ([cc2e15d](https://github.com/Ku6epXBOCTuK/xboct-log/commit/cc2e15d4241405e0f50b220607206133a6f071e3)) - Ku6epXBOCTuK
+#### Bug Fixes
+- (**ops**) commit state, activity and receipt atomically - ([1210a97](https://github.com/Ku6epXBOCTuK/xboct-log/commit/1210a9799573c350ef420786bd73a4074045f4a4)) - Ku6epXBOCTuK
+- (**plans**) align tool docs and reorder payload with membership contract - ([e212909](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e2129092ebd1183232a48e7966a888ecce0d434b)) - Ku6epXBOCTuK
+- (**request-log**) store argument values and error text - ([0b64367](https://github.com/Ku6epXBOCTuK/xboct-log/commit/0b64367d080f03126c421d7cfba2eb91765f7e90)) - Ku6epXBOCTuK
+- (**tasks**) drop the promised plan_position sort - ([f3ee4c3](https://github.com/Ku6epXBOCTuK/xboct-log/commit/f3ee4c353a19cf3674eb2f8c500e81e6aff9712d)) - Ku6epXBOCTuK
+- (**tasks**) make blocked_reason independent of task blockers - ([cfc9c16](https://github.com/Ku6epXBOCTuK/xboct-log/commit/cfc9c1617e4d490220082791097382a86c42be86)) - Ku6epXBOCTuK
+#### Refactoring
+- (**core**) type children counts across API and UI - ([29cebf9](https://github.com/Ku6epXBOCTuK/xboct-log/commit/29cebf92b92e42325ac3de781c3d1e37aa1aa2ca)) - Ku6epXBOCTuK
+- (**core**) split project rules, model and storage into modules - ([1272196](https://github.com/Ku6epXBOCTuK/xboct-log/commit/12721969faf501330796503c06e6efde027f40e5)) - Ku6epXBOCTuK
+- (**core,ops**) centralize plan queries in core - ([2f5b184](https://github.com/Ku6epXBOCTuK/xboct-log/commit/2f5b1842c4d052244a40ae7bee46637a2347a9e9)) - Ku6epXBOCTuK
+- (**core,ops**) unify command outcomes, task identify and link updates - ([772ba36](https://github.com/Ku6epXBOCTuK/xboct-log/commit/772ba36a53306a030cbda2976ae0f3a1b03f8be2)) - Ku6epXBOCTuK
+- (**ops**) share flat and patch update input generation - ([03db008](https://github.com/Ku6epXBOCTuK/xboct-log/commit/03db0085812cb1ea6dc139fdc5b8d06a00c0f622)) - Ku6epXBOCTuK
+- (**ops**) unify operation catalog and split the framework - ([ca70b36](https://github.com/Ku6epXBOCTuK/xboct-log/commit/ca70b36c6161a97c98c5f20de1a9d55175307398)) - Ku6epXBOCTuK
+- (**server**) persist MCP sessions in a separate SQLite database - ([e05283c](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e05283c79a75da47b151af648ee6660c197dbf7a)) - Ku6epXBOCTuK
+- (**ui**) separate task panel and form state from views - ([dc3b495](https://github.com/Ku6epXBOCTuK/xboct-log/commit/dc3b495714d7a88f73abae26c63c105cd04d38b7)) - Ku6epXBOCTuK
+- (**ui**) extract task submissions state and share editor builder - ([85245fb](https://github.com/Ku6epXBOCTuK/xboct-log/commit/85245fb0f5d6193773581db05272a0a537c92b18)) - Ku6epXBOCTuK
+- move restore guard from global state to database owner - ([bb6cbb2](https://github.com/Ku6epXBOCTuK/xboct-log/commit/bb6cbb2fa9d34df90ffd942772a30e6a58fae902)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.23.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/7327a9cc4b6bc3038b586dab1262a6d2d920990a..v0.23.0) - 2026-12-11
 #### Features
 - (**assignees**) add assignee dictionary and picker - ([6f098d7](https://github.com/Ku6epXBOCTuK/xboct-log/commit/6f098d75f5fc5b770b716a28e15343a9f46a345b)) - Ku6epXBOCTuK
