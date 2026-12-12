@@ -8,6 +8,7 @@ use xboct_log_core::{
     update_document,
 };
 
+use crate::framework::update_input;
 use crate::{Ctx, Items, Kind, Op};
 
 pub struct DocumentsList;
@@ -125,16 +126,11 @@ impl Op for DocumentsCreate {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateInput {
-    pub document_id: DocumentIdRef,
-    #[schemars(description = "Fields here override flat fields with the same name.")]
-    #[serde(default)]
-    pub patch: Option<DocumentPatch>,
-    #[serde(flatten)]
-    pub flat: DocumentPatch,
-    pub expected_updated_at: Option<String>,
+update_input! {
+    pub struct UpdateInput {
+        document_id: DocumentIdRef;
+        DocumentPatch, expected_updated_at: Option<String>
+    }
 }
 
 pub struct DocumentsUpdate;
@@ -150,13 +146,7 @@ impl Op for DocumentsUpdate {
     type Output = Document;
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        let UpdateInput {
-            document_id,
-            patch,
-            flat,
-            expected_updated_at,
-        } = input;
-        let patch = crate::merge_patch(flat, patch);
+        let (document_id, patch, expected_updated_at) = input.into_parts();
         let mut fields = Vec::new();
         if patch.kind.is_some() {
             fields.push("kind".to_string());
@@ -290,6 +280,7 @@ impl Op for DocumentsRevisionsList {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PlanDocumentsListInput {
     #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
     pub plan_id: PlanIdRef,

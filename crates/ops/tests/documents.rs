@@ -537,3 +537,26 @@ async fn document_update_rejects_an_invalid_nested_patch_at_parse_time() {
         error.message()
     );
 }
+
+#[tokio::test]
+async fn plans_documents_list_rejects_unknown_fields() {
+    let ctx = context().await;
+    let plan = call(&ctx, "plans_create", json!({"name": "Docs roadmap"})).await;
+    let plan_id = plan["id"].as_str().unwrap();
+    call(
+        &ctx,
+        "plans_documents_list",
+        json!({"plan_id": plan_id, "kind": "adr"}),
+    )
+    .await;
+
+    let error = dispatch(
+        &ctx,
+        "plans_documents_list",
+        json!({"plan_id": plan_id, "titel": "x"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Validation);
+    assert!(error.message().contains("titel"), "{}", error.message());
+}

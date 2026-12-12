@@ -9,6 +9,7 @@ use xboct_log_core::{
     resolve_plan_id, restore_plan, restore_plan_note, update_plan, validate_limit, validate_offset,
 };
 
+use crate::framework::update_input;
 use crate::{Ctx, Items, Kind, Op};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -180,17 +181,12 @@ impl Op for PlansCreate {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateInput {
-    #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
-    pub plan_id: PlanIdRef,
-    #[schemars(description = "Fields here override flat fields with the same name.")]
-    #[serde(default)]
-    pub patch: Option<PlanPatch>,
-    #[serde(flatten)]
-    pub flat: PlanPatch,
-    pub expected_updated_at: Option<String>,
+update_input! {
+    pub struct UpdateInput {
+        #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
+        plan_id: PlanIdRef;
+        PlanPatch, expected_updated_at: Option<String>
+    }
 }
 
 pub struct PlansUpdate;
@@ -205,13 +201,7 @@ impl Op for PlansUpdate {
     type Output = Plan;
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        let UpdateInput {
-            plan_id,
-            patch,
-            flat,
-            expected_updated_at,
-        } = input;
-        let patch = crate::merge_patch(flat, patch);
+        let (plan_id, patch, expected_updated_at) = input.into_parts();
         let mut fields = Vec::new();
         if patch.name.is_some() {
             fields.push("name".to_string());

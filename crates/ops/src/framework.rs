@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use xboct_log_core::{
     ActivityEntry, ActivitySource, AppError, AutoBackup, Config, Db, Entity, Events,
-    IdempotencyKey, NewTask, Overlay, Result, ToolDoc, fingerprint, prepare_task,
+    IdempotencyKey, NewTask, Result, ToolDoc, fingerprint, prepare_task,
 };
 
 pub fn schema_of<T: JsonSchema>() -> Value {
@@ -158,12 +158,42 @@ pub async fn no_idempotency() -> Result<Option<IdempotencyKey>> {
     Ok(None)
 }
 
-pub(crate) fn merge_patch<P: Overlay>(flat: P, patch: Option<P>) -> P {
-    match patch {
-        Some(top) => flat.overlay(top),
-        None => flat,
-    }
+// NOTE: serde ignores deny_unknown_fields on a flattened field, so the outer
+// struct must deny unknown keys to reject typos in flat patch fields.
+macro_rules! update_input {
+    (
+        pub struct $name:ident {
+            $(#[$id_meta:meta])*
+            $id:ident : $id_ty:ty;
+            $patch:ty $(, $extra:ident : $extra_ty:ty)* $(,)?
+        }
+    ) => {
+        #[derive(Debug, Deserialize, JsonSchema)]
+        #[serde(deny_unknown_fields)]
+        pub struct $name {
+            $(#[$id_meta])*
+            pub $id: $id_ty,
+            #[schemars(description = "Fields here override flat fields with the same name.")]
+            #[serde(default)]
+            pub patch: Option<$patch>,
+            #[serde(flatten)]
+            pub flat: $patch,
+            $(pub $extra: $extra_ty,)*
+        }
+
+        impl $name {
+            pub(crate) fn into_parts(self) -> ($id_ty, $patch, $($extra_ty,)*) {
+                let Self { $id, patch, flat, $($extra,)* } = self;
+                let patch = match patch {
+                    Some(top) => <$patch as xboct_log_core::Overlay>::overlay(flat, top),
+                    None => flat,
+                };
+                ($id, patch, $($extra,)*)
+            }
+        }
+    };
 }
+pub(crate) use update_input;
 
 pub trait Op {
     const NAME: &'static str;

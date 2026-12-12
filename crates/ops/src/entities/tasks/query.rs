@@ -1,4 +1,5 @@
 use super::*;
+use crate::framework::update_input;
 
 pub struct TasksList;
 
@@ -82,28 +83,11 @@ impl Op for TasksCreate {
 
 pub struct TasksUpdate;
 
-// NOTE: serde ignores deny_unknown_fields on a flattened field, so the outer
-// struct must deny unknown keys to reject typos in flat patch fields.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateInput {
-    #[schemars(description = "Full task id, e.g. 'LOG-82'.")]
-    pub task_id: TaskKey,
-    #[schemars(description = "Fields here override flat fields with the same name.")]
-    #[serde(default)]
-    pub patch: Option<TaskPatch>,
-    #[serde(flatten)]
-    pub flat: TaskPatch,
-}
-
-impl UpdateInput {
-    pub(crate) fn into_parts(self) -> (TaskKey, TaskPatch) {
-        let Self {
-            task_id,
-            patch,
-            flat,
-        } = self;
-        (task_id, crate::merge_patch(flat, patch))
+update_input! {
+    pub struct UpdateInput {
+        #[schemars(description = "Full task id, e.g. 'LOG-82'.")]
+        task_id: TaskKey;
+        TaskPatch
     }
 }
 

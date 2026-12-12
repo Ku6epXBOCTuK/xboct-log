@@ -1,12 +1,11 @@
 Update fields of an existing task by task_id. Pass the fields to change next to
-task_id (e.g. {task_id: 'LOG-87', status: 'in-progress'}); a nested patch object
-{task_id, patch: {status}} is accepted too. The description:
-{{rule:markdown-body}} {{rule:task-id}} epic_id accepts a full epic id (e.g.
-'LOG-5') of the task's current project, scope takes the name of a scope of that
-project (case-insensitive; scope_id takes the id) and scope: null clears it,
-estimate takes the size of the task (allowed values are in the tool schema) or
-null to clear it, assignee takes the name of the responsible person or null to
-clear it, due_at takes the due date (YYYY-MM-DD) or null to clear it;
+task_id (e.g. {task_id: 'LOG-87', status: 'in-progress'}). {{rule:patch-forms}}
+The description: {{rule:markdown-body}} {{rule:task-id}} epic_id accepts a full
+epic id (e.g. 'LOG-5') of the task's current project, scope takes the name of a
+scope of that project (case-insensitive; scope_id takes the id) and scope: null
+clears it, estimate takes the size of the task (allowed values are in the tool
+schema) or null to clear it, assignee takes the name of the responsible person
+or null to clear it, due_at takes the due date (YYYY-MM-DD) or null to clear it;
 blocked_reason: {{rule:blocked-reason}} closed_reason records why a task was
 closed: it must map to status 'done' ('fixed') or 'cancelled' (every other
 reason); when status is omitted the reason sets it, and null clears the reason.
