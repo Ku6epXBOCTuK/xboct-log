@@ -5,23 +5,12 @@ import {
 	stopServer,
 	waitForHealth,
 } from "./lib/mcp.mjs";
+import { createRunner } from "./lib/suite.mjs";
 
 const PORT = Number(process.env.E2E_HOOK_PORT ?? 47282);
-const failures = [];
-let passed = 0;
 let base = "";
-
-async function check(label, run) {
-	try {
-		await run();
-		passed += 1;
-		console.log(`  ok ${label}`);
-	} catch (error) {
-		failures.push({ label, error });
-		console.log(`  FAIL ${label}`);
-		console.log(`       ${error.message.split("\n").join("\n       ")}`);
-	}
-}
+const runner = createRunner();
+const { check } = runner;
 
 async function post(path, body, client) {
 	const headers = { "content-type": "application/json" };
@@ -151,8 +140,7 @@ try {
 		assert.equal(response.value.items[0].error.kind, "not_found");
 	});
 
-	console.log(`\nhook: ${passed} passed, ${failures.length} failed`);
-	if (failures.length > 0) process.exitCode = 1;
+	runner.finish("hook: ");
 } finally {
 	await stopServer(server);
 }
