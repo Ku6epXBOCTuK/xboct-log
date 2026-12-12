@@ -10,6 +10,7 @@ import type {
 	DataLayer,
 	EntityCollection,
 } from "#lib/data/data.svelte.ts";
+import type { WriteFailure } from "#lib/state/versioned-write.ts";
 import type { Task } from "#lib/types.ts";
 
 export type PlanStatusFilter = "all" | "active" | "closed";
@@ -21,6 +22,12 @@ export interface PlanFieldEdit {
 	field: PlanField;
 	draft: string;
 	version: string;
+}
+
+export interface NoteEdit {
+	noteId: string;
+	version: string;
+	draft: string;
 }
 
 export interface PlanData {
@@ -46,13 +53,11 @@ export interface PlansState {
 	selectedId: string | null;
 	revisionNoteId: string | null;
 	noteDrafts: Record<string, string>;
-	editingNote: string | null;
-	editingVersion: string | null;
-	editDraft: string;
+	noteEdit: NoteEdit | null;
 	fieldEdit: PlanFieldEdit | null;
 	fieldSaving: boolean;
-	fieldFailed: boolean;
-	fieldConflict: boolean;
+	fieldWrite: WriteFailure | null;
+	noteWrite: WriteFailure | null;
 	selectedDocument: string;
 	dragKey: string | null;
 	loaded: boolean;
@@ -61,12 +66,10 @@ export interface PlansState {
 	createFailed: boolean;
 	openFailed: boolean;
 	statusSaving: boolean;
-	statusFailed: boolean;
-	statusConflict: boolean;
+	statusWrite: WriteFailure | null;
 	itemFailed: boolean;
 	reorderFailed: boolean;
 	documentFailed: boolean;
-	notesFailed: boolean;
 	revisionsFailed: boolean;
 	deletedFailed: boolean;
 	deleting: boolean;

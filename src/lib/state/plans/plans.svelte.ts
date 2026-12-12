@@ -27,13 +27,11 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 		selectedId: null,
 		revisionNoteId: null,
 		noteDrafts: {},
-		editingNote: null,
-		editingVersion: null,
-		editDraft: "",
+		noteEdit: null,
 		fieldEdit: null,
 		fieldSaving: false,
-		fieldFailed: false,
-		fieldConflict: false,
+		fieldWrite: null,
+		noteWrite: null,
 		selectedDocument: "",
 		dragKey: null,
 		loaded: false,
@@ -42,12 +40,10 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 		createFailed: false,
 		openFailed: false,
 		statusSaving: false,
-		statusFailed: false,
-		statusConflict: false,
+		statusWrite: null,
 		itemFailed: false,
 		reorderFailed: false,
 		documentFailed: false,
-		notesFailed: false,
 		revisionsFailed: false,
 		deletedFailed: false,
 		deleting: false,
@@ -190,14 +186,8 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 		get noteDrafts() {
 			return state.noteDrafts;
 		},
-		get editingNote() {
-			return state.editingNote;
-		},
-		get editingVersion() {
-			return state.editingVersion;
-		},
-		get editDraft() {
-			return state.editDraft;
+		get noteEdit() {
+			return state.noteEdit;
 		},
 		get editedField() {
 			return state.fieldEdit?.field ?? null;
@@ -205,8 +195,8 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 		get fieldDraft() {
 			return state.fieldEdit?.draft ?? "";
 		},
-		get fieldConflict() {
-			return state.fieldConflict;
+		get fieldWrite() {
+			return state.fieldWrite;
 		},
 		get selectedDocument() {
 			return state.selectedDocument;
@@ -244,17 +234,11 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 		get fieldSaving() {
 			return state.fieldSaving;
 		},
-		get fieldFailed() {
-			return state.fieldFailed;
-		},
 		get statusSaving() {
 			return state.statusSaving;
 		},
-		get statusFailed() {
-			return state.statusFailed;
-		},
-		get statusConflict() {
-			return state.statusConflict;
+		get statusWrite() {
+			return state.statusWrite;
 		},
 		get itemFailed() {
 			return state.itemFailed;
@@ -265,8 +249,8 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 		get documentFailed() {
 			return state.documentFailed;
 		},
-		get notesFailed() {
-			return state.notesFailed;
+		get noteWrite() {
+			return state.noteWrite;
 		},
 		get revisionsFailed() {
 			return state.revisionsFailed;
@@ -286,20 +270,24 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 			state.noteDrafts[id] = body;
 		},
 		setEditDraft(body: string) {
-			state.editDraft = body;
+			if (state.noteEdit !== null)
+				state.noteEdit = { ...state.noteEdit, draft: body };
 		},
 		setFieldDraft(value: string) {
 			if (state.fieldEdit !== null)
 				state.fieldEdit = { ...state.fieldEdit, draft: value };
 		},
 		startEditNote(note: PlanNote) {
-			state.editingNote = note.id;
-			state.editingVersion = note.edited_at ?? note.created_at;
-			state.editDraft = note.body;
+			state.noteEdit = {
+				noteId: note.id,
+				version: note.edited_at ?? note.created_at,
+				draft: note.body,
+			};
+			state.noteWrite = null;
 		},
 		cancelEditNote() {
-			state.editingNote = null;
-			state.editingVersion = null;
+			state.noteEdit = null;
+			state.noteWrite = null;
 		},
 		startEdit: detailStore.startEdit,
 		cancelEdit: detailStore.cancelEdit,

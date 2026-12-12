@@ -13,6 +13,7 @@ import {
 	updateDocument,
 } from "#lib/api/plans/documents.ts";
 import { type DataLayer, dataKey } from "#lib/data/data.svelte.ts";
+import { versionedWrite } from "#lib/state/versioned-write.ts";
 import type { ProjectFilter } from "#lib/types.ts";
 
 const KINDS: DocumentKind[] = [
@@ -30,6 +31,8 @@ const STATUSES: DocumentStatus[] = [
 	"superseded",
 	"archived",
 ];
+
+type DetailError = "load" | "write" | "stale";
 
 function sortDocuments(documents: Document[]): Document[] {
 	return [...documents].sort(
@@ -67,7 +70,7 @@ export function createDocumentPage({
 	let draftId = $state<string | null>(null);
 	let activeProject = $state<ProjectFilter | undefined>(undefined);
 	let saving = $state(false);
-	let failedDetail = $state(false);
+	let detailError = $state<DetailError | null>(null);
 	let creating = $state(false);
 
 	const documents = $derived(
@@ -141,7 +144,7 @@ export function createDocumentPage({
 				},
 			);
 		} catch {
-			failedDetail = true;
+			detailError = "load";
 		}
 	}
 
@@ -156,20 +159,20 @@ export function createDocumentPage({
 						draft.body = document.body;
 						draftId = id;
 					}
-					if (selectedId === id) failedDetail = false;
+					if (selectedId === id) detailError = null;
 				},
 				true,
 			);
 			await reloadRevisions(id);
 		} catch {
-			failedDetail = true;
+			detailError = "load";
 		}
 	}
 
 	function clearDetail(): void {
 		selectedId = null;
 		draftId = null;
-		failedDetail = false;
+		detailError = null;
 	}
 
 	async function submitNew(): Promise<void> {
@@ -186,7 +189,7 @@ export function createDocumentPage({
 			entities.put(document);
 			form.title = "";
 			selectedId = document.id;
-			failedDetail = false;
+			detailError = null;
 		} catch {
 			failed = true;
 		} finally {
@@ -196,18 +199,25 @@ export function createDocumentPage({
 
 	async function save(): Promise<void> {
 		if (detail === null || !dirty) return;
+		const current = detail;
 		saving = true;
 		try {
-			const updated = await updateDocument({
-				document_id: detail.id,
-				patch: { body: draft.body },
-				expected_updated_at: detail.updated_at,
-			});
-			entities.put(updated);
-			failedDetail = false;
-			await reloadRevisions(updated.id);
-		} catch {
-			failedDetail = true;
+			const result = await versionedWrite(
+				() =>
+					updateDocument({
+						document_id: current.id,
+						patch: { body: draft.body },
+						expected_updated_at: current.updated_at,
+					}),
+				() => getDocument({ document_id: current.id }),
+			);
+			if (result.kind === "failed") {
+				detailError = "write";
+				return;
+			}
+			entities.put(result.value);
+			detailError = result.kind === "stale" ? "stale" : null;
+			if (result.kind === "ok") await reloadRevisions(result.value.id);
 		} finally {
 			saving = false;
 		}
@@ -215,17 +225,22 @@ export function createDocumentPage({
 
 	async function setStatus(status: DocumentStatus): Promise<void> {
 		if (detail === null) return;
-		try {
-			const updated = await updateDocument({
-				document_id: detail.id,
-				patch: { status },
-				expected_updated_at: detail.updated_at,
-			});
-			entities.put(updated);
-			failedDetail = false;
-		} catch {
-			failedDetail = true;
+		const current = detail;
+		const result = await versionedWrite(
+			() =>
+				updateDocument({
+					document_id: current.id,
+					patch: { status },
+					expected_updated_at: current.updated_at,
+				}),
+			() => getDocument({ document_id: current.id }),
+		);
+		if (result.kind === "failed") {
+			detailError = "write";
+			return;
 		}
+		entities.put(result.value);
+		detailError = result.kind === "stale" ? "stale" : null;
 	}
 
 	async function toggleDelete(document: Document): Promise<void> {
@@ -236,7 +251,7 @@ export function createDocumentPage({
 				if (selectedId === document.id) {
 					selectedId = null;
 					draftId = null;
-					failedDetail = false;
+					detailError = null;
 				}
 			} else {
 				const restored = await restoreDocument({
@@ -272,8 +287,8 @@ export function createDocumentPage({
 		get failed() {
 			return failed;
 		},
-		get failedDetail() {
-			return failedDetail;
+		get detailError() {
+			return detailError;
 		},
 		get selectedId() {
 			return selectedId;

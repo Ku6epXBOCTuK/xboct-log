@@ -11,11 +11,13 @@
 	}
 
 	let { store, note, historyOpen }: Props = $props();
-	const editing = $derived(store.editingNote === note.id);
+	const edit = $derived(store.noteEdit);
+	const editing = $derived(edit !== null && edit.noteId === note.id);
 	const deleted = $derived(note.deleted_at !== null);
+	const noteWrite = $derived(editing ? store.noteWrite : null);
 
 	function save(): void {
-		void store.editNote(note.id, store.editDraft, store.editingVersion);
+		void store.editNote();
 	}
 </script>
 
@@ -28,7 +30,7 @@
 	{#if editing && !deleted}
 		<TextArea
 			aria-label="Edit note"
-			value={store.editDraft}
+			value={edit?.draft ?? ""}
 			oninput={(event) => store.setEditDraft(event.currentTarget.value)}
 		/>
 		<div class="note-actions">
@@ -37,6 +39,14 @@
 				>Cancel</Button
 			>
 		</div>
+		{#if noteWrite === "stale"}
+			<p class="item-error">
+				The note changed elsewhere. Your text is kept. Check the current value
+				and save again.
+			</p>
+		{:else if noteWrite === "failed"}
+			<p class="item-error">Could not save the note</p>
+		{/if}
 	{:else}
 		<span class="note-dot" aria-hidden="true">•</span>
 		<span class="note-body">{note.body}</span>
@@ -117,6 +127,12 @@
 
 	.item-deleted {
 		color: var(--ui-warning);
+		font-size: var(--ui-fs-sm);
+	}
+
+	.item-error {
+		margin: 0;
+		color: var(--ui-danger);
 		font-size: var(--ui-fs-sm);
 	}
 

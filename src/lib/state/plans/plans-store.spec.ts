@@ -160,7 +160,7 @@ function document(id: string, extra: Partial<Document> = {}): Document {
 }
 
 beforeEach(() => {
-	vi.clearAllMocks();
+	vi.resetAllMocks();
 	getPlans.mockImplementation((input: { deleted_only?: boolean } = {}) =>
 		Promise.resolve(
 			input.deleted_only
@@ -224,7 +224,7 @@ describe("plan store mutations", () => {
 
 		expect(store.detail?.status).toBe("backlog");
 		expect(store.plans[0]?.status).toBe("backlog");
-		expect(store.statusFailed).toBe(true);
+		expect(store.statusWrite).toBe("failed");
 		expect(onMutate).not.toHaveBeenCalled();
 	});
 
@@ -278,8 +278,7 @@ describe("plan store mutations", () => {
 		expect(store.detail?.name).toBe("Remote");
 		expect(store.editedField).toBe("name");
 		expect(store.fieldDraft).toBe("Draft");
-		expect(store.fieldConflict).toBe(true);
-		expect(store.fieldFailed).toBe(false);
+		expect(store.fieldWrite).toBe("stale");
 		expect(onMutate).not.toHaveBeenCalled();
 
 		await store.saveEdit();
@@ -290,7 +289,7 @@ describe("plan store mutations", () => {
 			expected_updated_at: remote.updated_at,
 		});
 		expect(store.editedField).toBeNull();
-		expect(store.fieldConflict).toBe(false);
+		expect(store.fieldWrite).toBeNull();
 		expect(onMutate).toHaveBeenCalledTimes(1);
 	});
 
@@ -305,8 +304,7 @@ describe("plan store mutations", () => {
 		await store.saveEdit();
 
 		expect(getPlan).not.toHaveBeenCalled();
-		expect(store.fieldFailed).toBe(true);
-		expect(store.fieldConflict).toBe(false);
+		expect(store.fieldWrite).toBe("failed");
 		expect(store.fieldDraft).toBe("PL-99");
 	});
 
@@ -319,8 +317,7 @@ describe("plan store mutations", () => {
 		store.setFieldDraft("Draft");
 		await store.saveEdit();
 
-		expect(store.fieldFailed).toBe(true);
-		expect(store.fieldConflict).toBe(false);
+		expect(store.fieldWrite).toBe("failed");
 		expect(store.fieldDraft).toBe("Draft");
 	});
 
@@ -339,8 +336,7 @@ describe("plan store mutations", () => {
 		await store.changeStatus("done", DATE);
 
 		expect(store.detail?.status).toBe("active");
-		expect(store.statusConflict).toBe(true);
-		expect(store.statusFailed).toBe(false);
+		expect(store.statusWrite).toBe("stale");
 		expect(onMutate).not.toHaveBeenCalled();
 
 		await store.changeStatus("done", remote.updated_at);
@@ -351,7 +347,7 @@ describe("plan store mutations", () => {
 			expected_updated_at: remote.updated_at,
 		});
 		expect(store.detail?.status).toBe("done");
-		expect(store.statusConflict).toBe(false);
+		expect(store.statusWrite).toBeNull();
 		expect(onMutate).toHaveBeenCalledTimes(1);
 	});
 
@@ -417,6 +413,100 @@ describe("plan store mutations", () => {
 		expect(onMutate).toHaveBeenCalledTimes(2);
 		expect(getPlans).not.toHaveBeenCalled();
 		expect(getPlan).not.toHaveBeenCalled();
+	});
+
+	it("a stale note edit rereads the note, keeps the draft and retries with the new version", async () => {
+		const onMutate = vi.fn();
+		const remoteVersion = "2026-03-03T00:00:00.000Z";
+		listPlanNotes
+			.mockResolvedValueOnce([note("N-1", "SPA-1", { body: "old" })])
+			.mockResolvedValue([
+				note("N-1", "SPA-1", { body: "remote", edited_at: remoteVersion }),
+			]);
+		const store = await loaded(onMutate);
+		editPlanNote.mockRejectedValueOnce(staleError()).mockResolvedValueOnce(
+			note("N-1", "SPA-1", {
+				body: "mine",
+				edited_at: "2026-03-04T00:00:00.000Z",
+			}),
+		);
+
+		store.startEditNote(note("N-1", "SPA-1", { body: "old" }));
+		store.setEditDraft("mine");
+		await store.editNote();
+
+		expect(editPlanNote).toHaveBeenCalledWith({
+			note_id: "N-1",
+			body: "mine",
+			expected_edited_at: DATE,
+		});
+		expect(editPlanNote).toHaveBeenCalledTimes(1);
+		expect(listPlanNotes).toHaveBeenCalledTimes(2);
+		expect(store.noteWrite).toBe("stale");
+		expect(store.notes[0]?.body).toBe("remote");
+		expect(store.noteEdit).toEqual({
+			noteId: "N-1",
+			version: remoteVersion,
+			draft: "mine",
+		});
+		expect(store.noteWrite).toBe("stale");
+		expect(onMutate).not.toHaveBeenCalled();
+
+		await store.editNote();
+
+		expect(editPlanNote).toHaveBeenLastCalledWith({
+			note_id: "N-1",
+			body: "mine",
+			expected_edited_at: remoteVersion,
+		});
+		expect(store.notes[0]?.body).toBe("mine");
+		expect(store.noteEdit).toBeNull();
+		expect(store.noteWrite).toBeNull();
+		expect(onMutate).toHaveBeenCalledTimes(1);
+	});
+
+	it("a note conflict without the stale reason stays a failed write and keeps the draft", async () => {
+		const store = await loaded();
+		editPlanNote.mockRejectedValueOnce(
+			new ApiError(409, "conflict", "the note is deleted"),
+		);
+		store.startEditNote(note("N-1", "SPA-1"));
+		store.setEditDraft("mine");
+		listPlanNotes.mockClear();
+
+		await store.editNote();
+
+		expect(listPlanNotes).not.toHaveBeenCalled();
+		expect(store.noteEdit).toEqual({
+			noteId: "N-1",
+			version: DATE,
+			draft: "mine",
+		});
+		expect(store.noteWrite).toBe("failed");
+	});
+
+	it("a failed note reread reports a failed write and keeps the draft", async () => {
+		const store = await loaded();
+		editPlanNote.mockRejectedValueOnce(staleError());
+		listPlanNotes.mockRejectedValueOnce(new Error("offline"));
+		store.startEditNote(note("N-1", "SPA-1"));
+		store.setEditDraft("mine");
+
+		await store.editNote();
+
+		expect(store.noteEdit).not.toBeNull();
+		expect(store.noteWrite).toBe("failed");
+	});
+
+	it("keeps the add-note draft when the write fails", async () => {
+		const store = await loaded();
+		addPlanNote.mockRejectedValueOnce(new Error("offline"));
+		store.setNoteDraft("SPA-1", "check");
+
+		const saved = await store.addNote("PL-1", "SPA-1", "check");
+
+		expect(saved).toBe(false);
+		expect(store.noteDrafts["SPA-1"]).toBe("check");
 	});
 
 	it("moves deleted and restored notes between lists locally", async () => {

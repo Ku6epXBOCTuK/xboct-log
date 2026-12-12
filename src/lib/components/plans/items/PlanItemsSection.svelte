@@ -53,12 +53,6 @@
 	</List>
 {/if}
 
-{#if store.notesFailed}
-	<Notice tone="danger" variant="inline" size="sm"
-		>Could not save the note</Notice
-	>
-{/if}
-
 {#if store.revisionsFailed}
 	<Notice tone="danger" variant="inline" size="sm"
 		>Could not load note history</Notice

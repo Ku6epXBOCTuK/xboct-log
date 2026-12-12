@@ -14,8 +14,14 @@
 </script>
 
 <div class="detail">
-	{#if store.failedDetail}
+	{#if store.detailError === "stale"}
+		<ErrorNote
+			message="The document changed elsewhere. Your text is kept. Check the current value and save again."
+		/>
+	{:else if store.detailError === "write"}
 		<ErrorNote message="The document could not be saved" />
+	{:else if store.detailError === "load"}
+		<ErrorNote message="The document could not be loaded" />
 	{/if}
 	{#if store.detail}
 		{@const detail = store.detail}

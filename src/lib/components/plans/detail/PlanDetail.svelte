@@ -2,15 +2,15 @@
 	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
 	import ConfirmDialog from "@ku6epxboctuk/ui-kit/components/ConfirmDialog.svelte";
 	import IconButton from "@ku6epxboctuk/ui-kit/components/IconButton.svelte";
-	import Pencil from "~icons/lucide/pencil";
-	import type { PlanStore } from "#lib/state/plans/plans.svelte.ts";
-	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
-	import PlanDocumentsSection from "#lib/components/plans/documents/PlanDocumentsSection.svelte";
 	import PlanFieldEditor from "#lib/components/plans/detail/PlanFieldEditor.svelte";
-	import PlanItemsSection from "#lib/components/plans/items/PlanItemsSection.svelte";
 	import PlanKeyEditor from "#lib/components/plans/detail/PlanKeyEditor.svelte";
 	import PlanProgress from "#lib/components/plans/detail/PlanProgress.svelte";
 	import PlanStatusSelect from "#lib/components/plans/detail/PlanStatusSelect.svelte";
+	import PlanDocumentsSection from "#lib/components/plans/documents/PlanDocumentsSection.svelte";
+	import PlanItemsSection from "#lib/components/plans/items/PlanItemsSection.svelte";
+	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
+	import type { PlanStore } from "#lib/state/plans/plans.svelte.ts";
+	import Pencil from "~icons/lucide/pencil";
 
 	interface Props {
 		store: PlanStore;
@@ -28,8 +28,7 @@
 				field="name"
 				draft={store.fieldDraft}
 				saving={store.fieldSaving}
-				failed={store.fieldFailed}
-				conflict={store.fieldConflict}
+				write={store.fieldWrite}
 				oninput={(value) => store.setFieldDraft(value)}
 				onsave={() => void store.saveEdit()}
 				ondiscard={() => store.cancelEdit()}
@@ -63,9 +62,9 @@
 		</Button>
 	</header>
 	<ErrorNote
-		message={store.statusConflict
+		message={store.statusWrite === "stale"
 			? "The plan changed elsewhere. Check its status and choose again."
-			: store.statusFailed
+			: store.statusWrite === "failed"
 				? "Could not change the plan status"
 				: null}
 	/>
@@ -91,8 +90,7 @@
 			field="description"
 			draft={store.fieldDraft}
 			saving={store.fieldSaving}
-			failed={store.fieldFailed}
-			conflict={store.fieldConflict}
+			write={store.fieldWrite}
 			oninput={(value) => store.setFieldDraft(value)}
 			onsave={() => void store.saveEdit()}
 			ondiscard={() => store.cancelEdit()}

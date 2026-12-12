@@ -9,9 +9,12 @@ import {
 	type PlanStatus,
 	updatePlan,
 } from "#lib/api/plans/plans.ts";
-import { isStaleWrite } from "#lib/api/system/client.ts";
 import { getTasks } from "#lib/api/tasks/tasks.ts";
 import { dataKey } from "#lib/data/data.svelte.ts";
+import {
+	versionedWrite,
+	type WriteResult,
+} from "#lib/state/versioned-write.ts";
 import { listedPlan, withCounts } from "./helpers.ts";
 import type { PlanData, PlanField, PlansState } from "./types.ts";
 
@@ -20,11 +23,6 @@ const ZERO_COUNTS = {
 	closed_tasks_count: 0,
 };
 
-type PatchResult =
-	| { kind: "ok"; plan: Plan }
-	| { kind: "stale"; plan: Plan }
-	| { kind: "failed" };
-
 export function createPlanDetail(
 	state: PlansState,
 	store: PlanData,
@@ -32,15 +30,13 @@ export function createPlanDetail(
 ) {
 	function resetEdit(): void {
 		state.fieldEdit = null;
-		state.fieldFailed = false;
-		state.fieldConflict = false;
+		state.fieldWrite = null;
 	}
 
 	function clearDetail(): void {
 		state.selectedId = null;
 		resetEdit();
-		state.statusFailed = false;
-		state.statusConflict = false;
+		state.statusWrite = null;
 	}
 
 	async function loadDetail(id: string, force = false): Promise<void> {
@@ -116,24 +112,18 @@ export function createPlanDetail(
 		id: string,
 		patch: NonNullable<PlanPatchInput["patch"]>,
 		version: string,
-	): Promise<PatchResult> {
-		try {
-			const plan = await updatePlan({
-				plan_id: id,
-				patch,
-				expected_updated_at: version,
-			});
-			return { kind: "ok", plan };
-		} catch (error) {
-			if (!isStaleWrite(error)) return { kind: "failed" };
-			try {
-				const fresh = await getPlan({ plan_id: id });
-				store.plans.put(listedPlan(fresh));
-				return { kind: "stale", plan: fresh };
-			} catch {
-				return { kind: "failed" };
-			}
-		}
+	): Promise<WriteResult<Plan>> {
+		const result = await versionedWrite(
+			() =>
+				updatePlan({
+					plan_id: id,
+					patch,
+					expected_updated_at: version,
+				}),
+			() => getPlan({ plan_id: id }),
+		);
+		if (result.kind === "stale") store.plans.put(listedPlan(result.value));
+		return result;
 	}
 
 	async function changeStatus(
@@ -149,17 +139,14 @@ export function createPlanDetail(
 			return;
 		const id = current.id;
 		state.statusSaving = true;
-		state.statusFailed = false;
-		state.statusConflict = false;
+		state.statusWrite = null;
 		try {
 			const result = await patchPlan(id, { status }, version);
 			if (result.kind === "ok") {
-				store.plans.put(withCounts(result.plan, ZERO_COUNTS));
+				store.plans.put(withCounts(result.value, ZERO_COUNTS));
 				onMutate?.();
-			} else if (result.kind === "stale") {
-				state.statusConflict = true;
 			} else {
-				state.statusFailed = true;
+				state.statusWrite = result.kind;
 			}
 		} finally {
 			state.statusSaving = false;
@@ -189,8 +176,7 @@ export function createPlanDetail(
 			draft: plan[field],
 			version: plan.updated_at,
 		};
-		state.fieldFailed = false;
-		state.fieldConflict = false;
+		state.fieldWrite = null;
 	}
 
 	function cancelEdit(): void {
@@ -210,7 +196,7 @@ export function createPlanDetail(
 			return;
 		const value = edit.draft.trim();
 		if (edit.field !== "description" && value === "") {
-			state.fieldFailed = true;
+			state.fieldWrite = "failed";
 			return;
 		}
 		if (value === plan[edit.field]) {
@@ -218,8 +204,7 @@ export function createPlanDetail(
 			return;
 		}
 		state.fieldSaving = true;
-		state.fieldFailed = false;
-		state.fieldConflict = false;
+		state.fieldWrite = null;
 		try {
 			const result = await patchPlan(
 				plan.id,
@@ -228,13 +213,13 @@ export function createPlanDetail(
 			);
 			if (result.kind === "ok") {
 				resetEdit();
-				store.plans.put(withCounts(result.plan, ZERO_COUNTS));
+				store.plans.put(withCounts(result.value, ZERO_COUNTS));
 				onMutate?.();
 			} else if (result.kind === "stale") {
-				state.fieldEdit = { ...edit, version: result.plan.updated_at };
-				state.fieldConflict = true;
+				state.fieldEdit = { ...edit, version: result.value.updated_at };
+				state.fieldWrite = "stale";
 			} else {
-				state.fieldFailed = true;
+				state.fieldWrite = "failed";
 			}
 		} finally {
 			state.fieldSaving = false;

@@ -10,12 +10,14 @@ import {
 	editPlanNote,
 	listPlanItems,
 	listPlanNoteRevisions,
+	listPlanNotes,
 	type PlanNote,
 	removePlanItem,
 	reorderPlanItems,
 	restorePlanNote,
 } from "#lib/api/plans/plans.ts";
 import { dataKey } from "#lib/data/data.svelte.ts";
+import { versionedWrite } from "#lib/state/versioned-write.ts";
 import type { PlanData, PlansState } from "./types.ts";
 
 export function createPlanContent(
@@ -62,17 +64,18 @@ export function createPlanContent(
 	async function changeNotes(
 		action: () => Promise<PlanNote>,
 		apply: (note: PlanNote) => void,
-	): Promise<void> {
-		if (detailId() === null) return;
-		state.notesFailed = false;
+	): Promise<boolean> {
+		if (detailId() === null) return false;
+		state.noteWrite = null;
 		state.revisionNoteId = null;
 		store.revisions.set([]);
 		try {
-			const note = await action();
-			apply(note);
+			apply(await action());
 			deps.onMutate?.();
+			return true;
 		} catch {
-			state.notesFailed = true;
+			state.noteWrite = "failed";
+			return false;
 		}
 	}
 
@@ -167,37 +170,64 @@ export function createPlanContent(
 		},
 		async addNote(planId: string, taskId: string, body: string) {
 			const trimmed = body.trim();
-			if (trimmed === "") return;
-			state.noteDrafts[taskId] = "";
-			await changeNotes(
+			if (trimmed === "") return false;
+			const saved = await changeNotes(
 				() => addPlanNote({ plan_id: planId, task_id: taskId, body: trimmed }),
 				(note) => {
 					store.notes.set([...store.notes.value, note]);
 				},
 			);
+			if (saved) state.noteDrafts[taskId] = "";
+			return saved;
 		},
-		async editNote(noteId: string, body: string, version: string | null) {
-			const trimmed = body.trim();
+		async editNote() {
+			const edit = state.noteEdit;
+			if (edit === null) return;
+			const trimmed = edit.draft.trim();
 			if (trimmed === "") return;
-			const editing = state.editingNote;
-			state.editingNote = null;
-			state.editingVersion = null;
-			if (editing !== noteId) return;
-			await changeNotes(
+			const id = detailId();
+			if (id === null) return;
+
+			state.noteWrite = null;
+			const result = await versionedWrite(
 				() =>
 					editPlanNote({
-						note_id: noteId,
+						note_id: edit.noteId,
 						body: trimmed,
-						expected_edited_at: version,
+						expected_edited_at: edit.version,
 					}),
-				(note) => {
-					store.notes.set(
-						store.notes.value.map((item) =>
-							item.id === note.id ? note : item,
-						),
-					);
+				async () => {
+					const notes = await listPlanNotes({ plan_id: id });
+					store.notes.set(notes);
+					const fresh = notes.find((item) => item.id === edit.noteId);
+					if (fresh === undefined) throw new Error("note is gone");
+					return fresh;
 				},
 			);
+
+			if (result.kind === "ok") {
+				store.notes.set(
+					store.notes.value.map((item) =>
+						item.id === result.value.id ? result.value : item,
+					),
+				);
+				if (state.noteEdit?.noteId === edit.noteId) {
+					state.noteEdit = null;
+					state.noteWrite = null;
+				}
+				deps.onMutate?.();
+				return;
+			}
+			if (state.noteEdit?.noteId !== edit.noteId) return;
+			if (result.kind === "stale") {
+				state.noteEdit = {
+					...edit,
+					version: result.value.edited_at ?? result.value.created_at,
+				};
+				state.noteWrite = "stale";
+			} else {
+				state.noteWrite = "failed";
+			}
 		},
 		removeNote(noteId: string) {
 			return changeNotes(

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
 	import type { PlanWithCounts } from "#lib/api/plans/plans.ts";
+	import PlanFieldEditor from "#lib/components/plans/detail/PlanFieldEditor.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import type { PlanStore } from "#lib/state/plans/plans.svelte.ts";
-	import PlanFieldEditor from "#lib/components/plans/detail/PlanFieldEditor.svelte";
 
 	interface Props {
 		store: PlanStore;
@@ -18,8 +18,7 @@
 		field="key"
 		draft={store.fieldDraft}
 		saving={store.fieldSaving}
-		failed={store.fieldFailed}
-		conflict={store.fieldConflict}
+		write={store.fieldWrite}
 		oninput={(value) => store.setFieldDraft(value)}
 		onsave={() => void store.saveEdit()}
 		ondiscard={() => store.cancelEdit()}

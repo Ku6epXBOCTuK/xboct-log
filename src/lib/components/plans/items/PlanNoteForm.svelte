@@ -14,9 +14,8 @@
 	const body = $derived(store.noteDrafts[taskId] ?? "");
 	const empty = $derived(body.trim() === "");
 
-	function add(): void {
-		void store.addNote(planId, taskId, body);
-		open = false;
+	async function add(): Promise<void> {
+		if (await store.addNote(planId, taskId, body)) open = false;
 	}
 </script>
 
@@ -29,7 +28,9 @@
 			oninput={(event) => store.setNoteDraft(taskId, event.currentTarget.value)}
 		/>
 		<div class="note-actions">
-			<Button type="button" disabled={empty} onclick={add}>Add note</Button>
+			<Button type="button" disabled={empty} onclick={() => void add()}
+				>Add note</Button
+			>
 			<Button type="button" variant="ghost" onclick={() => (open = false)}>
 				Cancel
 			</Button>
