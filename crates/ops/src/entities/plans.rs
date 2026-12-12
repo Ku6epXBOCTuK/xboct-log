@@ -2,35 +2,16 @@ use crate::CommandOutcome;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    IdempotencyKey, OneOrList, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId, PlanOrder,
-    PlanPatch, PlanStatus, PlanWithCounts, Result, TaskKey, TaskList, TaskListEntry, TextRevision,
-    add_plan_items, add_plan_note, create_plan, delete_plan, delete_plan_note, edit_plan_note,
-    get_task, list_deleted_plan_notes, list_deleted_plans, list_plan_note_revisions,
-    list_plan_notes, list_plans, plan_counts, remove_plan_item, reorder_plan_items, require_plan,
-    resolve_plan_id, restore_plan, restore_plan_note, update_plan, validate_limit, validate_offset,
+    IdempotencyKey, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId, PlanPatch, PlanStatus,
+    PlanWithCounts, Result, TaskKey, TaskList, TextRevision, add_plan_items, add_plan_note,
+    create_plan, delete_plan, delete_plan_note, edit_plan_note, list_deleted_plan_notes,
+    list_plan_note_revisions, list_plan_notes, plan_counts, query_plan_items, query_plans,
+    remove_plan_item, reorder_plan_items, require_plan, resolve_plan_id, restore_plan,
+    restore_plan_note, update_plan,
 };
 
 use crate::framework::update_input;
 use crate::{Ctx, Items, Kind, Op};
-
-#[derive(Debug, Default, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct PlansListInput {
-    #[schemars(
-        description = "Include soft-deleted plans alongside active ones. By default they are hidden."
-    )]
-    pub include_deleted: Option<bool>,
-    #[schemars(description = "Return only soft-deleted plans. Overrides include_deleted.")]
-    pub deleted_only: Option<bool>,
-    #[schemars(
-        description = "Return only plans with these statuses. Accepts one status or a list."
-    )]
-    pub status: Option<OneOrList<PlanStatus>>,
-    #[schemars(
-        description = "Keep only plans whose name or short key contains this text, case-insensitively (e.g. q='roadmap', q='PL-1')."
-    )]
-    pub q: Option<String>,
-}
 
 pub struct PlansList;
 
@@ -40,43 +21,13 @@ impl Op for PlansList {
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 
-    type Input = PlansListInput;
+    type Input = xboct_log_core::PlanQuery;
     type Output = Items<PlanWithCounts>;
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let mut plans = if input.deleted_only == Some(true) {
-                list_deleted_plans(&ctx.db).await?
-            } else {
-                let mut plans = list_plans(&ctx.db).await?;
-                if input.include_deleted == Some(true) {
-                    plans.extend(list_deleted_plans(&ctx.db).await?);
-                }
-                plans
-            };
-            if let Some(status) = input.status {
-                let statuses = status.into_vec();
-                plans.retain(|plan| statuses.contains(&plan.status));
-            }
-            if let Some(q) = input.q {
-                let needle = q.trim().to_lowercase();
-                if !needle.is_empty() {
-                    plans.retain(|plan| {
-                        plan.name.to_lowercase().contains(&needle)
-                            || plan.key.to_lowercase().contains(&needle)
-                    });
-                }
-            }
-            plans.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
-            let counts = xboct_log_core::count_plan_items(&ctx.db).await?;
             Ok(Items {
-                items: plans
-                    .into_iter()
-                    .map(|plan| {
-                        let count = counts.get(&plan.id).copied().unwrap_or_default();
-                        PlanWithCounts::new(plan, count)
-                    })
-                    .collect(),
+                items: query_plans(&ctx.db, &input).await?,
             })
         })
         .await
@@ -345,25 +296,6 @@ impl Op for PlansItemsAdd {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PlanItemsListInput {
-    #[schemars(description = "Plan id: short key 'PL-1' (case-insensitive) or the full UUID.")]
-    pub plan_id: PlanIdRef,
-    #[serde(default)]
-    #[schemars(
-        description = "Return only unfinished tasks. Epics are hidden unless include_epics is true. Defaults to true."
-    )]
-    pub unfinished: Option<bool>,
-    #[serde(default)]
-    #[schemars(description = "Include epics in the result. Defaults to false.")]
-    pub include_epics: Option<bool>,
-    #[serde(default)]
-    pub limit: Option<u32>,
-    #[serde(default)]
-    pub offset: Option<u32>,
-}
-
 pub struct PlansItemsList;
 
 impl Op for PlansItemsList {
@@ -373,48 +305,11 @@ impl Op for PlansItemsList {
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 
-    type Input = PlanItemsListInput;
+    type Input = xboct_log_core::PlanItemsQuery;
     type Output = TaskList;
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async {
-            let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-            require_plan(&ctx.db, &plan_id).await?;
-            let order = PlanOrder::load(&ctx.db, &plan_id).await?;
-            let mut tasks = Vec::new();
-            for key in order.keys() {
-                let task = get_task(&ctx.db, key.as_str()).await?;
-                if (task.is_epic && input.include_epics != Some(true))
-                    || (input.unfinished != Some(false) && task.status.is_closed())
-                {
-                    continue;
-                }
-                tasks.push(TaskListEntry::Full(task));
-            }
-            let total = tasks.len() as i64;
-            let limit = validate_limit(input.limit.map(i64::from), 100, 1000)?.get();
-            let offset = validate_offset(input.offset.map(i64::from))?.get();
-            let page = tasks
-                .into_iter()
-                .skip(offset as usize)
-                .take(limit as usize)
-                .collect::<Vec<_>>();
-            let size = page.len();
-            let next_offset = if offset + (size as i64) < total {
-                Some(offset + size as i64)
-            } else {
-                None
-            };
-            Ok(TaskList {
-                items: page,
-                total,
-                offset,
-                size,
-                page_size: limit,
-                next_offset,
-            })
-        })
-        .await
+        crate::plain(async { query_plan_items(&ctx.db, &input).await }).await
     }
 }
 

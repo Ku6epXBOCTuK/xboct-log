@@ -1,11 +1,9 @@
-use std::collections::BTreeMap;
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, Row, sqlite::SqliteRow};
+use sqlx::{FromRow, QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 
 use crate::{
-    AppError, Db, Overlay, PlanId, PlanIdRef, PlanKey, Result, Status,
+    AppError, Db, Overlay, PlanId, PlanIdRef, PlanKey, Result,
     common::{NumberSequence, allocate_number_tx, bump_number_tx},
     fetch::{fetch_by_id, unexpected},
     require_version,
@@ -57,13 +55,6 @@ pub struct Plan {
 pub struct PlanCounts {
     pub tasks: i64,
     pub closed_tasks: i64,
-}
-
-#[derive(FromRow)]
-struct PlanCountRow {
-    plan_id: String,
-    tasks: i64,
-    closed_tasks: i64,
 }
 
 #[derive(FromRow)]
@@ -189,65 +180,16 @@ async fn require_plan_id(db: &Db, id: &PlanId) -> Result<Plan> {
         .ok_or_else(|| AppError::not_found(format!("plan {id} not found")))
 }
 
-pub async fn list_plans(db: &Db) -> Result<Vec<Plan>> {
-    let rows = sqlx::query_as::<_, Plan>(plan_row!(
-        " WHERE p.deleted_at IS NULL ORDER BY p.name, p.id"
-    ))
-    .fetch_all(db.pool())
-    .await?;
-    Ok(rows)
-}
-
-pub async fn list_deleted_plans(db: &Db) -> Result<Vec<Plan>> {
-    let rows = sqlx::query_as::<_, Plan>(plan_row!(
-        " WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC"
-    ))
-    .fetch_all(db.pool())
-    .await?;
-    Ok(rows)
-}
-
-pub async fn count_plan_items(db: &Db) -> Result<BTreeMap<PlanId, PlanCounts>> {
-    let rows: Vec<PlanCountRow> = sqlx::query_as(
-        "SELECT pm.plan_id,
-            SUM(CASE WHEN t.is_epic = 0 THEN 1 ELSE 0 END) AS tasks,
-            SUM(CASE WHEN t.is_epic = 0 AND t.status IN (?, ?) THEN 1 ELSE 0 END) AS closed_tasks
-         FROM plan_members pm
-         JOIN tasks t ON t.id = pm.task_id
-         WHERE t.deleted_at IS NULL
-         GROUP BY pm.plan_id",
-    )
-    .bind(Status::Done.as_str())
-    .bind(Status::Cancelled.as_str())
-    .fetch_all(db.pool())
-    .await?;
-    let mut counts = BTreeMap::new();
-    for row in rows {
-        counts.insert(
-            PlanId::parse(&row.plan_id)?,
-            PlanCounts {
-                tasks: row.tasks,
-                closed_tasks: row.closed_tasks,
-            },
-        );
-    }
-    Ok(counts)
-}
-
 pub async fn plan_counts(db: &Db, id: &PlanId) -> Result<PlanCounts> {
-    let row: PlanCountsRow = sqlx::query_as(
-        "SELECT
-            COALESCE(SUM(CASE WHEN t.is_epic = 0 THEN 1 ELSE 0 END), 0) AS tasks,
-            COALESCE(SUM(CASE WHEN t.is_epic = 0 AND t.status IN (?, ?) THEN 1 ELSE 0 END), 0) AS closed_tasks
-         FROM plan_members pm
-         JOIN tasks t ON t.id = pm.task_id
-         WHERE pm.plan_id = ? AND t.deleted_at IS NULL",
+    let mut qb = QueryBuilder::<Sqlite>::new("SELECT ");
+    query::push_counts(&mut qb);
+    qb.push(
+        " FROM plan_members pm JOIN tasks t ON t.id = pm.task_id
+         WHERE pm.plan_id = ",
     )
-    .bind(Status::Done.as_str())
-    .bind(Status::Cancelled.as_str())
-    .bind(id.as_str())
-    .fetch_one(db.pool())
-    .await?;
+    .push_bind(id.as_str())
+    .push(" AND t.deleted_at IS NULL");
+    let row: PlanCountsRow = qb.build_query_as().fetch_one(db.pool()).await?;
     Ok(PlanCounts {
         tasks: row.tasks,
         closed_tasks: row.closed_tasks,
@@ -419,3 +361,6 @@ pub use items::*;
 
 pub mod projection;
 pub use projection::*;
+
+pub mod query;
+pub use query::*;

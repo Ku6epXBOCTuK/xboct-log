@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ConflictReason, DocumentIdRef, TaskKey, TaskUuid, resolve_document_id};
+use crate::{ConflictReason, DocumentIdRef, TaskKey, TaskListEntry, TaskUuid, resolve_document_id};
 use xboct_log_test_support::scratch_dir;
 
 async fn resolve(db: &Db, raw: &str) -> Result<PlanId> {
@@ -34,7 +34,13 @@ async fn creates_updates_and_soft_deletes_a_plan() {
     assert_eq!(plan.description, "notes");
     assert_eq!(plan.status, PlanStatus::Backlog);
     assert!(plan.closed_at.is_none());
-    assert_eq!(list_plans(&db).await.expect("list").len(), 1);
+    assert_eq!(
+        query_plans(&db, &PlanQuery::default())
+            .await
+            .expect("list")
+            .len(),
+        1
+    );
 
     let fresh = update_plan(
         &db,
@@ -57,12 +63,46 @@ async fn creates_updates_and_soft_deletes_a_plan() {
     assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
 
     delete_plan(&db, &plan.id).await.expect("delete");
-    assert!(list_plans(&db).await.expect("list").is_empty());
-    assert_eq!(list_deleted_plans(&db).await.expect("deleted").len(), 1);
+    assert!(
+        query_plans(&db, &PlanQuery::default())
+            .await
+            .expect("list")
+            .is_empty()
+    );
+    assert_eq!(
+        query_plans(
+            &db,
+            &PlanQuery {
+                deleted_only: Some(true),
+                ..PlanQuery::default()
+            }
+        )
+        .await
+        .expect("deleted")
+        .len(),
+        1
+    );
 
     restore_plan(&db, &plan.id).await.expect("restore");
-    assert_eq!(list_plans(&db).await.expect("list").len(), 1);
-    assert!(list_deleted_plans(&db).await.expect("deleted").is_empty());
+    assert_eq!(
+        query_plans(&db, &PlanQuery::default())
+            .await
+            .expect("list")
+            .len(),
+        1
+    );
+    assert!(
+        query_plans(
+            &db,
+            &PlanQuery {
+                deleted_only: Some(true),
+                ..PlanQuery::default()
+            }
+        )
+        .await
+        .expect("deleted")
+        .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -143,13 +183,15 @@ async fn counts_tasks_and_epics_separately() {
     let counts = plan_counts(&db, &plan.id).await.expect("counts");
     assert_eq!(counts.tasks, 2);
     assert_eq!(counts.closed_tasks, 1);
-    assert_eq!(
-        count_plan_items(&db)
-            .await
-            .expect("all counts")
-            .get(&plan.id),
-        Some(&counts)
-    );
+    let listed = query_plans(&db, &PlanQuery::default())
+        .await
+        .expect("all plans");
+    let found = listed
+        .iter()
+        .find(|entry| entry.plan.id == plan.id)
+        .expect("listed plan");
+    assert_eq!(found.tasks_count, counts.tasks);
+    assert_eq!(found.closed_tasks_count, counts.closed_tasks);
 
     let empty = create_plan(&db, "Empty", "", PlanStatus::Backlog)
         .await
@@ -299,4 +341,294 @@ async fn plan_keys_are_accepted_everywhere() {
         .await
         .expect("next");
     assert_eq!(next.key, "PL-9");
+}
+
+#[tokio::test]
+async fn query_plans_filters_sorts_and_counts() {
+    let db = open().await;
+    let alpha = create_plan(&db, "Alpha", "", PlanStatus::Backlog)
+        .await
+        .expect("alpha");
+    create_plan(&db, "Beta", "", PlanStatus::Active)
+        .await
+        .expect("beta");
+    let gamma = create_plan(&db, "Gamma", "", PlanStatus::Done)
+        .await
+        .expect("gamma");
+    create_plan(&db, "Привет", "", PlanStatus::Cancelled)
+        .await
+        .expect("unicode");
+
+    fn names(plans: Vec<PlanWithCounts>) -> Vec<String> {
+        plans.into_iter().map(|entry| entry.plan.name).collect()
+    }
+
+    assert_eq!(
+        names(query_plans(&db, &PlanQuery::default()).await.expect("all")),
+        ["Alpha", "Beta", "Gamma", "Привет"]
+    );
+    assert_eq!(
+        names(
+            query_plans(
+                &db,
+                &PlanQuery {
+                    status: Some(crate::OneOrList::One(PlanStatus::Active)),
+                    ..PlanQuery::default()
+                }
+            )
+            .await
+            .expect("status")
+        ),
+        ["Beta"]
+    );
+    assert_eq!(
+        names(
+            query_plans(
+                &db,
+                &PlanQuery {
+                    status: Some(crate::OneOrList::Many(vec![
+                        PlanStatus::Backlog,
+                        PlanStatus::Active
+                    ])),
+                    ..PlanQuery::default()
+                }
+            )
+            .await
+            .expect("statuses")
+        ),
+        ["Alpha", "Beta"]
+    );
+    assert_eq!(
+        names(
+            query_plans(
+                &db,
+                &PlanQuery {
+                    q: Some("ПРИВЕТ".into()),
+                    ..PlanQuery::default()
+                }
+            )
+            .await
+            .expect("unicode q")
+        ),
+        ["Привет"]
+    );
+    assert_eq!(
+        names(
+            query_plans(
+                &db,
+                &PlanQuery {
+                    q: Some("pl-1".into()),
+                    ..PlanQuery::default()
+                }
+            )
+            .await
+            .expect("key q")
+        ),
+        ["Alpha"]
+    );
+    assert_eq!(
+        query_plans(
+            &db,
+            &PlanQuery {
+                q: Some("   ".into()),
+                ..PlanQuery::default()
+            }
+        )
+        .await
+        .expect("blank q")
+        .len(),
+        4
+    );
+    assert_eq!(
+        names(
+            query_plans(
+                &db,
+                &PlanQuery {
+                    q: Some("a".into()),
+                    status: Some(crate::OneOrList::One(PlanStatus::Active)),
+                    ..PlanQuery::default()
+                }
+            )
+            .await
+            .expect("combined")
+        ),
+        ["Beta"]
+    );
+
+    let task = TaskUuid::generate();
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, number, is_epic, title, status, priority, created_at, updated_at)
+         VALUES (?, 'log', 1, 0, 'task', 'done', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    )
+    .bind(task.as_str())
+    .execute(db.pool())
+    .await
+    .expect("task");
+    add_plan_items(&db, &alpha.id, &[TaskKey::from("LOG-1")])
+        .await
+        .expect("member");
+    let alpha = query_plans(
+        &db,
+        &PlanQuery {
+            q: Some("alpha".into()),
+            ..PlanQuery::default()
+        },
+    )
+    .await
+    .expect("counts")
+    .remove(0);
+    assert_eq!(alpha.tasks_count, 1);
+    assert_eq!(alpha.closed_tasks_count, 1);
+
+    delete_plan(&db, &gamma.id).await.expect("delete");
+    assert_eq!(
+        query_plans(&db, &PlanQuery::default())
+            .await
+            .expect("active")
+            .len(),
+        3
+    );
+    assert_eq!(
+        names(
+            query_plans(
+                &db,
+                &PlanQuery {
+                    include_deleted: Some(true),
+                    ..PlanQuery::default()
+                }
+            )
+            .await
+            .expect("with deleted")
+        ),
+        ["Alpha", "Beta", "Gamma", "Привет"]
+    );
+    assert_eq!(
+        names(
+            query_plans(
+                &db,
+                &PlanQuery {
+                    deleted_only: Some(true),
+                    ..PlanQuery::default()
+                }
+            )
+            .await
+            .expect("deleted only")
+        ),
+        ["Gamma"]
+    );
+}
+
+#[tokio::test]
+async fn query_plan_items_filters_and_pages_members() {
+    let db = open().await;
+    let plan = create_plan(&db, "Roadmap", "", PlanStatus::Active)
+        .await
+        .expect("plan");
+    let epic = TaskUuid::generate();
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, number, is_epic, title, status, priority, created_at, updated_at)
+         VALUES (?, 'log', 2, 1, 'epic', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    )
+    .bind(epic.as_str())
+    .execute(db.pool())
+    .await
+    .expect("epic");
+    let child = TaskUuid::generate();
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, number, is_epic, epic_id, title, status, priority, created_at, updated_at)
+         VALUES (?, 'log', 3, 0, ?, 'child', 'backlog', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    )
+    .bind(child.as_str())
+    .bind(epic.as_str())
+    .execute(db.pool())
+    .await
+    .expect("child");
+    let done = TaskUuid::generate();
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, number, is_epic, title, status, priority, created_at, updated_at)
+         VALUES (?, 'log', 4, 0, 'done', 'done', 'medium', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    )
+    .bind(done.as_str())
+    .execute(db.pool())
+    .await
+    .expect("done task");
+    add_plan_items(
+        &db,
+        &plan.id,
+        &[
+            TaskKey::from("LOG-2"),
+            TaskKey::from("LOG-3"),
+            TaskKey::from("LOG-4"),
+        ],
+    )
+    .await
+    .expect("members");
+
+    fn query(plan_id: &PlanId) -> PlanItemsQuery {
+        PlanItemsQuery {
+            plan_id: PlanIdRef::from(plan_id.clone()),
+            unfinished: None,
+            include_epics: None,
+            limit: None,
+            offset: None,
+        }
+    }
+    fn keys(list: &crate::TaskList) -> Vec<String> {
+        list.items
+            .iter()
+            .map(|item| match item {
+                TaskListEntry::Full(task) => task.id.to_string(),
+                TaskListEntry::Projected(view) => view.id.to_string(),
+            })
+            .collect()
+    }
+
+    let default = query_plan_items(&db, &query(&plan.id))
+        .await
+        .expect("default");
+    assert_eq!(keys(&default), ["LOG-3"]);
+    assert_eq!(default.total, 1);
+    assert_eq!(default.next_offset, None);
+
+    let full = query_plan_items(
+        &db,
+        &PlanItemsQuery {
+            unfinished: Some(false),
+            include_epics: Some(true),
+            ..query(&plan.id)
+        },
+    )
+    .await
+    .expect("full");
+    assert_eq!(full.total, 3);
+    assert!(keys(&full).contains(&"LOG-2".to_string()));
+    assert!(keys(&full).contains(&"LOG-4".to_string()));
+
+    let first_page = query_plan_items(
+        &db,
+        &PlanItemsQuery {
+            unfinished: Some(false),
+            include_epics: Some(true),
+            limit: Some(2),
+            ..query(&plan.id)
+        },
+    )
+    .await
+    .expect("first page");
+    assert_eq!(first_page.size, 2);
+    assert_eq!(first_page.next_offset, Some(2));
+
+    let last_page = query_plan_items(
+        &db,
+        &PlanItemsQuery {
+            unfinished: Some(false),
+            include_epics: Some(true),
+            offset: Some(2),
+            ..query(&plan.id)
+        },
+    )
+    .await
+    .expect("last page");
+    assert_eq!(last_page.size, 1);
+    assert_eq!(last_page.next_offset, None);
 }

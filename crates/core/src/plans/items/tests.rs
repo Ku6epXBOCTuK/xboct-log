@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
-    ConflictReason, PlanStatus, TaskUuid, create_plan, delete_plan, list_plans, restore_plan,
+    ConflictReason, PlanQuery, PlanStatus, TaskUuid, create_plan, delete_plan, query_plans,
+    restore_plan,
 };
 
 async fn open() -> Db {
@@ -250,7 +251,12 @@ async fn epic_children_join_the_plan_and_a_new_child_appears_without_a_new_root(
     );
 
     delete_plan(&db, &plan.id).await.expect("delete plan");
-    assert!(list_plans(&db).await.expect("plans").is_empty());
+    assert!(
+        query_plans(&db, &PlanQuery::default())
+            .await
+            .expect("plans")
+            .is_empty()
+    );
     assert_eq!(
         list_plan_items(&db, &plan.id).await.expect("items").len(),
         3

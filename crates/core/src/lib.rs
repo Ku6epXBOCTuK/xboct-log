@@ -93,9 +93,9 @@ pub use plans::items::{
     list_plan_roots, remove_plan_item, reorder_plan_items, restore_plan_note,
 };
 pub use plans::{
-    Plan, PlanCounts, PlanOrder, PlanPatch, PlanRef, PlanStatus, PlanWithCounts, count_plan_items,
-    create_plan, delete_plan, get_plan, get_plan_by_key, list_deleted_plans, list_plans,
-    plan_counts, require_plan, resolve_plan_id, restore_plan, update_plan,
+    Plan, PlanCounts, PlanItemsQuery, PlanOrder, PlanPatch, PlanQuery, PlanRef, PlanStatus,
+    PlanWithCounts, create_plan, delete_plan, get_plan, get_plan_by_key, plan_counts,
+    query_plan_items, query_plans, require_plan, resolve_plan_id, restore_plan, update_plan,
 };
 pub use projects::{
     INBOX_PROJECT_ID, INBOX_PROJECT_PREFIX, NewProject, Project, ProjectDetails, ProjectPatch,
