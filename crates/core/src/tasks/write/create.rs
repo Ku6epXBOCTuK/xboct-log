@@ -42,7 +42,7 @@ pub async fn prepare_task(db: &Db, input: &NewTask) -> Result<PreparedTask> {
     let is_epic = input.is_epic == Some(true);
 
     let tags = normalize_tags(input.tags.as_deref());
-    crate::tags::validate_tags(db, &tags).await?;
+    let tags = crate::tags::assign_tags(db, &tags).await?;
     let (code_path, code_symbol) = normalize_code_ref(
         input.code_path.as_ref().and_then(|value| value.as_deref()),
         input

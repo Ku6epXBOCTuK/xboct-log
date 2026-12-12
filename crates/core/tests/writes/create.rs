@@ -45,21 +45,6 @@ async fn rejects_the_same_inputs_as_node() {
     .expect_err("title");
     assert_eq!(missing_title.message(), "task title is required");
 
-    let unknown_tag = create_task(
-        &db,
-        std::path::Path::new(""),
-        new_task(json!({"project_id": "log", "title": "x", "tags": ["nope"]})),
-    )
-    .await
-    .expect_err("tag");
-    let message = unknown_tag.message();
-    assert!(message.starts_with("unknown tag(s): nope."), "{message}");
-    assert!(message.contains("bug (0), docs (0) (2 total)"), "{message}");
-    assert!(
-        message.contains("tags_create {name: \"nope\"}"),
-        "{message}"
-    );
-
     let bad_due = create_task(
         &db,
         std::path::Path::new(""),
@@ -116,29 +101,47 @@ async fn treats_a_blank_due_date_as_no_date_in_both_write_paths() {
 }
 
 #[tokio::test]
-async fn suggests_an_existing_tag_for_a_near_miss() {
+async fn creates_a_new_tag_with_the_task() {
+    let db = open().await;
+    let created = jsonv(
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": "x", "tags": ["perf"]})),
+        )
+        .await
+        .expect("create"),
+    );
+    assert_eq!(created["tags"], json!(["perf"]));
+    let dictionary = xboct_log_core::list_dictionary(&db)
+        .await
+        .expect("dictionary");
+    assert!(dictionary.iter().any(|tag| tag.tag.as_str() == "perf"));
+}
+
+#[tokio::test]
+async fn assigns_a_near_miss_to_the_existing_tag() {
     let db = open().await;
     sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES ('tests', 0, '2026-01-01T00:00:00.000Z')")
         .execute(db.pool())
         .await
         .expect("tag");
 
-    let error = create_task(
-        &db,
-        std::path::Path::new(""),
-        new_task(json!({"project_id": "log", "title": "x", "tags": ["test"]})),
-    )
-    .await
-    .expect_err("tag");
-    let message = error.message();
-    assert!(
-        message.contains("Did you mean 'tests' for 'test'?"),
-        "{message}"
+    let created = jsonv(
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": "x", "tags": ["test"]})),
+        )
+        .await
+        .expect("create"),
     );
-    assert!(
-        message.contains("tags_create {name: \"test\"}"),
-        "{message}"
-    );
+    assert_eq!(created["tags"], json!(["tests"]));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM tags WHERE name = 'test'")
+        .fetch_one(db.pool())
+        .await
+        .expect("count");
+    assert_eq!(count, 0);
 }
 
 #[tokio::test]

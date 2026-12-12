@@ -13,5 +13,5 @@ set to true when its result came from a previous call. Returns:
 the id of the created task (null for a failed item). Each successful item also
 has replayed set to true when its result came from a previous call. changes is
 empty for a created task, released is empty when nothing was released. Every
-item carries its own warnings array. Tags are optional. {{rule:tags}} An unknown
-tag fails that item and leaves the others untouched. {{rule:plan-names}}
+item carries its own warnings array. Tags are optional. {{rule:tags}}
+{{rule:plan-names}}

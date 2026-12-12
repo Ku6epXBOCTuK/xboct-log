@@ -85,7 +85,7 @@ async fn backup_returns_the_snapshot_path_and_replaces_it() {
 
 #[tokio::test]
 async fn serves_every_operation_over_rest() {
-    let app = test_app().await;
+    let app = test_migrated_app().await;
 
     let (status, _, body) = app.post_json("/api/tags_dictionary", "", None).await;
     assert_eq!(status, StatusCode::OK);
@@ -101,6 +101,17 @@ async fn serves_every_operation_over_rest() {
 
     let (_, _, body) = app.post_json("/api/tags_dictionary", "", None).await;
     assert_eq!(body, br#"{"items":["api"]}"#);
+
+    let (status, _, _) = app
+        .post_json(
+            "/api/tags_update",
+            r#"{"name":"api","patch":{"archived":true}}"#,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, _, body) = app.post_json("/api/tags_dictionary", "", None).await;
+    assert_eq!(body, br#"{"items":[]}"#);
 
     app.stop().await;
 }

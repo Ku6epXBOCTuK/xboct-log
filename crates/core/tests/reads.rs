@@ -1,8 +1,8 @@
 use serde_json::{Value, json};
 use xboct_log_core::{
     AppErrorKind, Db, NewTask, SearchTerm, TaskFilters, TaskKey, TaskListEntry, TaskPatch,
-    TaskUpdate, create_task, delete_task, get_task, get_tasks_by_ids, list_revisions, list_tasks,
-    parse_search_query, task_options, task_stats, update_task,
+    TaskUpdate, create_task, delete_task, get_task, get_tasks_by_ids, list_dictionary,
+    list_revisions, list_tasks, parse_search_query, task_options, task_stats, update_task,
 };
 
 trait AsJson {
@@ -255,4 +255,38 @@ async fn unknown_task_enums_are_read_errors() {
 
     let error = task_stats(&db).await.unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::Unexpected);
+}
+
+#[tokio::test]
+async fn dictionary_lists_active_tags_by_usage() {
+    let db = database().await;
+    for title in ["a", "b"] {
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title, "tags": ["beta"]})),
+        )
+        .await
+        .expect("beta task");
+    }
+    for (title, tag) in [("c", "alpha"), ("d", "gamma")] {
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title, "tags": [tag]})),
+        )
+        .await
+        .expect("task");
+    }
+    sqlx::query("UPDATE tags SET archived = 1 WHERE name = 'alpha'")
+        .execute(db.pool())
+        .await
+        .expect("archive");
+
+    let items = list_dictionary(&db).await.expect("dictionary");
+    let listed: Vec<(&str, i64)> = items
+        .iter()
+        .map(|tag| (tag.tag.as_str(), tag.count))
+        .collect();
+    assert_eq!(listed, vec![("beta", 2), ("gamma", 1)]);
 }

@@ -6,7 +6,7 @@ mod generated_docs {
 
 pub const INSTRUCTIONS_BASE: &str = generated_docs::INSTRUCTIONS;
 
-const TAGS_HINT_TEMPLATE: &str = "Active tags ({{count}}): {{names}}. Create a genuinely new one with tags_create {{name: \"...\"}} first, then retry the call.";
+const TAGS_HINT_TEMPLATE: &str = "Active tags ({{total}}): {{names}}. A new name is created with the task. Prefer a tag from the list.";
 
 pub fn tool_doc(name: &str) -> ToolDoc {
     match name {
@@ -38,15 +38,13 @@ pub fn render_tool_doc(doc: ToolDoc, tags_hint: &str) -> String {
 }
 
 pub async fn active_tags_hint(db: &Db) -> Result<String, AppError> {
-    let mut names: Vec<String> = list_dictionary(db)
+    let names: Vec<String> = list_dictionary(db)
         .await?
         .into_iter()
-        .filter(|tag| !tag.archived)
-        .map(|tag| tag.name.into_string())
+        .map(|tag| format!("{} ({})", tag.tag.as_str(), tag.count))
         .collect();
-    names.sort();
     Ok(TAGS_HINT_TEMPLATE
-        .replace("{{count}}", &names.len().to_string())
+        .replace("{{total}}", &names.len().to_string())
         .replace("{{names}}", &names.join(", ")))
 }
 

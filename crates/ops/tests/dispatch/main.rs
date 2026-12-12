@@ -32,4 +32,5 @@ mod idempotency;
 mod pagination;
 mod patch;
 mod routing;
+mod tags;
 mod validation;

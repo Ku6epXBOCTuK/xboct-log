@@ -119,6 +119,34 @@ export async function run({ client, data, check }) {
 		);
 		assert.ok(result.items.includes("e2e-renamed"));
 	});
+	await check("a new tag is created with the task in one call", async () => {
+		const made = ok(
+			await client.callTool("tasks_create", {
+				project_id: e2eId,
+				title: "Tagged in one call",
+				tags: ["e2e-fresh"],
+			}),
+			"tasks_create with a new tag",
+		);
+		assert.deepEqual(made.tags, ["e2e-fresh"]);
+		ok(
+			await client.callTool("tags_update", {
+				name: "e2e-fresh",
+				patch: { archived: true },
+			}),
+			"archive the new tag",
+		);
+		const dictionary = ok(
+			await client.callTool("tags_dictionary", {}),
+			"tags_dictionary after archive",
+		);
+		assert.ok(!dictionary.items.includes("e2e-fresh"));
+		const task = ok(
+			await client.callTool("tasks_get", { task_id: idOf(made) }),
+			"tasks_get tagged",
+		);
+		assert.deepEqual(task.tags, ["e2e-fresh"]);
+	});
 	await check("projects_get", async () => {
 		const project = ok(
 			await client.callTool("projects_get", { project_id: e2eId }),

@@ -83,8 +83,7 @@ impl Op for TagsDictionary {
             let items = list_dictionary(&ctx.db)
                 .await?
                 .into_iter()
-                .filter(|tag| !tag.archived)
-                .map(|tag| tag.name)
+                .map(|tag| tag.tag)
                 .collect();
             Ok(DictionaryOutput { items })
         })

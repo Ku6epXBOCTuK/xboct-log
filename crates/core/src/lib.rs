@@ -123,9 +123,9 @@ pub use scopes::{
 };
 pub use shape::{DataShape, MIN_GROUP, ShapeFact, data_shape};
 pub use tags::{
-    TAG_NAME_MAX_LENGTH, TagCount, TagInventoryEntry, TagQuery, TagRecord, ensure_tag, get_tag,
-    list_dictionary, list_tag_inventory, list_tags, normalize_tag_name, rename_tag,
-    set_tag_archived, tag_name_error, validate_tags,
+    TAG_NAME_MAX_LENGTH, TagCount, TagInventoryEntry, TagQuery, TagRecord, assign_tags, ensure_tag,
+    get_tag, list_dictionary, list_tag_inventory, list_tags, normalize_tag_name, rename_tag,
+    set_tag_archived, tag_name_error,
 };
 pub use tasks::{
     BlockingInfo, Closed, ClosedReason, Created, Deleted, EpicSummary, Estimate, FieldDelta,

@@ -221,8 +221,7 @@ pub async fn update_task_detailed(
     }
     if let Some(tags) = &patch.tags {
         let tags = normalize_tags(Some(tags));
-        crate::tags::validate_tags(db, &tags).await?;
-        next.tags = tags;
+        next.tags = crate::tags::assign_tags(db, &tags).await?;
     }
 
     let description_changed = TaskColumns::diff(&before, &next).description_changed;

@@ -1,7 +1,5 @@
 use schemars::JsonSchema;
 
-use std::collections::BTreeMap;
-
 use serde::Serialize;
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
@@ -105,12 +103,28 @@ pub async fn get_tag(db: &Db, raw: &str) -> Result<Option<TagRecord>> {
     .await
 }
 
-pub async fn list_dictionary(db: &Db) -> Result<Vec<TagRecord>> {
-    let rows =
-        sqlx::query_as::<_, TagRecord>("SELECT name, archived, created_at FROM tags ORDER BY name")
-            .fetch_all(db.pool())
-            .await?;
-    Ok(rows)
+pub async fn list_dictionary(db: &Db) -> Result<Vec<TagCount>> {
+    let active = serde_json::to_string(&Status::ACTIVE.map(Status::as_str))?;
+    let rows = sqlx::query_as::<_, TagCountRow>(
+        "SELECT tags.name AS tag, COUNT(tasks.id) AS count,
+            SUM(CASE WHEN tasks.status IN (SELECT value FROM json_each(?)) THEN 1 ELSE 0 END) AS active
+         FROM tags
+         LEFT JOIN task_tags tt ON tt.tag = tags.name
+         LEFT JOIN tasks ON tasks.id = tt.task_id AND tasks.deleted_at IS NULL
+         WHERE tags.archived = 0
+         GROUP BY tags.name ORDER BY count DESC, tag ASC",
+    )
+    .bind(active)
+    .fetch_all(db.pool())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| TagCount {
+            tag: TagName::new(row.tag),
+            count: row.count,
+            active: row.active,
+        })
+        .collect())
 }
 
 pub async fn list_tags(db: &Db, query: &TagQuery) -> Result<Vec<TagCount>> {
@@ -277,71 +291,27 @@ pub async fn rename_tag(db: &Db, raw: &str, raw_next: &str) -> Result<TagRecord>
     })
 }
 
-pub async fn validate_tags(db: &Db, tags: &[TagName]) -> Result<()> {
+pub async fn assign_tags(db: &Db, tags: &[TagName]) -> Result<Vec<TagName>> {
     if tags.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let dictionary = list_dictionary(db).await?;
-    let active: Vec<&str> = dictionary
-        .iter()
-        .filter(|tag| !tag.archived)
-        .map(|tag| tag.name.as_str())
-        .collect();
-    let unknown: Vec<&str> = tags
-        .iter()
-        .map(TagName::as_str)
-        .filter(|tag| !active.contains(tag))
-        .collect();
-    if unknown.is_empty() {
-        return Ok(());
+    let active: Vec<&str> = dictionary.iter().map(|tag| tag.tag.as_str()).collect();
+    let mut assigned: Vec<TagName> = Vec::with_capacity(tags.len());
+    for tag in tags {
+        let name = TagName::normalized(tag.as_str());
+        if let Some(message) = tag_name_error(name.as_str()) {
+            return Err(AppError::validation(message));
+        }
+        let resolved = close_tag(name.as_str(), &active)
+            .map(str::to_string)
+            .unwrap_or_else(|| name.into_string());
+        let record = ensure_tag(db, &resolved).await?;
+        if !assigned.contains(&record.name) {
+            assigned.push(record.name);
+        }
     }
-
-    let archived: Vec<&str> = unknown
-        .iter()
-        .copied()
-        .filter(|tag| {
-            dictionary
-                .iter()
-                .any(|entry| entry.name.as_str() == *tag && entry.archived)
-        })
-        .collect();
-
-    let usage_entries = list_tags(db, &TagQuery::default()).await?;
-    let usage: BTreeMap<&str, i64> = usage_entries
-        .iter()
-        .map(|entry| (entry.tag.as_str(), entry.count))
-        .collect();
-
-    let options = active
-        .iter()
-        .map(|name| format!("{name} ({})", usage.get(name).copied().unwrap_or(0)))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let hints = unknown
-        .iter()
-        .filter_map(|name| {
-            close_tag(name, &active).map(|match_| format!(" Did you mean '{match_}' for '{name}'?"))
-        })
-        .collect::<String>();
-    let next_steps = unknown
-        .iter()
-        .map(|name| format!("tags_create {{name: \"{name}\"}}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let archived_part = if archived.is_empty() {
-        String::new()
-    } else {
-        format!(
-            " Archived: {} - restore with tags_update {{name, patch:{{archived:false}}}} or pick another.",
-            archived.join(", ")
-        )
-    };
-
-    Err(AppError::validation(format!(
-        "unknown tag(s): {}.{hints} Existing tags: {options} ({} total). Add a genuinely new tag with {next_steps}, then retry the call.{archived_part}",
-        unknown.join(", "),
-        active.len()
-    )))
+    Ok(assigned)
 }
 
 fn close_tag<'a>(name: &str, active: &'a [&str]) -> Option<&'a str> {

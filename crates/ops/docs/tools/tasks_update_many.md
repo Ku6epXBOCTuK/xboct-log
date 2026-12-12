@@ -13,5 +13,4 @@ finish them with tasks_close or tasks_update status 'done'. Returns:
 {{rule:batch-result}}, where index is the position in the request list and id is
 the id of the task. released lists cascaded status changes of downstream tasks
 and is empty when nothing changed. Every successful item carries its own
-warnings array. An unknown tag fails that item only. {{rule:tags}}
-{{rule:plan-names}}
+warnings array. {{rule:tags}} {{rule:plan-names}}

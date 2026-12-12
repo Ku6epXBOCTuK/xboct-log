@@ -115,7 +115,7 @@ fn instructions_cover_every_tool_and_everyday_arguments() {
     let text = mcp_text::build_instructions(
         &tool_names(),
         &everyday_arguments(),
-        "Active tags (1): demo. Create a genuinely new one with tags_create {name: \"...\"} first, then retry the call.",
+        "Active tags (1): demo (0). A new name is created with the task. Prefer a tag from the list.",
     );
     assert!(text.contains("Active tags (1): demo"), "{text}");
     for info in metadata().into_iter().filter(|info| info.mcp) {
@@ -160,6 +160,10 @@ async fn tag_dictionary_reaches_tool_descriptions_and_instructions() {
         .execute(backlog.db.pool())
         .await
         .unwrap();
+    sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES ('old', 1, '2026-01-01T00:00:00.000Z')")
+        .execute(backlog.db.pool())
+        .await
+        .unwrap();
 
     let listed = tools(&backlog.db).await.unwrap();
     let create = listed
@@ -168,9 +172,10 @@ async fn tag_dictionary_reaches_tool_descriptions_and_instructions() {
         .unwrap();
     let description = create.description.as_deref().unwrap_or_default();
     assert!(
-        description.contains("Active tags (1): refactor"),
+        description.contains("Active tags (1): refactor (0)"),
         "{description}"
     );
+    assert!(!description.contains("old (0)"), "{description}");
 
     let (_, _, result) = backlog
         .call_named(
@@ -184,13 +189,15 @@ async fn tag_dictionary_reaches_tool_descriptions_and_instructions() {
         .unwrap_or_default()
         .to_string();
     assert!(
-        description.contains("Active tags (1): refactor"),
+        description.contains("Active tags (1): refactor (0)"),
         "{description}"
     );
+    assert!(!description.contains("old (0)"), "{description}");
 
     let hint = mcp_text::active_tags_hint(&backlog.db).await.unwrap();
     let text = mcp_text::build_instructions(&tool_names(), &everyday_arguments(), &hint);
-    assert!(text.contains("Active tags (1): refactor"), "{text}");
+    assert!(text.contains("Active tags (1): refactor (0)"), "{text}");
+    assert!(!text.contains("old (0)"), "{text}");
 }
 
 #[tokio::test]
