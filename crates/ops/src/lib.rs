@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod batch;
 mod effects;
 pub mod entities;
 mod framework;

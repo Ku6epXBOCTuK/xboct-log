@@ -152,29 +152,50 @@ pub struct Tx {
     inner: Transaction<'static, Sqlite>,
 }
 
+macro_rules! item_savepoint {
+    () => {
+        "call_item"
+    };
+}
+
+const SAVEPOINT_SQL: &str = concat!("SAVEPOINT ", item_savepoint!());
+const RELEASE_SAVEPOINT_SQL: &str = concat!("RELEASE SAVEPOINT ", item_savepoint!());
+const ROLLBACK_SAVEPOINT_SQL: &str = concat!("ROLLBACK TO SAVEPOINT ", item_savepoint!());
+
 impl Tx {
-    pub async fn savepoint(&mut self) -> Result<()> {
-        sqlx::query("SAVEPOINT call_item")
-            .execute(&mut **self)
-            .await?;
-        Ok(())
-    }
-
-    pub async fn rollback_savepoint(&mut self) -> Result<()> {
-        sqlx::query("ROLLBACK TO SAVEPOINT call_item")
-            .execute(&mut **self)
-            .await?;
-        sqlx::query("RELEASE SAVEPOINT call_item")
-            .execute(&mut **self)
-            .await?;
-        Ok(())
-    }
-
-    pub async fn release_savepoint(&mut self) -> Result<()> {
-        sqlx::query("RELEASE SAVEPOINT call_item")
-            .execute(&mut **self)
-            .await?;
-        Ok(())
+    pub async fn map_items<I, T, E, S: ?Sized, F>(
+        &mut self,
+        items: I,
+        state: &S,
+        mut f: F,
+    ) -> Result<Vec<Result<T, E>>>
+    where
+        I: IntoIterator,
+        F: AsyncFnMut(&mut Tx, usize, I::Item, &S) -> Result<T, E>,
+    {
+        let mut results = Vec::new();
+        for (index, item) in items.into_iter().enumerate() {
+            sqlx::query(SAVEPOINT_SQL).execute(&mut **self).await?;
+            let result = f(self, index, item, state).await;
+            match result {
+                Ok(value) => {
+                    sqlx::query(RELEASE_SAVEPOINT_SQL)
+                        .execute(&mut **self)
+                        .await?;
+                    results.push(Ok(value));
+                }
+                Err(error) => {
+                    sqlx::query(ROLLBACK_SAVEPOINT_SQL)
+                        .execute(&mut **self)
+                        .await?;
+                    sqlx::query(RELEASE_SAVEPOINT_SQL)
+                        .execute(&mut **self)
+                        .await?;
+                    results.push(Err(error));
+                }
+            }
+        }
+        Ok(results)
     }
 
     pub async fn commit(self) -> Result<()> {
@@ -221,6 +242,41 @@ mod tests {
             .fetch_one(db.pool())
             .await
             .unwrap()
+    }
+
+    async fn write_note(tx: &mut Tx, index: usize, body: &str, _: &()) -> Result<()> {
+        sqlx::query("INSERT INTO notes (id, body) VALUES (?, ?)")
+            .bind(index as i64)
+            .bind(body)
+            .execute(&mut **tx)
+            .await
+            .map_err(|error| AppError::unexpected(error.to_string()))?;
+        if index == 1 {
+            return Err(AppError::unexpected("fail after write"));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn map_items_rolls_back_only_the_failing_item() {
+        let db = memory_db().await;
+        let mut tx = db.begin().await.unwrap();
+        let results = tx
+            .map_items(["first", "second", "third"], &(), write_note)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        assert_eq!(results.len(), 3);
+        assert!(results[0].is_ok());
+        assert!(results[1].is_err());
+        assert!(results[2].is_ok());
+        assert_eq!(note_count(&db).await, 2);
+        let bodies: Vec<String> = sqlx::query_scalar("SELECT body FROM notes ORDER BY id")
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(bodies, ["first", "third"]);
     }
 
     fn scratch_dir() -> std::path::PathBuf {

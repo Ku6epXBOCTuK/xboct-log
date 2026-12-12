@@ -2,7 +2,7 @@ pub use xboct_log_core::effects::*;
 
 use xboct_log_core::ActivityEntry;
 
-use crate::entities::tasks::{BatchItem, BatchOk};
+use crate::batch::{BatchItem, BatchOk};
 
 pub fn batch_entries<F>(items: &[BatchItem], fields: F) -> Vec<ActivityEntry>
 where

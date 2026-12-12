@@ -1,6 +1,67 @@
+use std::path::Path;
+
 use super::*;
 use crate::CommandOutcome;
 use crate::key_for_prepared;
+use xboct_log_core::Tx;
+
+async fn create_item(
+    tx: &mut Tx,
+    index: usize,
+    task: NewTask,
+    media_dir: &Path,
+) -> Result<BatchOk, ItemError> {
+    let created = create_task(&mut *tx, media_dir, task)
+        .await
+        .map_err(|error| ItemError { id: None, error })?;
+    let changes = crate::effects::creation_changes(&created.task);
+    Ok(created_ok(index, created, changes))
+}
+
+async fn update_task_item(
+    tx: &mut Tx,
+    index: usize,
+    item: UpdateInput,
+    _: &(),
+) -> Result<BatchOk, ItemError> {
+    let (task_id, command) = item.into_parts();
+    let id = task_id.to_string();
+    let outcome = xboct_log_core::update_task_detailed(&mut *tx, &task_id, command)
+        .await
+        .map_err(|error| ItemError {
+            id: Some(id.clone()),
+            error,
+        })?;
+    let warnings = warnings_for(&mut *tx, &outcome.task)
+        .await
+        .map_err(|error| ItemError {
+            id: Some(id.clone()),
+            error,
+        })?;
+    Ok(updated_ok(index, &id, outcome, warnings))
+}
+
+async fn close_task_item(
+    tx: &mut Tx,
+    index: usize,
+    item: CloseInput,
+    _: &(),
+) -> Result<BatchOk, ItemError> {
+    let id = item.task_id.to_string();
+    let outcome = close_task_detailed(&mut *tx, &item.task_id, item.reason)
+        .await
+        .map_err(|error| ItemError {
+            id: Some(id.clone()),
+            error,
+        })?;
+    let warnings = warnings_for(&mut *tx, &outcome.task)
+        .await
+        .map_err(|error| ItemError {
+            id: Some(id.clone()),
+            error,
+        })?;
+    Ok(updated_ok(index, &id, outcome, warnings))
+}
 
 pub struct TasksCreateMany;
 
@@ -42,34 +103,14 @@ impl Op for TasksCreateMany {
         let media_dir = ctx.config.resolved_media_dir();
         crate::change_with(
             async {
-                validate_items(input.items.len())?;
-                let mut items = Vec::with_capacity(input.items.len());
-                for (index, task) in input.items.into_iter().enumerate() {
-                    ctx.tx()?.savepoint().await?;
-                    match create_task(&mut *ctx, &media_dir, task).await {
-                        Ok(created) => {
-                            ctx.tx()?.release_savepoint().await?;
-                            let changes = crate::effects::creation_changes(&created.task);
-                            items.push(BatchItem::Ok(Box::new(BatchOk {
-                                index,
-                                id: Some(created.task.id.to_string()),
-                                ok: true,
-                                task: created.task,
-                                changes,
-                                released: created.released,
-                                warnings: created.warnings,
-                                attachments: created.attachments,
-                                closed_epic: None,
-                                reopened_epic: None,
-                            })))
-                        }
-                        Err(error) => {
-                            ctx.tx()?.rollback_savepoint().await?;
-                            items.push(batch_error(index, None, &error));
-                        }
-                    }
-                }
-                Ok(summary(items))
+                run_items(
+                    ctx,
+                    input.items.len(),
+                    input.items,
+                    media_dir.as_path(),
+                    create_item,
+                )
+                .await
             },
             move |output| {
                 let __entries = crate::effects::batch_entries(&output.items, |item| {
@@ -105,29 +146,7 @@ impl Op for TasksUpdateMany {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async {
-                validate_items(input.items.len())?;
-                let mut items = Vec::with_capacity(input.items.len());
-                for (index, item) in input.items.into_iter().enumerate() {
-                    let (task_id, command) = item.into_parts();
-                    let id = task_id.to_string();
-                    ctx.tx()?.savepoint().await?;
-                    let result =
-                        xboct_log_core::update_task_detailed(&mut *ctx, &task_id, command).await;
-                    match result {
-                        Ok(outcome) => {
-                            ctx.tx()?.release_savepoint().await?;
-                            let warnings = warnings_for(&mut *ctx, &outcome.task).await?;
-                            items.push(update_item(index, &id, outcome, warnings));
-                        }
-                        Err(error) => {
-                            ctx.tx()?.rollback_savepoint().await?;
-                            items.push(batch_error(index, Some(&id), &error));
-                        }
-                    }
-                }
-                Ok(summary(items))
-            },
+            async { run_items(ctx, input.items.len(), input.items, &(), update_task_item).await },
             move |output| {
                 let __entries = crate::effects::batch_entries(&output.items, |item| {
                     crate::effects::change_fields(&item.changes)
@@ -163,26 +182,7 @@ impl Op for TasksCloseMany {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async {
-                validate_items(input.items.len())?;
-                let mut items = Vec::with_capacity(input.items.len());
-                for (index, item) in input.items.into_iter().enumerate() {
-                    let id = item.task_id.to_string();
-                    ctx.tx()?.savepoint().await?;
-                    match close_task_detailed(&mut *ctx, &item.task_id, item.reason).await {
-                        Ok(outcome) => {
-                            ctx.tx()?.release_savepoint().await?;
-                            let warnings = warnings_for(&mut *ctx, &outcome.task).await?;
-                            items.push(update_item(index, &id, outcome, warnings));
-                        }
-                        Err(error) => {
-                            ctx.tx()?.rollback_savepoint().await?;
-                            items.push(batch_error(index, Some(&id), &error));
-                        }
-                    }
-                }
-                Ok(summary(items))
-            },
+            async { run_items(ctx, input.items.len(), input.items, &(), close_task_item).await },
             move |output| {
                 let __entries = crate::effects::batch_entries(&output.items, |_| {
                     crate::effects::strings(&["status", "closed_reason"])

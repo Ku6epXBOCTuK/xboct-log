@@ -2,12 +2,34 @@ use crate::CommandOutcome;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use xboct_log_core::{
-    AppError, ClosedReason, Entity, Result, TaskKey, close_task_detailed, project_by_repo,
+    AppError, ClosedReason, Entity, Result, TaskKey, Tx, close_task_detailed, project_by_repo,
     require_repo, warnings_for,
 };
 
-use crate::entities::tasks::{BatchSummary, batch_error, summary, update_item, validate_items};
+use crate::batch::{BatchOk, BatchSummary, ItemError, run_items, updated_ok, validate_items};
 use crate::{Kind, Op};
+
+async fn hook_close_item(
+    tx: &mut Tx,
+    index: usize,
+    key: TaskKey,
+    reason: &ClosedReason,
+) -> Result<BatchOk, ItemError> {
+    let id = key.to_string();
+    let outcome = close_task_detailed(&mut *tx, &key, *reason)
+        .await
+        .map_err(|error| ItemError {
+            id: Some(id.clone()),
+            error,
+        })?;
+    let warnings = warnings_for(&mut *tx, &outcome.task)
+        .await
+        .map_err(|error| ItemError {
+            id: Some(id.clone()),
+            error,
+        })?;
+    Ok(updated_ok(index, &id, outcome, warnings))
+}
 
 pub struct HookClose;
 
@@ -78,23 +100,7 @@ impl Op for HookClose {
                     keys.push(key);
                 }
 
-                let mut items = Vec::with_capacity(keys.len());
-                for (index, key) in keys.into_iter().enumerate() {
-                    let id = key.to_string();
-                    ctx.tx()?.savepoint().await?;
-                    match close_task_detailed(&mut *ctx, &key, input.reason).await {
-                        Ok(outcome) => {
-                            ctx.tx()?.release_savepoint().await?;
-                            let warnings = warnings_for(&mut *ctx, &outcome.task).await?;
-                            items.push(update_item(index, &id, outcome, warnings));
-                        }
-                        Err(error) => {
-                            ctx.tx()?.rollback_savepoint().await?;
-                            items.push(batch_error(index, Some(&id), &error));
-                        }
-                    }
-                }
-                Ok(summary(items))
+                run_items(ctx, keys.len(), keys, &input.reason, hook_close_item).await
             },
             move |output| {
                 let entries = crate::effects::batch_entries(&output.items, |_| {
