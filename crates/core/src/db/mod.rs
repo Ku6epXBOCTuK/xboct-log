@@ -13,12 +13,14 @@ use sqlx::{
     Sqlite, SqlitePool, Transaction,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
+use tokio::sync::Mutex;
 
 use crate::error::Result;
 
 pub struct Db {
     pool: SqlitePool,
     path: PathBuf,
+    restore_lock: Mutex<()>,
 }
 
 impl Db {
@@ -50,6 +52,7 @@ impl Db {
         Ok(Self {
             pool,
             path: path.to_path_buf(),
+            restore_lock: Mutex::new(()),
         })
     }
 
@@ -63,6 +66,10 @@ impl Db {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub(crate) fn restore_lock(&self) -> &Mutex<()> {
+        &self.restore_lock
     }
 
     pub async fn begin(&self) -> Result<Tx> {

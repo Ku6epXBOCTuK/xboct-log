@@ -1,9 +1,6 @@
 use schemars::JsonSchema;
 
-use std::{
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local};
 use serde::Serialize;
@@ -12,25 +9,6 @@ use sqlx::{Connection, Row, SqliteConnection, sqlite::SqliteConnectOptions};
 use crate::{AppError, BackupKind, Db, Result};
 
 const SQLITE_HEADER: &[u8; 15] = b"SQLite format 3";
-
-static RESTORING: AtomicBool = AtomicBool::new(false);
-
-struct RestoreGuard;
-
-impl RestoreGuard {
-    fn acquire() -> Result<Self> {
-        if RESTORING.swap(true, Ordering::SeqCst) {
-            return Err(AppError::conflict("another restore is already running"));
-        }
-        Ok(Self)
-    }
-}
-
-impl Drop for RestoreGuard {
-    fn drop(&mut self) {
-        RESTORING.store(false, Ordering::SeqCst);
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct SnapshotInfo {
@@ -330,7 +308,6 @@ pub async fn restore_snapshot_offline(
     backup_dir: &Path,
     now: DateTime<Local>,
 ) -> Result<RestoreOutcome> {
-    let _guard = RestoreGuard::acquire()?;
     let snapshot = inspect_snapshot(source).await?;
 
     let staged = PathBuf::from(format!("{}.new", db_path.display()));
@@ -368,7 +345,10 @@ pub async fn restore_backup(
     name: &str,
     now: DateTime<Local>,
 ) -> Result<RestoreOutcome> {
-    let _guard = RestoreGuard::acquire()?;
+    let _guard = db
+        .restore_lock()
+        .try_lock()
+        .map_err(|_| AppError::conflict("another restore is already running"))?;
     let source = resolve_backup(backup_dir, kind, name)?;
     let snapshot = inspect_snapshot(&source).await?;
 
@@ -401,8 +381,6 @@ pub async fn restore_backup(
 mod tests {
     use super::*;
 
-    static RESTORE_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
     fn at(hour: u32) -> DateTime<Local> {
         chrono::TimeZone::with_ymd_and_hms(&Local, 2026, 1, 4, hour, 0, 0)
             .single()
@@ -427,7 +405,6 @@ mod tests {
 
     #[tokio::test]
     async fn replaces_the_database_with_the_snapshot() {
-        let _guard = RESTORE_TEST_LOCK.lock().await;
         let dir = xboct_log_test_support::scratch_dir("restore-offline");
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("snapshot.db");
@@ -457,7 +434,6 @@ mod tests {
 
     #[tokio::test]
     async fn restores_without_a_previous_database() {
-        let _guard = RESTORE_TEST_LOCK.lock().await;
         let dir = xboct_log_test_support::scratch_dir("restore-offline-fresh");
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("snapshot.db");
@@ -476,7 +452,6 @@ mod tests {
 
     #[tokio::test]
     async fn refuses_a_file_that_is_not_a_snapshot() {
-        let _guard = RESTORE_TEST_LOCK.lock().await;
         let dir = xboct_log_test_support::scratch_dir("restore-offline-bad");
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("notes.db");
