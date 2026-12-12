@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
@@ -96,9 +97,9 @@ impl Op for AttachmentsList {
     type Input = ListInput;
     type Output = Items<Attachment>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let task_id = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
+            let task_id = resolve_task_id(&ctx.db, &input.task_id).await?;
             let media = ctx.config.resolved_media_dir();
             let items = list_attachments(&ctx.db, &media, &task_id).await?;
             Ok(Items { items })
@@ -118,10 +119,10 @@ impl Op for AttachmentsDeletedList {
     type Input = OptionalTaskInput;
     type Output = Items<DeletedAttachment>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let task_id = match &input.task_id {
-                Some(task_id) => Some(resolve_task_id(&ctx.db, task_id.as_str()).await?),
+                Some(task_id) => Some(resolve_task_id(&ctx.db, task_id).await?),
                 None => None,
             };
             let media = ctx.config.resolved_media_dir();
@@ -152,10 +153,10 @@ impl Op for AttachmentsAdd {
     type Input = AddInput;
     type Output = Created<Attachment>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
-                let task_id = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
+                let task_id = resolve_task_id(&ctx.db, &input.task_id).await?;
                 let media = ctx.config.resolved_media_dir();
                 let item = match (&input.path, &input.content_base64) {
                     (Some(path), _) => {
@@ -187,7 +188,7 @@ impl Op for AttachmentsAdd {
                     true,
                 )];
                 let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -206,8 +207,8 @@ impl Op for AttachmentsDelete {
     type Input = AttachmentInput;
     type Output = Attachment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async { delete_attachment(&ctx.db, &input.attachment_id).await },
             move |output| {
                 let __entries = vec![crate::effects::attachment(
@@ -217,7 +218,7 @@ impl Op for AttachmentsDelete {
                     false,
                 )];
                 let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -235,8 +236,8 @@ impl Op for AttachmentsRestore {
     type Input = DeletedAttachmentInput;
     type Output = Attachment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
                 let media = ctx.config.resolved_media_dir();
                 restore_attachment(&ctx.db, &media, &input.attachment_id).await
@@ -249,7 +250,7 @@ impl Op for AttachmentsRestore {
                     true,
                 )];
                 let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -267,10 +268,10 @@ impl Op for AttachmentsMove {
     type Input = MoveInput;
     type Output = MovedAttachment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
-                let target = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
+                let target = resolve_task_id(&ctx.db, &input.task_id).await?;
                 let media = ctx.config.resolved_media_dir();
                 move_attachment(&ctx.db, &media, &input.attachment_id, &target).await
             },
@@ -298,11 +299,7 @@ impl Op for AttachmentsMove {
                         ),
                     ]
                 };
-                Ok(crate::Change::changed(
-                    output,
-                    activity,
-                    vec![xboct_log_core::Entity::Tasks],
-                ))
+                (activity, vec![xboct_log_core::Entity::Tasks])
             },
         )
         .await
@@ -320,10 +317,10 @@ impl Op for AttachmentsCopy {
     type Input = MoveInput;
     type Output = Created<Attachment>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
-                let target = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
+                let target = resolve_task_id(&ctx.db, &input.task_id).await?;
                 let media = ctx.config.resolved_media_dir();
                 let item = copy_attachment(&ctx.db, &media, &input.attachment_id, &target).await?;
                 Ok(Created { item })
@@ -336,7 +333,7 @@ impl Op for AttachmentsCopy {
                     true,
                 )];
                 let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -354,8 +351,8 @@ impl Op for AttachmentsPurge {
     type Input = DeletedAttachmentInput;
     type Output = PurgedAttachment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
                 let media = ctx.config.resolved_media_dir();
                 purge_attachment(&ctx.db, &media, &input.attachment_id).await
@@ -368,7 +365,7 @@ impl Op for AttachmentsPurge {
                     false,
                 )];
                 let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -386,10 +383,10 @@ impl Op for AttachmentsVerify {
     type Input = OptionalTaskInput;
     type Output = AttachmentCheck;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let task_id = match &input.task_id {
-                Some(task_id) => Some(resolve_task_id(&ctx.db, task_id.as_str()).await?),
+                Some(task_id) => Some(resolve_task_id(&ctx.db, task_id).await?),
                 None => None,
             };
             let media = ctx.config.resolved_media_dir();

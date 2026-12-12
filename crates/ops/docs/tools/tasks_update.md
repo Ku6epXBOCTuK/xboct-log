@@ -17,12 +17,13 @@ tasks_close (reason fixed) or tasks_update status 'done'. Reopening from 'done'
 or 'cancelled' is allowed and re-blocks the task if blockers remain. Closing or
 reopening a blocker releases or re-blocks every downstream task in a cascade;
 those status changes are listed in released. The call must name at least one
-field with a value: no field, a field set to undefined, an unknown field or an
-epic id that does not exist is an error, the task is left untouched.
-{{rule:code-ref}} Returns: the updated task - {{rule:task-fields}} with a
-changes array and a warnings array, which is not empty when a blocked task has
-neither an open blocker nor a blocked_reason, or when an epic is closed while
-some of its subtasks are still open. Closing the last open subtask of an epic
-closes the epic itself with reason 'fixed' and returns it in closed_epic;
-reopening a subtask of an epic that was closed automatically reopens the epic in
-open and returns it in reopened_epic. {{rule:tags}}
+field or link with a value: no field, a field set to undefined, an unknown field
+or an epic id that does not exist is an error, the task is left untouched.
+{{rule:links}} {{rule:code-ref}} Returns: the updated task -
+{{rule:task-fields}} with a changes array and a warnings array, which is not
+empty when a blocked task has neither an open blocker nor a blocked_reason, or
+when an epic is closed while some of its subtasks are still open. Closing the
+last open subtask of an epic closes the epic itself with reason 'fixed' and
+returns it in closed_epic; reopening a subtask of an epic that was closed
+automatically reopens the epic in open and returns it in reopened_epic.
+{{rule:tags}}

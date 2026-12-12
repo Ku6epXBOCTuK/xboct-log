@@ -20,7 +20,9 @@ async fn moved_task_id_points_at_the_new_id() {
     let db = database().await;
     let old = create_plain_task(&db, "Movable").await;
 
-    let moved = move_task(&db, &old, "spa").await.unwrap();
+    let moved = move_task(&db, &TaskKey::from(old.as_str()), "spa")
+        .await
+        .unwrap();
     let expected = format!(
         "task {old} not found - moved to {} in project spa",
         moved.id.as_str()
@@ -31,7 +33,10 @@ async fn moved_task_id_points_at_the_new_id() {
     assert_eq!(error.kind(), AppErrorKind::NotFound);
     assert_eq!(error.message(), expected);
     assert_eq!(
-        resolve_task_id(&db, &old).await.unwrap_err().message(),
+        resolve_task_id(&db, &TaskKey::from(old.as_str()))
+            .await
+            .unwrap_err()
+            .message(),
         expected
     );
 }
@@ -41,10 +46,14 @@ async fn move_history_follows_a_chain_of_moves() {
     let db = database().await;
     let old = create_plain_task(&db, "Travelling").await;
 
-    let moved = move_task(&db, &old, "spa").await.unwrap();
-    let final_task = move_task(&db, moved.id.as_str(), "log").await.unwrap();
+    let moved = move_task(&db, &TaskKey::from(old.as_str()), "spa")
+        .await
+        .unwrap();
+    let final_task = move_task(&db, &moved.id, "log").await.unwrap();
 
-    let error = resolve_task_id(&db, &old).await.unwrap_err();
+    let error = resolve_task_id(&db, &TaskKey::from(old.as_str()))
+        .await
+        .unwrap_err();
     assert_eq!(
         error.message(),
         format!(
@@ -84,7 +93,7 @@ async fn moved_child_id_points_at_its_new_id() {
     .await
     .unwrap();
 
-    move_task(&db, epic.task.id.as_str(), "spa").await.unwrap();
+    move_task(&db, &epic.task.id, "spa").await.unwrap();
     let new_child: (String,) = sqlx::query_as(
         "SELECT (SELECT key FROM task_keys WHERE task_id = t.id) FROM tasks t WHERE t.id = ?",
     )
@@ -93,7 +102,9 @@ async fn moved_child_id_points_at_its_new_id() {
     .await
     .unwrap();
 
-    let error = resolve_task_id(&db, &old_child).await.unwrap_err();
+    let error = resolve_task_id(&db, &TaskKey::from(old_child.as_str()))
+        .await
+        .unwrap_err();
     assert_eq!(
         error.message(),
         format!(
@@ -107,11 +118,15 @@ async fn moved_child_id_points_at_its_new_id() {
 async fn deleted_moved_task_mentions_its_new_id() {
     let db = database().await;
     let old = create_plain_task(&db, "Deleted").await;
-    let moved = move_task(&db, &old, "spa").await.unwrap();
+    let moved = move_task(&db, &TaskKey::from(old.as_str()), "spa")
+        .await
+        .unwrap();
 
-    delete_task(&db, moved.id.as_str()).await.unwrap();
+    delete_task(&db, &moved.id).await.unwrap();
 
-    let error = resolve_task_id(&db, &old).await.unwrap_err();
+    let error = resolve_task_id(&db, &TaskKey::from(old.as_str()))
+        .await
+        .unwrap_err();
     assert_eq!(
         error.message(),
         format!(

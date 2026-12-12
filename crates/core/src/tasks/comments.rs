@@ -78,7 +78,7 @@ fn normalize_body(body: &str) -> Result<String> {
 }
 
 pub async fn add_comment(db: &Db, task_id: &TaskKey, body: &str) -> Result<Comment> {
-    let key = resolve_task_id(db, task_id.as_str()).await?;
+    let task_id = resolve_task_id(db, task_id).await?;
     let body = normalize_body(body)?;
     let id = CommentId::generate();
     let now = now_iso();
@@ -87,7 +87,7 @@ pub async fn add_comment(db: &Db, task_id: &TaskKey, body: &str) -> Result<Comme
         "INSERT INTO task_comments (id, task_id, body, created_at) VALUES (?, (SELECT task_id FROM task_keys WHERE key = ?), ?, ?)",
     )
     .bind(id.as_str())
-    .bind(key.as_str())
+    .bind(task_id.as_str())
     .bind(&body)
     .bind(&now)
     .execute(db.pool())

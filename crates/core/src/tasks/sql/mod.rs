@@ -10,7 +10,6 @@ use super::filters::{LinkFilter, Sort, TaskFilters};
 use super::model::{
     BlockingInfo, Estimate, Priority, Status, Task, TaskList, TaskListEntry, TaskRow, TaskView,
 };
-use super::resolve::resolve_task_id;
 use super::search::SearchQuery;
 use crate::query::{FieldSelection, push_in_text, push_like, push_not_in_text};
 

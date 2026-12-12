@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
@@ -35,7 +36,7 @@ impl Op for ScopesList {
     type Input = ListInput;
     type Output = Items<ScopeWithCounts>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let project = input
                 .project_id
@@ -76,7 +77,7 @@ impl Op for ScopesGet {
     type Input = GetInput;
     type Output = ScopeWithCounts;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let scope = get_scope(&ctx.db, input.scope_id).await?.ok_or_else(|| {
                 AppError::not_found(format!("scope {} not found", input.scope_id))
@@ -101,7 +102,7 @@ impl Op for ScopesProjectIds {
     type Input = EmptyInput;
     type Output = Items<ProjectId>;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let items = scoped_project_ids(&ctx.db).await?;
             Ok(Items { items })
@@ -143,8 +144,8 @@ impl Op for ScopesCreate {
     type Input = CreateInput;
     type Output = Scope;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
                 let project = required_project(&input.project_id)?;
                 create_scope(&ctx.db, &project, &input.name).await
@@ -156,7 +157,7 @@ impl Op for ScopesCreate {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Scopes];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -188,21 +189,17 @@ impl Op for ScopesUpdate {
     type Input = UpdateInput;
     type Output = Scope;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let fields = if input.patch.name.is_some() {
             crate::effects::strings(&["name"])
         } else {
             Vec::new()
         };
-        crate::change(
+        crate::change_with(
             async { update_scope(&ctx.db, input.scope_id, input.patch.name.as_deref()).await },
             move |output| {
                 let activity = vec![crate::effects::scope(output.id, fields, Vec::new())];
-                Ok(crate::Change::changed(
-                    output,
-                    activity,
-                    vec![xboct_log_core::Entity::Scopes],
-                ))
+                (activity, vec![xboct_log_core::Entity::Scopes])
             },
         )
         .await
@@ -232,9 +229,9 @@ impl Op for ScopesDelete {
     type Input = DeleteInput;
     type Output = ScopeDeleteReport;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let dry_run = input.dry_run.unwrap_or(false);
-        crate::change(
+        crate::change_with(
             async {
                 if input.dry_run.unwrap_or(false) {
                     return preview_scope_delete(&ctx.db, input.scope_id).await;
@@ -243,7 +240,7 @@ impl Op for ScopesDelete {
             },
             move |output| {
                 if dry_run {
-                    return Ok(crate::Change::plain(output));
+                    return (Vec::new(), Vec::new());
                 }
                 let mut activity = vec![crate::effects::scope(
                     output.scope.id,
@@ -262,11 +259,7 @@ impl Op for ScopesDelete {
                         ));
                     }
                 }
-                Ok(crate::Change::changed(
-                    output,
-                    activity,
-                    vec![xboct_log_core::Entity::Scopes],
-                ))
+                (activity, vec![xboct_log_core::Entity::Scopes])
             },
         )
         .await

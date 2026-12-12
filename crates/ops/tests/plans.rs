@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use xboct_log_core::{AppErrorKind, Config, Db, Events, TaskUuid, delete_task, move_task};
+use xboct_log_core::{AppErrorKind, Config, Db, Events, TaskKey, TaskUuid, delete_task, move_task};
 use xboct_log_ops::{Ctx, dispatch};
 
 async fn context() -> Ctx {
@@ -200,7 +200,9 @@ async fn plan_ops_keep_mixed_items_and_notes_across_moves() {
     let notes = call(&ctx, "plans_notes_list", json!({"plan_id": plan_id})).await;
     assert_eq!(notes["items"][0]["body"], "second");
 
-    let moved = move_task(&ctx.db, "LOG-1", "spa").await.expect("move");
+    let moved = move_task(&ctx.db, &TaskKey::from("LOG-1"), "spa")
+        .await
+        .expect("move");
     assert_eq!(moved.id.as_str(), "SPA-2");
     let items = call(
         &ctx,
@@ -212,7 +214,9 @@ async fn plan_ops_keep_mixed_items_and_notes_across_moves() {
     let notes = call(&ctx, "plans_notes_list", json!({"plan_id": plan_id})).await;
     assert_eq!(notes["items"][0]["key"], "SPA-2");
 
-    delete_task(&ctx.db, "SPA-2").await.expect("delete task");
+    delete_task(&ctx.db, &TaskKey::from("SPA-2"))
+        .await
+        .expect("delete task");
     let stored = call(&ctx, "plans_get", json!({"plan_id": plan_id})).await;
     assert_eq!(stored["tasks_count"], 1);
 

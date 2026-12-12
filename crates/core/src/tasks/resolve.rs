@@ -133,7 +133,7 @@ pub(crate) async fn lookup_task(db: &Db, id: &str) -> Result<Option<TaskKey>> {
     lookup_task_with(db, id, false).await
 }
 
-pub async fn resolve_task_id_any(db: &Db, id: &str) -> Result<TaskKey> {
+pub async fn resolve_task_id_any_str(db: &Db, id: &str) -> Result<TaskKey> {
     let trimmed = id.trim();
     if is_bare_number(trimmed) {
         let number: i64 = trimmed
@@ -151,18 +151,22 @@ pub async fn resolve_task_id_any(db: &Db, id: &str) -> Result<TaskKey> {
         )));
     }
     let key = TaskKey::parse(trimmed)?;
-    if let Some(key) = lookup_task_with(db, key.as_str(), true).await? {
-        return Ok(key);
+    return resolve_task_id_any(db, &key).await;
+}
+
+pub async fn resolve_task_id_any(db: &Db, key: &TaskKey) -> Result<TaskKey> {
+    if let Some(found) = lookup_task_with(db, key.as_str(), true).await? {
+        return Ok(found);
     }
-    let hint = hint_for_full_id(db, trimmed).await?;
+    let hint = hint_for_full_id(db, key.as_str()).await?;
     let message = match hint {
-        Some(hint) => format!("task {trimmed} not found - {hint}"),
-        None => format!("task {trimmed} not found"),
+        Some(hint) => format!("task {key} not found - {hint}"),
+        None => format!("task {key} not found"),
     };
     Err(AppError::not_found(message))
 }
 
-pub async fn resolve_task_id(db: &Db, id: &str) -> Result<TaskKey> {
+pub async fn resolve_task_id_str(db: &Db, id: &str) -> Result<TaskKey> {
     let trimmed = id.trim();
     if is_bare_number(trimmed) {
         let number: i64 = trimmed
@@ -180,13 +184,17 @@ pub async fn resolve_task_id(db: &Db, id: &str) -> Result<TaskKey> {
         )));
     }
     let key = TaskKey::parse(trimmed)?;
-    if let Some(key) = lookup_task(db, key.as_str()).await? {
-        return Ok(key);
+    resolve_task_id(db, &key).await
+}
+
+pub async fn resolve_task_id(db: &Db, key: &TaskKey) -> Result<TaskKey> {
+    if let Some(found) = lookup_task(db, key.as_str()).await? {
+        return Ok(found);
     }
-    let hint = hint_for_full_id(db, trimmed).await?;
+    let hint = hint_for_full_id(db, key.as_str()).await?;
     let message = match hint {
-        Some(hint) => format!("task {trimmed} not found - {hint}"),
-        None => format!("task {trimmed} not found"),
+        Some(hint) => format!("task {key} not found - {hint}"),
+        None => format!("task {key} not found"),
     };
     Err(AppError::not_found(message))
 }

@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
@@ -29,9 +30,9 @@ impl Op for CommentsList {
     type Input = ListInput;
     type Output = CommentList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let task_id = xboct_log_core::resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
+            let task_id = xboct_log_core::resolve_task_id(&ctx.db, &input.task_id).await?;
             let items = xboct_log_core::list_comments(&ctx.db, &task_id).await?;
             Ok(CommentList {
                 total: items.len(),
@@ -78,8 +79,8 @@ impl Op for CommentsAdd {
     type Input = AddInput;
     type Output = Comment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async { xboct_log_core::add_comment(&ctx.db, &input.task_id, &input.body).await },
             move |output| {
                 let __entries = vec![crate::effects::task(
@@ -88,7 +89,7 @@ impl Op for CommentsAdd {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Comments];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -118,8 +119,8 @@ impl Op for CommentsEdit {
     type Input = EditInput;
     type Output = Comment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async { xboct_log_core::edit_comment(&ctx.db, &input.comment_id, &input.body).await },
             move |output| {
                 let __entries = vec![crate::effects::task(
@@ -128,7 +129,7 @@ impl Op for CommentsEdit {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Comments];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -155,8 +156,8 @@ impl Op for CommentsDelete {
     type Input = DeleteInput;
     type Output = Comment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async { xboct_log_core::delete_comment(&ctx.db, &input.comment_id).await },
             move |output| {
                 let __entries = vec![crate::effects::task(
@@ -165,7 +166,7 @@ impl Op for CommentsDelete {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Comments];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await

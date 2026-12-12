@@ -63,7 +63,10 @@ fn main() {
         ),
         (
             "TASK_ID_TARGET",
-            format!("Task id of the target task in the {}", rule("task-id")),
+            format!(
+                "Full id of the other task in the relation; task_id is the first endpoint. {}",
+                rule("task-id")
+            ),
         ),
         (
             "TASK_ID_BLOCKED",

@@ -41,12 +41,12 @@ pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> 
             ctx.events
                 .publish_change(entity, O::NAME, ctx.source, ctx.client.clone());
         }
-        if !change.activity.is_empty() {
+        if !change.effects.is_empty() {
             record_activity(
                 &ctx.db,
                 ctx.source,
                 O::NAME,
-                &change.activity,
+                &change.effects,
                 ctx.client.as_deref(),
                 Local::now(),
             )
@@ -69,7 +69,7 @@ mod tests {
     use xboct_log_core::{Config, Db, Entity, Events, ProjectId, list_activity};
 
     use super::*;
-    use crate::{Change, EmptyInput, effects};
+    use crate::{CommandOutcome, EmptyInput, effects};
 
     struct PlainCommand;
     struct ChangedCommand;
@@ -83,8 +83,8 @@ mod tests {
         type Input = EmptyInput;
         type Output = EmptyInput;
 
-        async fn run(_ctx: &Ctx, _input: Self::Input) -> Result<Change<Self::Output>> {
-            Ok(Change::plain(EmptyInput {}))
+        async fn run(_ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+            Ok(CommandOutcome::plain(EmptyInput {}))
         }
     }
 
@@ -97,8 +97,8 @@ mod tests {
         type Input = EmptyInput;
         type Output = EmptyInput;
 
-        async fn run(_ctx: &Ctx, _input: Self::Input) -> Result<Change<Self::Output>> {
-            Ok(Change::changed(
+        async fn run(_ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+            Ok(CommandOutcome::changed(
                 EmptyInput {},
                 vec![effects::project(
                     ProjectId::new("test"),

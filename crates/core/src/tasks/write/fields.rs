@@ -108,7 +108,7 @@ impl From<&Task> for TaskColumns {
 
 #[derive(Debug, Default)]
 pub(crate) struct TaskChanges {
-    pub changes: Vec<Change>,
+    pub changes: Vec<FieldDelta>,
     pub description_changed: bool,
 }
 
@@ -173,7 +173,7 @@ fn value_change<T: PartialEq + Serialize>(
     field: TaskField,
     before: &T,
     after: &T,
-) -> Option<Change> {
+) -> Option<FieldDelta> {
     (before != after).then(|| change(field, json!(before), json!(after)))
 }
 
@@ -181,7 +181,7 @@ fn option_change<T: PartialEq + Serialize>(
     field: TaskField,
     before: &Option<T>,
     after: &Option<T>,
-) -> Option<Change> {
+) -> Option<FieldDelta> {
     (before != after).then(|| change(field, json!(before), json!(after)))
 }
 

@@ -81,6 +81,87 @@ async fn records_activity_and_publishes_a_change_for_commands() {
 }
 
 #[tokio::test]
+async fn tasks_update_applies_links_and_records_them_in_one_change() {
+    let ctx = context().await;
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    let first = dispatch(
+        &ctx,
+        "tasks_create",
+        json!({"project_id": "log", "title": "First"}),
+    )
+    .await
+    .unwrap();
+    let second = dispatch(
+        &ctx,
+        "tasks_create",
+        json!({"project_id": "log", "title": "Second"}),
+    )
+    .await
+    .unwrap();
+    let first_id = first["id"].as_str().unwrap();
+    let second_id = second["id"].as_str().unwrap();
+
+    let updated = dispatch(
+        &ctx,
+        "tasks_update",
+        json!({
+            "task_id": first_id,
+            "status": "in-progress",
+            "links": [{"field": "relates_to", "target": second_id}]
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated["relates_to"], json!([second_id]));
+
+    let fields: String =
+        sqlx::query_scalar("SELECT fields FROM activity WHERE op = 'tasks_update'")
+            .fetch_one(ctx.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(fields, r#"["status","relates_to"]"#);
+
+    let removed = dispatch(
+        &ctx,
+        "tasks_update",
+        json!({
+            "task_id": first_id,
+            "links": [{"field": "relates_to", "target": second_id, "action": "remove"}]
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(removed["relates_to"], json!([]));
+}
+
+#[tokio::test]
+async fn tasks_update_rejects_a_flat_link_field() {
+    let ctx = context().await;
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    let created = dispatch(
+        &ctx,
+        "tasks_create",
+        json!({"project_id": "log", "title": "First"}),
+    )
+    .await
+    .unwrap();
+    let error = dispatch(
+        &ctx,
+        "tasks_update",
+        json!({"task_id": created["id"], "relates_to": ["LOG-2"]}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind(), AppErrorKind::Validation);
+}
+
+#[tokio::test]
 async fn keeps_the_client_of_the_call_on_the_change() {
     let ctx = context().await.with_client(Some("tab-7".to_string()));
     let mut receiver = ctx.events.subscribe();

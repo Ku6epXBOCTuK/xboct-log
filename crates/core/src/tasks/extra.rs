@@ -214,7 +214,7 @@ pub struct RevisionsPage {
 
 pub async fn list_revisions(
     db: &Db,
-    task_id: &str,
+    task_id: &TaskKey,
     field: Option<&str>,
     limit: Option<i64>,
 ) -> Result<RevisionsPage> {

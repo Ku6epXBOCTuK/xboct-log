@@ -1,8 +1,8 @@
 use serde_json::{Value, json};
 use xboct_log_core::{
-    AppErrorKind, Db, NewTask, SearchTerm, TaskFilters, TaskListEntry, TaskPatch, create_task,
-    delete_task, get_task, get_tasks_by_ids, list_revisions, list_tasks, parse_search_query,
-    task_options, task_stats, update_task,
+    AppErrorKind, Db, NewTask, SearchTerm, TaskFilters, TaskKey, TaskListEntry, TaskPatch,
+    TaskUpdate, create_task, delete_task, get_task, get_tasks_by_ids, list_revisions, list_tasks,
+    parse_search_query, task_options, task_stats, update_task,
 };
 
 trait AsJson {
@@ -169,12 +169,16 @@ async fn reads_revisions_many_and_deleted() {
     )
     .await
     .expect("create");
-    update_task(&db, "LOG-1", patch(json!({"description": "new body"})))
-        .await
-        .expect("update");
+    update_task(
+        &db,
+        &TaskKey::from("LOG-1"),
+        TaskUpdate::patch(patch(json!({"description": "new body"}))),
+    )
+    .await
+    .expect("update");
 
     let revisions = jsonv(
-        list_revisions(&db, "LOG-1", Some("description"), None)
+        list_revisions(&db, &TaskKey::from("LOG-1"), Some("description"), None)
             .await
             .expect("revisions"),
     );
@@ -195,7 +199,9 @@ async fn reads_revisions_many_and_deleted() {
     )
     .await
     .expect("create gone");
-    delete_task(&db, "LOG-2").await.expect("delete");
+    delete_task(&db, &TaskKey::from("LOG-2"))
+        .await
+        .expect("delete");
     let deleted = list_tasks(&db, &filters(json!({"deleted_only": true})))
         .await
         .expect("list");

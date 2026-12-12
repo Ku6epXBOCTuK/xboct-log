@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
@@ -40,7 +41,7 @@ impl Op for TagsList {
     type Input = ListInput;
     type Output = TagListOutput;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let query = TagQuery {
                 project_ids: input
@@ -77,7 +78,7 @@ impl Op for TagsDictionary {
     type Input = EmptyInput;
     type Output = DictionaryOutput;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let items = list_dictionary(&ctx.db)
                 .await?
@@ -109,7 +110,7 @@ impl Op for TagsInventory {
     type Input = EmptyInput;
     type Output = InventoryOutput;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let items = list_tag_inventory(&ctx.db).await?;
             Ok(InventoryOutput {
@@ -139,8 +140,8 @@ impl Op for TagsCreate {
     type Input = CreateInput;
     type Output = TagRecord;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async { ensure_tag(&ctx.db, &input.name).await },
             move |output| {
                 let __entries = vec![crate::effects::tag(
@@ -149,7 +150,7 @@ impl Op for TagsCreate {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Tags];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -181,8 +182,8 @@ impl Op for TagsUpdate {
     type Input = UpdateInput;
     type Output = TagRecord;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async { set_tag_archived(&ctx.db, &input.name, input.patch.archived).await },
             move |output| {
                 let __entries = vec![crate::effects::tag(
@@ -191,7 +192,7 @@ impl Op for TagsUpdate {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Tags];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -218,9 +219,9 @@ impl Op for TagsRename {
     type Input = RenameInput;
     type Output = TagRecord;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let from = input.name.as_str().to_string();
-        crate::change(
+        crate::change_with(
             async { rename_tag(&ctx.db, &input.name, &input.new_name).await },
             move |output| {
                 let activity = vec![crate::effects::tag(
@@ -231,11 +232,7 @@ impl Op for TagsRename {
                         "from": from,
                         "to": output.name.as_str()})],
                 )];
-                Ok(crate::Change::changed(
-                    output,
-                    activity,
-                    vec![xboct_log_core::Entity::Tags],
-                ))
+                (activity, vec![xboct_log_core::Entity::Tags])
             },
         )
         .await

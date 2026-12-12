@@ -9,10 +9,10 @@ use sqlx::SqliteConnection;
 use crate::ids::{AssigneeName, CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
 use crate::{AppError, Db, Overlay, PatchField, Result};
 
-use super::links::LinkType;
+use super::links::{LinkType, add_link_in_tx, remove_link_in_tx};
 use super::model::{
-    Change, Closed, ClosedReason, Created, Deleted, Estimate, Priority, ReleasedLink, Status, Task,
-    TaskField, Updated,
+    Closed, ClosedReason, Created, Deleted, Estimate, FieldDelta, Priority, ReleasedLink, Status,
+    Task, TaskField, Updated,
 };
 use super::resolve::{resolve_epic_id, resolve_scope_ref};
 use super::sql::{count_epic_children_by_status, task_by_key};
@@ -128,7 +128,7 @@ pub struct NewTask {
         description = "Links from the new task to existing tasks. All targets are checked before any write."
     )]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub links: Vec<NewTaskLink>,
+    pub links: Vec<LinkMutation>,
 }
 
 fn deserialize_attachment_name<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
@@ -190,7 +190,7 @@ impl NewTaskAttachment {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum NewTaskLinkField {
+pub enum TaskLinkField {
     BlockedBy,
     Blocks,
     RelatesTo,
@@ -198,7 +198,7 @@ pub enum NewTaskLinkField {
     DuplicatedBy,
 }
 
-impl NewTaskLinkField {
+impl TaskLinkField {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::BlockedBy => "blocked_by",
@@ -206,6 +206,14 @@ impl NewTaskLinkField {
             Self::RelatesTo => "relates_to",
             Self::Duplicates => "duplicates",
             Self::DuplicatedBy => "duplicated_by",
+        }
+    }
+
+    pub fn field(self) -> TaskField {
+        match self {
+            Self::BlockedBy | Self::Blocks => TaskField::BlockedBy,
+            Self::RelatesTo => TaskField::RelatesTo,
+            Self::Duplicates | Self::DuplicatedBy => TaskField::Duplicates,
         }
     }
 
@@ -220,13 +228,29 @@ impl NewTaskLinkField {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkAction {
+    #[default]
+    Add,
+    Remove,
+}
+
+fn link_action_is_add(action: &LinkAction) -> bool {
+    *action == LinkAction::Add
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct NewTaskLink {
-    #[schemars(description = "Relation of the new task to the target task.")]
-    pub field: NewTaskLinkField,
+pub struct LinkMutation {
+    #[schemars(description = "Relation of the task to the target task.")]
+    pub field: TaskLinkField,
+    #[serde(rename = "target")]
     #[schemars(description = crate::TASK_ID_TARGET)]
-    pub target: TaskKey,
+    pub other_task_id: TaskKey,
+    #[serde(default, skip_serializing_if = "link_action_is_add")]
+    #[schemars(description = "Add is the default; remove deletes an existing link.")]
+    pub action: LinkAction,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -343,10 +367,35 @@ impl Overlay for TaskPatch {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct TaskUpdate {
+    pub patch: TaskPatch,
+    pub links: Vec<LinkMutation>,
+}
+
+impl From<TaskPatch> for TaskUpdate {
+    fn from(patch: TaskPatch) -> Self {
+        Self::patch(patch)
+    }
+}
+
+impl TaskUpdate {
+    pub fn patch(patch: TaskPatch) -> Self {
+        Self {
+            patch,
+            links: Vec::new(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.patch.is_empty() && self.links.is_empty()
+    }
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct UpdateOutcome {
     pub task: Task,
-    pub changes: Vec<Change>,
+    pub changes: Vec<FieldDelta>,
     pub released: Vec<ReleasedLink>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closed_epic: Option<Task>,
@@ -398,8 +447,8 @@ pub fn normalize_tags(tags: Option<&[TagName]>) -> Vec<TagName> {
 
 pub use crate::common::now_iso;
 
-fn change(field: TaskField, from: Value, to: Value) -> Change {
-    Change { field, from, to }
+fn change(field: TaskField, from: Value, to: Value) -> FieldDelta {
+    FieldDelta { field, from, to }
 }
 
 async fn project_prefix(db: &Db, project_id: &str) -> Result<Option<String>> {

@@ -1,4 +1,5 @@
 use super::*;
+use xboct_log_core::TaskKey;
 
 fn without_times(value: &mut Value) {
     match value {
@@ -42,9 +43,13 @@ async fn seeded() -> Db {
     )
     .await
     .expect("waiting");
-    update_task(&db, "LOG-3", patch(json!({"status": "blocked"})))
-        .await
-        .expect("block");
+    update_task(
+        &db,
+        &TaskKey::from("LOG-3"),
+        patch(json!({"status": "blocked"})),
+    )
+    .await
+    .expect("block");
     sqlx::query(
         "INSERT INTO task_links (source_task_id, target_task_id, link_type, created_at) SELECT source.id, target.id, 'blocks', '2026-01-01T00:00:00.000Z' FROM tasks source, tasks target WHERE source.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2') AND target.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-3')",
     )
@@ -60,14 +65,14 @@ async fn close_and_patch_produce_the_same_state() {
     let db_patch = seeded().await;
 
     let mut closed = jsonv(
-        close_task(&db_close, "LOG-2", ClosedReason::Fixed)
+        close_task(&db_close, &TaskKey::from("LOG-2"), ClosedReason::Fixed)
             .await
             .expect("close"),
     );
     let mut patched = jsonv(
         update_task(
             &db_patch,
-            "LOG-2",
+            &TaskKey::from("LOG-2"),
             patch(json!({"status": "done", "closed_reason": "fixed"})),
         )
         .await
@@ -120,7 +125,7 @@ async fn rejects_a_reason_that_does_not_match_the_status() {
 
     let error = update_task(
         &db,
-        "LOG-1",
+        &TaskKey::from("LOG-1"),
         patch(json!({"status": "done", "closed_reason": "wontfix"})),
     )
     .await
@@ -133,7 +138,7 @@ async fn rejects_a_reason_that_does_not_match_the_status() {
 
     let error = update_task(
         &db,
-        "LOG-1",
+        &TaskKey::from("LOG-1"),
         patch(json!({"status": "open", "closed_reason": "fixed"})),
     )
     .await
@@ -161,24 +166,36 @@ async fn a_reason_sets_the_status_and_a_status_change_clears_a_stale_reason() {
     .expect("create");
 
     let closed = jsonv(
-        update_task(&db, "LOG-1", patch(json!({"closed_reason": "duplicate"})))
-            .await
-            .expect("close by reason"),
+        update_task(
+            &db,
+            &TaskKey::from("LOG-1"),
+            patch(json!({"closed_reason": "duplicate"})),
+        )
+        .await
+        .expect("close by reason"),
     );
     assert_eq!(closed["status"], "cancelled");
     assert_eq!(closed["closed_reason"], "duplicate");
 
-    update_task(&db, "LOG-1", patch(json!({"closed_reason": "fixed"})))
-        .await
-        .expect("reclassify");
+    update_task(
+        &db,
+        &TaskKey::from("LOG-1"),
+        patch(json!({"closed_reason": "fixed"})),
+    )
+    .await
+    .expect("reclassify");
     assert_eq!(
         get_task(&db, "LOG-1").await.expect("read").status,
         Status::Done
     );
 
-    update_task(&db, "LOG-1", patch(json!({"status": "cancelled"})))
-        .await
-        .expect("cancel");
+    update_task(
+        &db,
+        &TaskKey::from("LOG-1"),
+        patch(json!({"status": "cancelled"})),
+    )
+    .await
+    .expect("cancel");
     let task = get_task(&db, "LOG-1").await.expect("read");
     assert_eq!(task.status, Status::Cancelled);
     assert_eq!(task.closed_reason, None);

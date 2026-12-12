@@ -1,4 +1,5 @@
 use super::*;
+use crate::CommandOutcome;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -27,7 +28,7 @@ impl Op for TasksOptions {
     type Input = OptionsInput;
     type Output = TaskList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             validate_limit(input.limit, 50, 5000)?;
             xboct_log_core::task_options(
@@ -57,7 +58,7 @@ impl Op for TasksStats {
     type Input = StatsInput;
     type Output = TaskStats;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async { xboct_log_core::task_stats(&ctx.db).await }).await
     }
 }
@@ -87,7 +88,7 @@ impl Op for TasksRevisionsList {
     type Input = RevisionsInput;
     type Output = RevisionsPage;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             if let Some(field) = &input.field
                 && field != "description"
@@ -100,7 +101,7 @@ impl Op for TasksRevisionsList {
             validate_limit(input.limit, 50, 200)?;
             xboct_log_core::list_revisions(
                 &ctx.db,
-                input.task_id.as_str(),
+                &input.task_id,
                 input.field.as_deref(),
                 input.limit,
             )
@@ -141,7 +142,7 @@ impl Op for TasksDeletedList {
     type Input = DeletedListInput;
     type Output = TaskList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let limit = validate_limit(input.limit, 50, 200)?.get();
             let offset = validate_offset(input.offset)?.get();
@@ -187,7 +188,7 @@ impl Op for TasksGetMany {
     type Input = GetManyInput;
     type Output = TaskMany;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let ids: Vec<String> = input
                 .task_ids

@@ -3,9 +3,11 @@ use std::{future::Future, sync::Arc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+pub use xboct_log_core::CommandOutcome;
+
 use xboct_log_core::{
     ActivityEntry, ActivitySource, AppError, AutoBackup, Config, Db, Entity, Events,
-    IdempotencyKey, NewTask, Result, ToolDoc, fingerprint, prepare_task,
+    IdempotencyKey, IntoEffects, NewTask, Result, ToolDoc, fingerprint, prepare_task,
 };
 
 pub fn schema_of<T: JsonSchema>() -> Value {
@@ -83,31 +85,6 @@ pub struct OpInfo {
     pub doc: ToolDoc,
 }
 
-#[derive(Debug)]
-pub struct Change<T> {
-    pub value: T,
-    pub activity: Vec<ActivityEntry>,
-    pub entities: Vec<Entity>,
-}
-
-impl<T> Change<T> {
-    pub fn plain(value: T) -> Self {
-        Self {
-            value,
-            activity: Vec::new(),
-            entities: Vec::new(),
-        }
-    }
-
-    pub fn changed(value: T, activity: Vec<ActivityEntry>, entities: Vec<Entity>) -> Self {
-        Self {
-            value,
-            activity,
-            entities,
-        }
-    }
-}
-
 pub struct Ctx {
     pub db: Arc<Db>,
     pub events: Arc<Events>,
@@ -147,21 +124,33 @@ impl Ctx {
     }
 }
 
-pub async fn plain<F, T>(future: F) -> Result<Change<T>>
+pub async fn plain<F, T>(future: F) -> Result<CommandOutcome<T>>
 where
     F: Future<Output = Result<T>> + Send,
     T: Send,
 {
-    Ok(Change::plain(future.await?))
+    Ok(CommandOutcome::plain(future.await?))
 }
 
-pub async fn change<F, T, E>(future: F, effects: E) -> Result<Change<T>>
+pub async fn change<F, T>(future: F, entity: Entity) -> Result<CommandOutcome<T>>
+where
+    F: Future<Output = Result<T>> + Send,
+    T: Send + IntoEffects,
+{
+    let value = future.await?;
+    let effects = value.effects();
+    Ok(CommandOutcome::entity(value, effects, entity))
+}
+
+pub async fn change_with<F, T, E>(future: F, effects: E) -> Result<CommandOutcome<T>>
 where
     F: Future<Output = Result<T>> + Send,
     T: Send,
-    E: FnOnce(T) -> Result<Change<T>> + Send,
+    E: FnOnce(&T) -> (Vec<ActivityEntry>, Vec<Entity>) + Send,
 {
-    effects(future.await?)
+    let value = future.await?;
+    let (entries, entities) = effects(&value);
+    Ok(CommandOutcome::changed(value, entries, entities))
 }
 
 pub async fn no_idempotency() -> Result<Option<IdempotencyKey>> {
@@ -227,5 +216,5 @@ pub trait Op {
     fn run(
         ctx: &Ctx,
         input: Self::Input,
-    ) -> impl Future<Output = Result<Change<Self::Output>>> + Send;
+    ) -> impl Future<Output = Result<CommandOutcome<Self::Output>>> + Send;
 }

@@ -8,7 +8,7 @@ pub use crate::common::{PlanRef, Status};
 use crate::ids::{AssigneeName, PlanId, ProjectId, ScopeId, Seq, TagName, TaskKey};
 use crate::{AppError, Attachment, Result};
 
-use super::write::NewTaskLink;
+use super::write::LinkMutation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -374,7 +374,7 @@ impl TaskField {
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct Change {
+pub struct FieldDelta {
     pub field: TaskField,
     pub from: Value,
     pub to: Value,
@@ -383,7 +383,7 @@ pub struct Change {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ReleasedLink {
     pub task_id: TaskKey,
-    pub changes: Vec<Change>,
+    pub changes: Vec<FieldDelta>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -391,7 +391,7 @@ pub struct Created {
     #[serde(flatten)]
     pub task: Task,
     pub attachments: Vec<Attachment>,
-    pub links: Vec<NewTaskLink>,
+    pub links: Vec<LinkMutation>,
     pub warnings: Vec<String>,
     #[serde(skip)]
     #[schemars(skip)]
@@ -402,7 +402,7 @@ pub struct Created {
 pub struct Updated {
     #[serde(flatten)]
     pub task: Task,
-    pub changes: Vec<Change>,
+    pub changes: Vec<FieldDelta>,
     pub released: Vec<ReleasedLink>,
     pub warnings: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -415,7 +415,7 @@ pub struct Updated {
 pub struct Closed {
     #[serde(flatten)]
     pub task: Task,
-    pub changes: Vec<Change>,
+    pub changes: Vec<FieldDelta>,
     pub released: Vec<ReleasedLink>,
     pub warnings: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -426,7 +426,7 @@ pub struct Closed {
 pub struct Deleted {
     pub id: TaskKey,
     pub deleted_at: String,
-    pub changes: Vec<Change>,
+    pub changes: Vec<FieldDelta>,
     pub released: Vec<ReleasedLink>,
 }
 
@@ -434,7 +434,7 @@ pub struct Deleted {
 pub struct Linked {
     #[serde(flatten)]
     pub task: Task,
-    pub changes: Vec<Change>,
+    pub changes: Vec<FieldDelta>,
     pub released: Vec<ReleasedLink>,
 }
 

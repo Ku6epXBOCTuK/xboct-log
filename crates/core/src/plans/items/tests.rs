@@ -139,7 +139,9 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
         assert_eq!(list_plan_items(&db, &plan.id).await.expect("items"), first);
     }
 
-    crate::move_task(&db, "LOG-1", "spa").await.expect("move");
+    crate::move_task(&db, &crate::TaskKey::from("LOG-1"), "spa")
+        .await
+        .expect("move");
     let stale = reorder_plan_items(&db, &plan.id, &order)
         .await
         .expect_err("stale key");
@@ -211,7 +213,7 @@ async fn epic_children_join_the_plan_and_a_new_child_appears_without_a_new_root(
     )
     .await
     .expect("note");
-    let moved = crate::move_task(&db, "LOG-2", "spa")
+    let moved = crate::move_task(&db, &crate::TaskKey::from("LOG-2"), "spa")
         .await
         .expect("move epic");
     assert_eq!(moved.id.as_str(), "SPA-2");

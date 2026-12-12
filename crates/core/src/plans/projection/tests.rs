@@ -162,7 +162,7 @@ async fn closing_a_blocker_does_not_change_the_order() {
     let before = PlanOrder::load(&db, &plan.id).await.expect("order");
     update_task(
         &db,
-        "SPA-1",
+        &crate::TaskKey::from("SPA-1"),
         crate::TaskPatch {
             status: Some(crate::Status::Done),
             ..Default::default()

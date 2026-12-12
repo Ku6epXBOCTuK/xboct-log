@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use xboct_log_core::TaskKey;
 use xboct_log_core::{
     AppErrorKind, Db, LinkFilter, NewTask, TaskFilters, TaskListEntry, TaskPatch, add_plan_items,
     count_epic_children_by_status, create_task, delete_task, get_task, list_tasks, move_task,
@@ -60,7 +61,7 @@ async fn database() -> Db {
     let tasks = [
         (
             "t1",
-            "LOG-1",
+            &TaskKey::from("LOG-1"),
             "log",
             1,
             "Rust port",
@@ -80,7 +81,7 @@ async fn database() -> Db {
         ),
         (
             "t2",
-            "LOG-2",
+            &TaskKey::from("LOG-2"),
             "log",
             2,
             "Port the tasks list",
@@ -100,7 +101,7 @@ async fn database() -> Db {
         ),
         (
             "t3",
-            "LOG-3",
+            &TaskKey::from("LOG-3"),
             "log",
             3,
             "Write docs",
@@ -120,7 +121,7 @@ async fn database() -> Db {
         ),
         (
             "t4",
-            "LOG-4",
+            &TaskKey::from("LOG-4"),
             "log",
             4,
             "Third task",
@@ -140,7 +141,7 @@ async fn database() -> Db {
         ),
         (
             "t5",
-            "LOG-5",
+            &TaskKey::from("LOG-5"),
             "log",
             5,
             "Fifth task",
@@ -160,7 +161,7 @@ async fn database() -> Db {
         ),
         (
             "t6",
-            "SPA-2",
+            &TaskKey::from("SPA-2"),
             "spa",
             2,
             "Second project",
@@ -180,7 +181,7 @@ async fn database() -> Db {
         ),
         (
             "t7",
-            "SPA-1",
+            &TaskKey::from("SPA-1"),
             "spa",
             1,
             "Deleted thing",

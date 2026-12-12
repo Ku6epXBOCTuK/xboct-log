@@ -35,7 +35,7 @@ async fn code_reference_keeps_its_symbol_when_unrelated_fields_change() {
 
     update_task_detailed(
         &db,
-        created.task.id.as_str(),
+        &created.task.id,
         patch(json!({"description": "moved"})),
     )
     .await
@@ -114,7 +114,7 @@ async fn code_reference_is_filterable_selectable_and_reported_as_a_change() {
 
     let updated = update_task_detailed(
         &db,
-        created.task.id.as_str(),
+        &created.task.id,
         patch(json!({"code_symbol": "TaskField::ALL"})),
     )
     .await

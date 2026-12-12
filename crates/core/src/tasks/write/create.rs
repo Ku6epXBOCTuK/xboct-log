@@ -255,9 +255,9 @@ pub async fn create_task(db: &Db, media_dir: &Path, input: NewTask) -> Result<Cr
     for link in &input.links {
         let (kind, outgoing) = link.field.kind();
         let (source, target) = if outgoing {
-            (created.task.id.clone(), link.target.clone())
+            (created.task.id.clone(), link.other_task_id.clone())
         } else {
-            (link.target.clone(), created.task.id.clone())
+            (link.other_task_id.clone(), created.task.id.clone())
         };
         let outcome = add_link_in_tx(&mut tx, kind, &source, &target, &created.task.id).await?;
         let released = outcome

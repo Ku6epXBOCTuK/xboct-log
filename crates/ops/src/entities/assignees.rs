@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
@@ -20,7 +21,7 @@ impl Op for AssigneesList {
     type Input = EmptyInput;
     type Output = Items<AssigneeRecord>;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let items = list_assignees(&ctx.db).await?;
             Ok(Items { items })
@@ -47,7 +48,7 @@ impl Op for AssigneesCreate {
     type Input = CreateInput;
     type Output = AssigneeRecord;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async { create_assignee(&ctx.db, &input.name).await }).await
     }
 }
@@ -72,7 +73,7 @@ impl Op for AssigneesRename {
     type Input = RenameInput;
     type Output = AssigneeRecord;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async { rename_assignee(&ctx.db, &input.name, &input.new_name).await }).await
     }
 }
@@ -101,7 +102,7 @@ impl Op for AssigneesDelete {
     type Input = DeleteInput;
     type Output = DeleteOutput;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let removed = delete_assignee(&ctx.db, &input.name).await?;
             Ok(DeleteOutput { name: removed.name })

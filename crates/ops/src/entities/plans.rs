@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
@@ -42,7 +43,7 @@ impl Op for PlansList {
     type Input = PlansListInput;
     type Output = Items<PlanWithCounts>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let mut plans = if input.deleted_only == Some(true) {
                 list_deleted_plans(&ctx.db).await?
@@ -100,7 +101,7 @@ impl Op for PlansGet {
     type Input = PlanIdInput;
     type Output = PlanWithCounts;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
             let plan = require_plan(&ctx.db, &plan_id).await?;
@@ -146,7 +147,7 @@ impl Op for PlansCreate {
     type Input = CreateInput;
     type Output = Plan;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let mut fields = crate::effects::strings(&["name"]);
         if input.description.is_some() {
             fields.push("description".to_string());
@@ -154,7 +155,7 @@ impl Op for PlansCreate {
         if input.status.is_some() {
             fields.push("status".to_string());
         }
-        crate::change(
+        crate::change_with(
             async {
                 create_plan(
                     &ctx.db,
@@ -170,11 +171,7 @@ impl Op for PlansCreate {
                     fields,
                     Vec::new(),
                 )];
-                Ok(crate::Change::changed(
-                    output,
-                    activity,
-                    vec![xboct_log_core::Entity::Plans],
-                ))
+                (activity, vec![xboct_log_core::Entity::Plans])
             },
         )
         .await
@@ -200,7 +197,7 @@ impl Op for PlansUpdate {
     type Input = UpdateInput;
     type Output = Plan;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let (plan_id, patch, expected_updated_at) = input.into_parts();
         let mut fields = Vec::new();
         if patch.name.is_some() {
@@ -212,7 +209,7 @@ impl Op for PlansUpdate {
         if patch.status.is_some() {
             fields.push("status".to_string());
         }
-        crate::change(
+        crate::change_with(
             async {
                 let plan_id = resolve_plan_id(&ctx.db, &plan_id).await?;
                 update_plan(&ctx.db, &plan_id, &patch, expected_updated_at.as_deref()).await
@@ -223,11 +220,7 @@ impl Op for PlansUpdate {
                     fields,
                     Vec::new(),
                 )];
-                Ok(crate::Change::changed(
-                    output,
-                    activity,
-                    vec![xboct_log_core::Entity::Plans],
-                ))
+                (activity, vec![xboct_log_core::Entity::Plans])
             },
         )
         .await
@@ -246,8 +239,8 @@ impl Op for PlansDelete {
     type Input = PlanIdInput;
     type Output = Plan;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
                 let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
                 delete_plan(&ctx.db, &plan_id).await
@@ -259,7 +252,7 @@ impl Op for PlansDelete {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Plans];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -278,8 +271,8 @@ impl Op for PlansRestore {
     type Input = PlanIdInput;
     type Output = Plan;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
                 let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
                 restore_plan(&ctx.db, &plan_id).await
@@ -291,7 +284,7 @@ impl Op for PlansRestore {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Plans];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -328,25 +321,24 @@ impl Op for PlansItemsAdd {
     type Input = ItemsInput;
     type Output = Items<PlanItem>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let plan_id = input.plan_id.clone();
-        crate::change(
+        crate::change_with(
             async {
                 let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
                 Ok(Items {
                     items: add_plan_items(&ctx.db, &plan_id, &input.task_ids).await?,
                 })
             },
-            move |output| {
-                Ok(crate::Change::changed(
-                    output,
+            move |_output| {
+                (
                     vec![crate::effects::plan(
                         &plan_id,
                         crate::effects::strings(&["items"]),
                         Vec::new(),
                     )],
                     vec![xboct_log_core::Entity::Plans],
-                ))
+                )
             },
         )
         .await
@@ -384,7 +376,7 @@ impl Op for PlansItemsList {
     type Input = PlanItemsListInput;
     type Output = TaskList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
             require_plan(&ctx.db, &plan_id).await?;
@@ -437,26 +429,25 @@ impl Op for PlansItemsRemove {
     type Input = ItemInput;
     type Output = Option<PlanItem>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let plan_id = input.plan_id.clone();
-        crate::change(
+        crate::change_with(
             async {
                 let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
                 remove_plan_item(&ctx.db, &plan_id, &input.task_id).await
             },
             move |output| {
                 if output.is_none() {
-                    return Ok(crate::Change::plain(output));
+                    return (Vec::new(), Vec::new());
                 }
-                Ok(crate::Change::changed(
-                    output,
+                (
                     vec![crate::effects::plan(
                         &plan_id,
                         crate::effects::strings(&["items"]),
                         Vec::new(),
                     )],
                     vec![xboct_log_core::Entity::Plans],
-                ))
+                )
             },
         )
         .await
@@ -486,25 +477,24 @@ impl Op for PlansReorder {
     type Input = ReorderInput;
     type Output = Items<PlanItem>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let plan_id = input.plan_id.clone();
-        crate::change(
+        crate::change_with(
             async {
                 let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
                 Ok(Items {
                     items: reorder_plan_items(&ctx.db, &plan_id, &input.task_ids).await?,
                 })
             },
-            move |output| {
-                Ok(crate::Change::changed(
-                    output,
+            move |_output| {
+                (
                     vec![crate::effects::plan(
                         &plan_id,
                         crate::effects::strings(&["items"]),
                         Vec::new(),
                     )],
                     vec![xboct_log_core::Entity::Plans],
-                ))
+                )
             },
         )
         .await
@@ -523,7 +513,7 @@ impl Op for PlansNotesList {
     type Input = PlanIdInput;
     type Output = Items<PlanNote>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
             Ok(Items {

@@ -117,7 +117,9 @@ async fn follows_a_task_after_it_moves() {
         &uuid,
     )
     .await;
-    move_task(&db, "LOG-1", "spa").await.expect("move");
+    move_task(&db, &TaskKey::from("LOG-1"), "spa")
+        .await
+        .expect("move");
     insert_for(
         &db,
         "2026-01-02T00:00:00.000Z",

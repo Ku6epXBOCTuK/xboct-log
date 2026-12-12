@@ -1,11 +1,17 @@
 use super::*;
 
-pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result<UpdateOutcome> {
-    if patch.is_empty() {
+pub async fn update_task_detailed(
+    db: &Db,
+    id: &TaskKey,
+    command: impl Into<TaskUpdate>,
+) -> Result<UpdateOutcome> {
+    let command = command.into();
+    if command.is_empty() {
         return Err(AppError::validation(
-            "nothing to update: name at least one field next to task_id, e.g. {task_id: 'LOG-254', status: 'in-progress'}",
+            "nothing to update: name at least one field or link next to task_id, e.g. {task_id: 'LOG-254', status: 'in-progress'}",
         ));
     }
+    let TaskUpdate { patch, links } = command;
     let target = crate::tasks::resolve::resolve_task_id(db, id).await?;
     let current = read_task(db, &target).await?;
     let next_status = patch
@@ -290,10 +296,41 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
         &affected[1..]
     };
     let shifts = sync_blocking_status(&mut tx, checked).await?;
+
+    let mut link_changes = Vec::new();
+    let mut link_released = Vec::new();
+    for mutation in &links {
+        let (kind, outgoing) = mutation.field.kind();
+        let (source, destination) = if outgoing {
+            (target.clone(), mutation.other_task_id.clone())
+        } else {
+            (mutation.other_task_id.clone(), target.clone())
+        };
+        let outcome = match mutation.action {
+            LinkAction::Add => {
+                add_link_in_tx(&mut tx, kind, &source, &destination, &target).await?
+            }
+            LinkAction::Remove => {
+                remove_link_in_tx(&mut tx, kind, &source, &destination, &target).await?
+            }
+        };
+        link_changes.extend(outcome.changes);
+        link_released.extend(
+            outcome
+                .released
+                .into_iter()
+                .filter(|link| link.task_id != target),
+        );
+    }
     tx.commit().await?;
 
     let task = read_task(db, &target).await?;
-    let changes = TaskColumns::diff(&before, &TaskColumns::from(&task)).changes;
+    let mut changes = TaskColumns::diff(&before, &TaskColumns::from(&task)).changes;
+    changes.extend(
+        link_changes
+            .into_iter()
+            .filter(|change| change.field != TaskField::Status),
+    );
 
     let closed_epic = if closed_now {
         auto_close_epic(db, &target, &now).await?
@@ -305,10 +342,12 @@ pub async fn update_task_detailed(db: &Db, id: &str, patch: TaskPatch) -> Result
     } else {
         None
     };
+    let mut released = shifts_to_released(shifts);
+    released.extend(link_released);
     Ok(UpdateOutcome {
         task,
         changes,
-        released: shifts_to_released(shifts),
+        released,
         closed_epic,
         reopened_epic,
     })

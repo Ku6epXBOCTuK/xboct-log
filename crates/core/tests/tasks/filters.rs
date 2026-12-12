@@ -1,4 +1,6 @@
 use super::*;
+use xboct_log_core::TaskKey;
+use xboct_log_core::resolve_task_id_str;
 
 #[tokio::test]
 async fn lists_tasks_in_the_node_shape() {
@@ -243,13 +245,17 @@ async fn reads_one_task_and_hides_deleted_ones() {
 #[tokio::test]
 async fn hints_at_unknown_task_ids() {
     let db = database().await;
-    let error = resolve_task_id(&db, "LOG-6").await.unwrap_err();
+    let error = resolve_task_id(&db, &TaskKey::from("LOG-6"))
+        .await
+        .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
     assert_eq!(
         error.message(),
         "task LOG-6 not found - did you mean LOG-5 or LOG-4 or LOG-3?"
     );
-    let prefix = resolve_task_id(&db, "NOPE-1").await.unwrap_err();
+    let prefix = resolve_task_id(&db, &TaskKey::from("NOPE-1"))
+        .await
+        .unwrap_err();
     assert!(prefix.message().contains("unknown project prefix 'NOPE'"));
 }
 
@@ -267,7 +273,7 @@ async fn rejects_malformed_ids_in_filters_and_resolver() {
     }
 
     let db = database().await;
-    let error = resolve_task_id(&db, "log -1").await.unwrap_err();
+    let error = resolve_task_id_str(&db, "log -1").await.unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::Validation);
     assert!(error.message().contains("PREFIX-NUMBER"));
 }

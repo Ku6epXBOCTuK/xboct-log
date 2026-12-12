@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use xboct_log_core::{
@@ -41,8 +42,8 @@ impl Op for HookClose {
     type Input = HookCloseInput;
     type Output = BatchSummary;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
                 validate_items(input.tasks.len())?;
                 let remote = require_repo(&input.remote)?;
@@ -77,7 +78,7 @@ impl Op for HookClose {
                 let mut items = Vec::with_capacity(keys.len());
                 for (index, key) in keys.into_iter().enumerate() {
                     let id = key.to_string();
-                    match close_task_detailed(&ctx.db, key.as_str(), input.reason).await {
+                    match close_task_detailed(&ctx.db, &key, input.reason).await {
                         Ok(outcome) => {
                             let warnings = warnings_for(&ctx.db, &outcome.task).await?;
                             items.push(update_item(index, &id, outcome, warnings));
@@ -90,7 +91,7 @@ impl Op for HookClose {
                 let entries = crate::effects::batch_entries(&output.items, |_| {
                     crate::effects::strings(&["status", "closed_reason"])
                 });
-                Ok(crate::Change::changed(output, entries, vec![Entity::Tasks]))
+                (entries, vec![Entity::Tasks])
             },
         )
         .await

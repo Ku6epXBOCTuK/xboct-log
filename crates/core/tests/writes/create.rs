@@ -1,4 +1,5 @@
 use super::*;
+use xboct_log_core::TaskKey;
 
 #[tokio::test]
 async fn creates_a_task_with_the_node_defaults() {
@@ -107,7 +108,7 @@ async fn treats_a_blank_due_date_as_no_date_in_both_write_paths() {
     assert_eq!(dated["due_at"], "2026-12-01");
 
     let updated = jsonv(
-        update_task(&db, "LOG-2", patch(json!({"due_at": "  "})))
+        update_task(&db, &TaskKey::from("LOG-2"), patch(json!({"due_at": "  "})))
             .await
             .expect("update"),
     );
@@ -154,7 +155,7 @@ async fn updates_fields_and_records_a_revision() {
     let updated = jsonv(
         update_task(
             &db,
-            "LOG-1",
+            &TaskKey::from("LOG-1"),
             patch(json!({"status": "in-progress", "description": "new body", "priority": "high"})),
         )
         .await
@@ -177,7 +178,7 @@ async fn updates_fields_and_records_a_revision() {
 #[tokio::test]
 async fn rejects_an_empty_update() {
     let db = open().await;
-    let error = update_task(&db, "LOG-1", patch(json!({})))
+    let error = update_task(&db, &TaskKey::from("LOG-1"), patch(json!({})))
         .await
         .expect_err("empty");
     assert!(error.message().starts_with("nothing to update:"));
@@ -195,9 +196,13 @@ async fn closes_a_task_and_releases_its_blocked_links() {
         .await
         .expect("create");
     }
-    update_task(&db, "LOG-2", patch(json!({"status": "blocked"})))
-        .await
-        .expect("block");
+    update_task(
+        &db,
+        &TaskKey::from("LOG-2"),
+        patch(json!({"status": "blocked"})),
+    )
+    .await
+    .expect("block");
     sqlx::query(
         "INSERT INTO task_links (source_task_id, target_task_id, link_type, created_at) SELECT source.id, target.id, 'blocks', '2026-01-01T00:00:00.000Z' FROM tasks source, tasks target WHERE source.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-1') AND target.id = (SELECT task_id FROM task_keys WHERE key = 'LOG-2')",
     )
@@ -206,7 +211,7 @@ async fn closes_a_task_and_releases_its_blocked_links() {
     .expect("link");
 
     let closed = jsonv(
-        close_task(&db, "LOG-1", ClosedReason::Fixed)
+        close_task(&db, &TaskKey::from("LOG-1"), ClosedReason::Fixed)
             .await
             .expect("close"),
     );
@@ -239,7 +244,7 @@ async fn closes_the_epic_after_its_last_child() {
     .expect("child");
 
     let closed = jsonv(
-        close_task(&db, "LOG-2", ClosedReason::Fixed)
+        close_task(&db, &TaskKey::from("LOG-2"), ClosedReason::Fixed)
             .await
             .expect("close"),
     );
@@ -247,9 +252,13 @@ async fn closes_the_epic_after_its_last_child() {
     assert_eq!(closed["closed_epic"]["status"], "done");
 
     let reopened = jsonv(
-        update_task(&db, "LOG-2", patch(json!({"status": "open"})))
-            .await
-            .expect("reopen"),
+        update_task(
+            &db,
+            &TaskKey::from("LOG-2"),
+            patch(json!({"status": "open"})),
+        )
+        .await
+        .expect("reopen"),
     );
     assert_eq!(reopened["reopened_epic"]["id"], "LOG-1");
     assert_eq!(reopened["reopened_epic"]["status"], "open");
@@ -273,9 +282,13 @@ async fn refuses_to_demote_an_epic_with_children() {
     .await
     .expect("child");
 
-    let error = update_task(&db, "LOG-1", patch(json!({"is_epic": false})))
-        .await
-        .expect_err("demote");
+    let error = update_task(
+        &db,
+        &TaskKey::from("LOG-1"),
+        patch(json!({"is_epic": false})),
+    )
+    .await
+    .expect_err("demote");
     assert_eq!(
         error.message(),
         "cannot demote an epic with 1 subtask(s): detach or move them first"
@@ -296,9 +309,13 @@ async fn warns_about_a_blocked_task_without_a_reason() {
     let task = xboct_log_core::get_task(&db, "LOG-1").await.expect("read");
     assert_eq!(task.status, Status::Blocked);
     let updated = jsonv(
-        update_task(&db, "LOG-1", patch(json!({"priority": "high"})))
-            .await
-            .expect("update"),
+        update_task(
+            &db,
+            &TaskKey::from("LOG-1"),
+            patch(json!({"priority": "high"})),
+        )
+        .await
+        .expect("update"),
     );
     assert_eq!(
         updated["warnings"][0],
@@ -343,7 +360,11 @@ async fn deletes_releases_restores_and_moves() {
     .await
     .expect("block");
 
-    let deleted = jsonv(delete_task(&db, "LOG-1").await.expect("delete"));
+    let deleted = jsonv(
+        delete_task(&db, &TaskKey::from("LOG-1"))
+            .await
+            .expect("delete"),
+    );
     assert_eq!(deleted["id"], "LOG-1");
     assert!(deleted["deleted_at"].is_string());
     assert_eq!(deleted["changes"][0]["field"], "deleted_at");
@@ -358,16 +379,22 @@ async fn deletes_releases_restores_and_moves() {
     assert_eq!(released.status, Status::Blocked);
     assert_eq!(released.blocked_reason.as_deref(), Some("wait"));
 
-    let restored = restore_task(&db, "LOG-1").await.expect("restore");
+    let restored = restore_task(&db, &TaskKey::from("LOG-1"))
+        .await
+        .expect("restore");
     assert!(restored.deleted_at.is_none());
-    let conflict = restore_task(&db, "LOG-1").await.expect_err("restore live");
+    let conflict = restore_task(&db, &TaskKey::from("LOG-1"))
+        .await
+        .expect_err("restore live");
     assert_eq!(conflict.message(), "task LOG-1 is not deleted");
 
     sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('spa', 'SPA', 'Spa', '2026-01-01T00:00:00.000Z')")
         .execute(db.pool())
         .await
         .expect("project");
-    let moved = move_task(&db, "LOG-1", "spa").await.expect("move");
+    let moved = move_task(&db, &TaskKey::from("LOG-1"), "spa")
+        .await
+        .expect("move");
     assert_eq!(moved.id, "SPA-1");
     assert_eq!(moved.project_id, "spa");
     assert_eq!(moved.number.get(), 1);
@@ -391,7 +418,11 @@ async fn detaches_epic_children_on_delete() {
     .await
     .expect("child");
 
-    let deleted = jsonv(delete_task(&db, "LOG-1").await.expect("delete"));
+    let deleted = jsonv(
+        delete_task(&db, &TaskKey::from("LOG-1"))
+            .await
+            .expect("delete"),
+    );
     let released = deleted["released"].as_array().expect("released");
     assert_eq!(released[0]["task_id"], "LOG-2");
     assert_eq!(released[0]["changes"][0]["field"], "epic_id");
@@ -413,7 +444,7 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_reason() {
     .expect("epic");
     update_task(
         &db,
-        "LOG-1",
+        &TaskKey::from("LOG-1"),
         patch(json!({"status": "blocked", "blocked_reason": "later"})),
     )
     .await
@@ -445,9 +476,13 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_reason() {
     .expect("row");
     assert_eq!(blocked_from.as_deref(), Some("backlog"));
 
-    update_task(&db, "LOG-1", patch(json!({"status": "open"})))
-        .await
-        .expect("unblock epic");
+    update_task(
+        &db,
+        &TaskKey::from("LOG-1"),
+        patch(json!({"status": "open"})),
+    )
+    .await
+    .expect("unblock epic");
     let released = jsonv(get_task(&db, "LOG-2").await.expect("read child"));
     assert_eq!(released["status"], "backlog");
     assert_eq!(released["blocked_by"], json!(["LOG-1"]));
@@ -470,7 +505,7 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_a_task() {
     )
     .await
     .expect("epic");
-    add_blocker(&db, "LOG-2", "LOG-1")
+    add_blocker(&db, &TaskKey::from("LOG-2"), &TaskKey::from("LOG-1"))
         .await
         .expect("block epic");
     create_task(
@@ -485,7 +520,7 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_a_task() {
     assert_eq!(stored["status"], "blocked");
     assert_eq!(stored["blocked_by"], json!(["LOG-2"]));
 
-    close_task(&db, "LOG-1", ClosedReason::Fixed)
+    close_task(&db, &TaskKey::from("LOG-1"), ClosedReason::Fixed)
         .await
         .expect("close blocker");
     let released = jsonv(get_task(&db, "LOG-3").await.expect("read child"));
@@ -528,7 +563,7 @@ async fn restores_the_requested_status_when_the_epic_unblocks() {
     .expect("epic");
     update_task(
         &db,
-        "LOG-1",
+        &TaskKey::from("LOG-1"),
         patch(json!({"status": "blocked", "blocked_reason": "later"})),
     )
     .await
@@ -554,9 +589,13 @@ async fn restores_the_requested_status_when_the_epic_unblocks() {
     .expect("row");
     assert_eq!(blocked_from.as_deref(), Some("open"));
 
-    update_task(&db, "LOG-1", patch(json!({"status": "open"})))
-        .await
-        .expect("unblock epic");
+    update_task(
+        &db,
+        &TaskKey::from("LOG-1"),
+        patch(json!({"status": "open"})),
+    )
+    .await
+    .expect("unblock epic");
     let released = jsonv(get_task(&db, "LOG-2").await.expect("read child"));
     assert_eq!(released["status"], "open");
 }
@@ -573,7 +612,7 @@ async fn does_not_warn_when_the_epic_is_the_blocker() {
     .expect("epic");
     update_task(
         &db,
-        "LOG-1",
+        &TaskKey::from("LOG-1"),
         patch(json!({"status": "blocked", "blocked_reason": "later"})),
     )
     .await
@@ -670,4 +709,18 @@ fn rejects_bad_attachment_data_at_the_boundary() {
     }))
     .expect_err("base64");
     assert!(error.to_string().contains("not valid base64"));
+}
+
+#[test]
+fn link_mutation_keeps_the_create_link_shape() {
+    let link: xboct_log_core::LinkMutation = serde_json::from_value(json!({
+        "field": "relates_to",
+        "target": "LOG-2"
+    }))
+    .expect("old link shape");
+    assert_eq!(link.action, xboct_log_core::LinkAction::Add);
+    assert_eq!(
+        serde_json::to_value(&link).expect("serialize"),
+        json!({"field": "relates_to", "target": "LOG-2"})
+    );
 }

@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 
 use serde::Deserialize;
@@ -28,9 +29,9 @@ impl Op for TasksHistory {
     type Input = HistoryInput;
     type Output = HistoryPage;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let key = resolve_task_id(&ctx.db, input.task_id.as_str()).await?;
+            let key = resolve_task_id(&ctx.db, &input.task_id).await?;
             list_activity(&ctx.db, "task", key.as_str(), input.limit, None).await
         })
         .await
@@ -49,7 +50,7 @@ impl Op for ActivitiesList {
     type Input = ActivitySearch;
     type Output = ActivityPage;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         if let Some(name) = &input.op
             && !crate::registry::has_operation(name)
         {

@@ -7,7 +7,7 @@ use sqlx::SqliteConnection;
 use crate::ids::{TaskKey, TaskUuid};
 use crate::{AppError, Db, Result};
 
-use super::model::{Change, ReleasedLink, Task, TaskField};
+use super::model::{FieldDelta, Linked, ReleasedLink, Task, TaskField};
 use super::resolve::resolve_task_id;
 use super::sql::get_task;
 use super::write::{StatusShift, blocking_downstream, shifts_to_released, sync_blocking_status};
@@ -67,7 +67,7 @@ impl LinkFields {
 
 #[derive(Debug, Clone, Default)]
 pub struct LinkOutcome {
-    pub changes: Vec<Change>,
+    pub changes: Vec<FieldDelta>,
     pub released: Vec<ReleasedLink>,
 }
 
@@ -224,7 +224,7 @@ fn link_changes(
     after: &LinkFields,
     status_before: &str,
     status_after: &str,
-) -> Vec<Change> {
+) -> Vec<FieldDelta> {
     let mut changes = Vec::new();
     for (field, from, to) in [
         (TaskField::BlockedBy, &before.blocked_by, &after.blocked_by),
@@ -233,11 +233,11 @@ fn link_changes(
     ] {
         let (from, to) = (json!(from), json!(to));
         if from != to {
-            changes.push(Change { field, from, to });
+            changes.push(FieldDelta { field, from, to });
         }
     }
     if status_before != status_after {
-        changes.push(Change {
+        changes.push(FieldDelta {
             field: TaskField::Status,
             from: json!(status_before),
             to: json!(status_after),
@@ -300,12 +300,37 @@ pub async fn add_link_in_tx(
     })
 }
 
+pub async fn link_report(
+    db: &Db,
+    key: &TaskKey,
+    field: TaskField,
+    outcome: LinkOutcome,
+    exclude_key: Option<&TaskKey>,
+) -> Result<Linked> {
+    let changes = outcome
+        .changes
+        .into_iter()
+        .filter(|change| change.field == field || change.field == TaskField::Status)
+        .collect();
+    let released = outcome
+        .released
+        .into_iter()
+        .filter(|link| exclude_key.is_none_or(|excluded| link.task_id != *excluded))
+        .collect();
+    let task = get_task(db, key.as_str()).await?;
+    Ok(Linked {
+        task,
+        changes,
+        released,
+    })
+}
+
 pub async fn add_link_outcome(
     db: &Db,
     link: LinkType,
-    source_key: &str,
-    target_key: &str,
-    report_key: &str,
+    source_key: &TaskKey,
+    target_key: &TaskKey,
+    report_key: &TaskKey,
 ) -> Result<LinkOutcome> {
     let source = resolve_task_id(db, source_key).await?;
     let target = resolve_task_id(db, target_key).await?;
@@ -319,8 +344,8 @@ pub async fn add_link_outcome(
 pub async fn add_link(
     db: &Db,
     link: LinkType,
-    source_key: &str,
-    target_key: &str,
+    source_key: &TaskKey,
+    target_key: &TaskKey,
 ) -> Result<Vec<ReleasedLink>> {
     Ok(
         add_link_outcome(db, link, source_key, target_key, source_key)
@@ -329,7 +354,7 @@ pub async fn add_link(
     )
 }
 
-async fn remove_link_tx(
+pub async fn remove_link_in_tx(
     conn: &mut SqliteConnection,
     link: LinkType,
     source: &TaskKey,
@@ -389,15 +414,15 @@ async fn remove_link_tx(
 pub async fn remove_link_outcome(
     db: &Db,
     link: LinkType,
-    source_key: &str,
-    target_key: &str,
-    report_key: &str,
+    source_key: &TaskKey,
+    target_key: &TaskKey,
+    report_key: &TaskKey,
 ) -> Result<LinkOutcome> {
     let source = resolve_task_id(db, source_key).await?;
     let target = resolve_task_id(db, target_key).await?;
     let report = resolve_task_id(db, report_key).await?;
     let mut tx = db.begin().await?;
-    let outcome = remove_link_tx(&mut tx, link, &source, &target, &report).await?;
+    let outcome = remove_link_in_tx(&mut tx, link, &source, &target, &report).await?;
     tx.commit().await?;
     Ok(outcome)
 }
@@ -405,8 +430,8 @@ pub async fn remove_link_outcome(
 pub async fn remove_link(
     db: &Db,
     link: LinkType,
-    source_key: &str,
-    target_key: &str,
+    source_key: &TaskKey,
+    target_key: &TaskKey,
 ) -> Result<Vec<ReleasedLink>> {
     Ok(
         remove_link_outcome(db, link, source_key, target_key, source_key)
@@ -417,16 +442,16 @@ pub async fn remove_link(
 
 pub async fn add_blocker(
     db: &Db,
-    blocked_key: &str,
-    blocker_key: &str,
+    blocked_key: &TaskKey,
+    blocker_key: &TaskKey,
 ) -> Result<Vec<ReleasedLink>> {
     add_link(db, LinkType::Blocks, blocker_key, blocked_key).await
 }
 
 pub async fn remove_blocker(
     db: &Db,
-    blocked_key: &str,
-    blocker_key: &str,
+    blocked_key: &TaskKey,
+    blocker_key: &TaskKey,
 ) -> Result<Vec<ReleasedLink>> {
     remove_link(db, LinkType::Blocks, blocker_key, blocked_key).await
 }

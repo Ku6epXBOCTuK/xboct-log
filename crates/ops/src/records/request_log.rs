@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use xboct_log_core::{
@@ -134,7 +135,7 @@ impl Op for RequestLogList {
     type Input = RequestLogListInput;
     type Output = RequestLogPage;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let (filter, limit, offset) = input.into_parts()?;
             search_request_log(&ctx.db, &filter, limit, offset).await
@@ -155,7 +156,7 @@ impl Op for RequestLogExport {
     type Input = RequestLogExportInput;
     type Output = ExportResult;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let (filter, limit, offset) = input.into_parts()?;
             export_request_log(&ctx.db, &filter, limit, offset).await

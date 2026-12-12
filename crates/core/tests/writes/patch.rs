@@ -1,4 +1,5 @@
 use super::*;
+use xboct_log_core::TaskKey;
 use xboct_log_core::{AppErrorKind, ProjectId, create_scope};
 
 #[tokio::test]
@@ -21,7 +22,7 @@ async fn an_explicit_null_clears_string_enum_and_date_fields() {
 
     let updated = update_task(
         &db,
-        "LOG-1",
+        &TaskKey::from("LOG-1"),
         patch(json!({
             "assignee": null,
             "estimate": null,
@@ -63,9 +64,13 @@ async fn a_missing_field_keeps_its_value() {
     .await
     .expect("create");
 
-    let updated = update_task(&db, "LOG-1", patch(json!({"title": "Renamed"})))
-        .await
-        .expect("rename");
+    let updated = update_task(
+        &db,
+        &TaskKey::from("LOG-1"),
+        patch(json!({"title": "Renamed"})),
+    )
+    .await
+    .expect("rename");
 
     assert_eq!(updated.task.title, "Renamed");
     assert_eq!(
@@ -103,9 +108,13 @@ async fn an_explicit_null_clears_scope_and_epic() {
     assert!(child.task.epic_id.is_some());
     assert_eq!(child.task.scope_id, Some(scope.id));
 
-    let updated = update_task(&db, "LOG-2", patch(json!({"scope": null, "epic_id": null})))
-        .await
-        .expect("clear");
+    let updated = update_task(
+        &db,
+        &TaskKey::from("LOG-2"),
+        patch(json!({"scope": null, "epic_id": null})),
+    )
+    .await
+    .expect("clear");
 
     assert_eq!(updated.task.epic_id, None);
     assert_eq!(updated.task.scope_id, None);
@@ -124,27 +133,39 @@ async fn an_explicit_null_clears_closed_and_blocked_reasons() {
         .expect("create");
     }
 
-    let closed = update_task(&db, "LOG-1", patch(json!({"closed_reason": "fixed"})))
-        .await
-        .expect("close");
+    let closed = update_task(
+        &db,
+        &TaskKey::from("LOG-1"),
+        patch(json!({"closed_reason": "fixed"})),
+    )
+    .await
+    .expect("close");
     assert_eq!(closed.task.closed_reason.as_deref(), Some("fixed"));
-    let reopened = update_task(&db, "LOG-1", patch(json!({"closed_reason": null})))
-        .await
-        .expect("clear reason");
+    let reopened = update_task(
+        &db,
+        &TaskKey::from("LOG-1"),
+        patch(json!({"closed_reason": null})),
+    )
+    .await
+    .expect("clear reason");
     assert_eq!(reopened.task.closed_reason, None);
     assert_eq!(reopened.task.status, Status::Done);
 
     let blocked = update_task(
         &db,
-        "LOG-2",
+        &TaskKey::from("LOG-2"),
         patch(json!({"status": "blocked", "blocked_reason": "waiting"})),
     )
     .await
     .expect("block");
     assert_eq!(blocked.task.blocked_reason.as_deref(), Some("waiting"));
-    let unblocked_reason = update_task(&db, "LOG-2", patch(json!({"blocked_reason": null})))
-        .await
-        .expect("clear reason");
+    let unblocked_reason = update_task(
+        &db,
+        &TaskKey::from("LOG-2"),
+        patch(json!({"blocked_reason": null})),
+    )
+    .await
+    .expect("clear reason");
     assert_eq!(unblocked_reason.task.blocked_reason, None);
     assert_eq!(unblocked_reason.task.status, Status::Backlog);
 }
@@ -161,18 +182,24 @@ async fn clearing_a_manual_reason_keeps_a_task_blocked_by_a_link() {
         .await
         .expect("create");
     }
-    add_blocker(&db, "LOG-2", "LOG-1").await.expect("blocker");
+    add_blocker(&db, &TaskKey::from("LOG-2"), &TaskKey::from("LOG-1"))
+        .await
+        .expect("blocker");
     update_task(
         &db,
-        "LOG-2",
+        &TaskKey::from("LOG-2"),
         patch(json!({"status": "blocked", "blocked_reason": "vendor answer"})),
     )
     .await
     .expect("manual reason");
 
-    let cleared = update_task(&db, "LOG-2", patch(json!({"blocked_reason": null})))
-        .await
-        .expect("clear reason");
+    let cleared = update_task(
+        &db,
+        &TaskKey::from("LOG-2"),
+        patch(json!({"blocked_reason": null})),
+    )
+    .await
+    .expect("clear reason");
     assert_eq!(cleared.task.status, Status::Blocked);
     assert_eq!(cleared.task.blocked_reason, None);
     assert_eq!(cleared.task.blocked_by, vec!["LOG-1"]);
@@ -198,7 +225,7 @@ async fn a_null_scope_conflicts_with_an_explicit_scope_id() {
 
     let error = update_task(
         &db,
-        "LOG-1",
+        &TaskKey::from("LOG-1"),
         patch(json!({"scope": null, "scope_id": scope.id.get()})),
     )
     .await
@@ -222,13 +249,17 @@ async fn an_explicit_null_is_a_change_while_an_empty_patch_is_not() {
     .await
     .expect("create");
 
-    let error = update_task(&db, "LOG-1", patch(json!({})))
+    let error = update_task(&db, &TaskKey::from("LOG-1"), patch(json!({})))
         .await
         .expect_err("empty patch");
     assert!(error.message().contains("nothing to update"));
 
-    let updated = update_task(&db, "LOG-1", patch(json!({"assignee": null})))
-        .await
-        .expect("clear");
+    let updated = update_task(
+        &db,
+        &TaskKey::from("LOG-1"),
+        patch(json!({"assignee": null})),
+    )
+    .await
+    .expect("clear");
     assert_eq!(updated.task.assignee, None);
 }

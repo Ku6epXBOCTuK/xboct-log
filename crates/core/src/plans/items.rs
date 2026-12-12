@@ -73,7 +73,7 @@ pub async fn add_plan_items(
     require_plan(db, plan_id).await?;
     let mut uuids = Vec::with_capacity(task_ids.len());
     for key in task_ids {
-        let key = resolve_task_id(db, key.as_str()).await?;
+        let key = resolve_task_id(db, key).await?;
         uuids.push(task_uuid(db, &key).await?);
     }
     let mut tx = db.begin().await?;
@@ -126,7 +126,7 @@ pub async fn remove_plan_item(
     task_id: &TaskKey,
 ) -> Result<Option<PlanItem>> {
     require_plan(db, plan_id).await?;
-    let key = resolve_task_id(db, task_id.as_str()).await?;
+    let key = resolve_task_id(db, task_id).await?;
     let uuid = task_uuid(db, &key).await?;
     let root: Option<i64> = sqlx::query_scalar(
         "SELECT 1 FROM plan_positions WHERE plan_id = ? AND task_id = ? AND is_root = 1",
@@ -235,7 +235,7 @@ pub async fn list_plan_notes(db: &Db, plan_id: &PlanId) -> Result<Vec<PlanNote>>
 }
 
 async fn require_plan_item(db: &Db, plan_id: &PlanId, task_id: &TaskKey) -> Result<TaskUuid> {
-    let key = resolve_task_id(db, task_id.as_str()).await?;
+    let key = resolve_task_id(db, task_id).await?;
     let uuid = task_uuid(db, &key).await?;
     let member: Option<i64> =
         sqlx::query_scalar("SELECT 1 FROM plan_members WHERE plan_id = ? AND task_id = ?")

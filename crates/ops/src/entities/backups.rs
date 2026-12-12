@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 
 use std::path::PathBuf;
@@ -40,7 +41,7 @@ impl crate::Op for BackupCreate {
     type Input = EmptyInput;
     type Output = BackupCreated;
 
-    async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let path = run_backup(
                 &ctx.db,
@@ -68,7 +69,7 @@ impl crate::Op for BackupListOp {
     type Input = EmptyInput;
     type Output = BackupList;
 
-    async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             Ok(BackupList {
                 items: list_backups(&ctx.config.backup_dir),
@@ -91,7 +92,7 @@ impl crate::Op for BackupsInspect {
     type Input = TargetInput;
     type Output = SnapshotInfo;
 
-    async fn run(ctx: &Ctx, input: TargetInput) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: TargetInput) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let path = resolve_backup(&ctx.config.backup_dir, input.kind, &input.name)?;
             inspect_snapshot(&path).await
@@ -112,7 +113,7 @@ impl crate::Op for BackupsRestore {
     type Input = TargetInput;
     type Output = RestoreOutcome;
 
-    async fn run(ctx: &Ctx, input: TargetInput) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: TargetInput) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let outcome = restore_backup(
                 &ctx.db,

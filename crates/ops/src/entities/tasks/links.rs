@@ -1,4 +1,5 @@
 use super::*;
+use crate::CommandOutcome;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -11,10 +12,11 @@ pub struct LinkInput {
         description = "Link type: 'relates_to' is symmetric (one record, visible from both tasks) and does not gate completion; use tasks_add_blocker when one task cannot close until the other lands. 'duplicates' is directed (id duplicates target)."
     )]
     pub link_type: LinkKindInput,
+    #[serde(rename = "target")]
     #[schemars(
         description = xboct_log_core::TASK_ID_TARGET
     )]
-    pub target: TaskKey,
+    pub other_task_id: TaskKey,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -30,11 +32,17 @@ pub struct BlockerInput {
     pub blocked_by: TaskKey,
 }
 
-fn linked_output(task: Task, changes: Vec<Change>, released: Vec<ReleasedLink>) -> Linked {
-    Linked {
-        task,
-        changes,
-        released,
+fn field_of(kind: LinkKindInput) -> TaskField {
+    match kind {
+        LinkKindInput::RelatesTo => TaskField::RelatesTo,
+        LinkKindInput::Duplicates => TaskField::Duplicates,
+    }
+}
+
+fn link_of(kind: LinkKindInput) -> LinkType {
+    match kind {
+        LinkKindInput::RelatesTo => LinkType::RelatesTo,
+        LinkKindInput::Duplicates => LinkType::Duplicates,
     }
 }
 
@@ -50,48 +58,25 @@ impl Op for TasksAddLink {
     type Input = LinkInput;
     type Output = Linked;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        let field = match input.link_type {
-            LinkKindInput::RelatesTo => TaskField::RelatesTo,
-            LinkKindInput::Duplicates => TaskField::Duplicates,
-        };
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        let field = field_of(input.link_type);
+        crate::change_with(
             async {
-                let (kind, field) = match input.link_type {
-                    LinkKindInput::RelatesTo => {
-                        (xboct_log_core::LinkType::RelatesTo, TaskField::RelatesTo)
-                    }
-                    LinkKindInput::Duplicates => {
-                        (xboct_log_core::LinkType::Duplicates, TaskField::Duplicates)
-                    }
-                };
-                let outcome = xboct_log_core::add_link_outcome(
+                let outcome = add_link_outcome(
                     &ctx.db,
-                    kind,
-                    input.task_id.as_str(),
-                    input.target.as_str(),
-                    input.task_id.as_str(),
+                    link_of(input.link_type),
+                    &input.task_id,
+                    &input.other_task_id,
+                    &input.task_id,
                 )
                 .await?;
-                let changes = outcome
-                    .changes
-                    .into_iter()
-                    .filter(|change| change.field == field || change.field == TaskField::Status)
-                    .collect();
-                let task = get_task(&ctx.db, input.task_id.as_str()).await?;
-                Ok(linked_output(task, changes, Vec::new()))
+                link_report(&ctx.db, &input.task_id, field, outcome, None).await
             },
-            move |output| {
-                let activity = vec![crate::effects::task(
-                    output.task.id.clone(),
-                    crate::effects::strings(&[field.as_str()]),
-                    crate::effects::values(&output.changes),
-                )];
-                Ok(crate::Change::changed(
-                    output,
-                    activity,
-                    vec![xboct_log_core::Entity::Tasks],
-                ))
+            |output| {
+                (
+                    link_effects(&output.task.id, field, &output.changes, &output.released),
+                    vec![Entity::Tasks],
+                )
             },
         )
         .await
@@ -110,48 +95,25 @@ impl Op for TasksRemoveLink {
     type Input = LinkInput;
     type Output = Linked;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        let field = match input.link_type {
-            LinkKindInput::RelatesTo => TaskField::RelatesTo,
-            LinkKindInput::Duplicates => TaskField::Duplicates,
-        };
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        let field = field_of(input.link_type);
+        crate::change_with(
             async {
-                let (kind, field) = match input.link_type {
-                    LinkKindInput::RelatesTo => {
-                        (xboct_log_core::LinkType::RelatesTo, TaskField::RelatesTo)
-                    }
-                    LinkKindInput::Duplicates => {
-                        (xboct_log_core::LinkType::Duplicates, TaskField::Duplicates)
-                    }
-                };
-                let outcome = xboct_log_core::remove_link_outcome(
+                let outcome = remove_link_outcome(
                     &ctx.db,
-                    kind,
-                    input.task_id.as_str(),
-                    input.target.as_str(),
-                    input.task_id.as_str(),
+                    link_of(input.link_type),
+                    &input.task_id,
+                    &input.other_task_id,
+                    &input.task_id,
                 )
                 .await?;
-                let changes = outcome
-                    .changes
-                    .into_iter()
-                    .filter(|change| change.field == field || change.field == TaskField::Status)
-                    .collect();
-                let task = get_task(&ctx.db, input.task_id.as_str()).await?;
-                Ok(linked_output(task, changes, Vec::new()))
+                link_report(&ctx.db, &input.task_id, field, outcome, None).await
             },
-            move |output| {
-                let activity = vec![crate::effects::task(
-                    output.task.id.clone(),
-                    crate::effects::strings(&[field.as_str()]),
-                    crate::effects::values(&output.changes),
-                )];
-                Ok(crate::Change::changed(
-                    output,
-                    activity,
-                    vec![xboct_log_core::Entity::Tasks],
-                ))
+            |output| {
+                (
+                    link_effects(&output.task.id, field, &output.changes, &output.released),
+                    vec![Entity::Tasks],
+                )
             },
         )
         .await
@@ -170,44 +132,36 @@ impl Op for TasksAddBlocker {
     type Input = BlockerInput;
     type Output = Linked;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
-                let outcome = xboct_log_core::add_link_outcome(
+                let outcome = add_link_outcome(
                     &ctx.db,
-                    xboct_log_core::LinkType::Blocks,
-                    input.blocked_by.as_str(),
-                    input.task_id.as_str(),
-                    input.task_id.as_str(),
+                    LinkType::Blocks,
+                    &input.blocked_by,
+                    &input.task_id,
+                    &input.task_id,
                 )
                 .await?;
-                let changes = outcome
-                    .changes
-                    .into_iter()
-                    .filter(|change| {
-                        change.field == TaskField::BlockedBy || change.field == TaskField::Status
-                    })
-                    .collect();
-                let released = outcome
-                    .released
-                    .into_iter()
-                    .filter(|link| link.task_id != input.task_id)
-                    .collect();
-                let task = get_task(&ctx.db, input.task_id.as_str()).await?;
-                Ok(linked_output(task, changes, released))
+                link_report(
+                    &ctx.db,
+                    &input.task_id,
+                    TaskField::BlockedBy,
+                    outcome,
+                    Some(&input.task_id),
+                )
+                .await
             },
-            move |output| {
-                let __entries = {
-                    let mut entries = vec![crate::effects::task(
-                        output.task.id.clone(),
-                        crate::effects::strings(&["blocked_by"]),
-                        crate::effects::values(&output.changes),
-                    )];
-                    entries.extend(crate::effects::released(&output.released));
-                    entries
-                };
-                let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
+            |output| {
+                (
+                    link_effects(
+                        &output.task.id,
+                        TaskField::BlockedBy,
+                        &output.changes,
+                        &output.released,
+                    ),
+                    vec![Entity::Tasks],
+                )
             },
         )
         .await
@@ -226,44 +180,36 @@ impl Op for TasksRemoveBlocker {
     type Input = BlockerInput;
     type Output = Linked;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
-                let outcome = xboct_log_core::remove_link_outcome(
+                let outcome = remove_link_outcome(
                     &ctx.db,
-                    xboct_log_core::LinkType::Blocks,
-                    input.blocked_by.as_str(),
-                    input.task_id.as_str(),
-                    input.task_id.as_str(),
+                    LinkType::Blocks,
+                    &input.blocked_by,
+                    &input.task_id,
+                    &input.task_id,
                 )
                 .await?;
-                let changes = outcome
-                    .changes
-                    .into_iter()
-                    .filter(|change| {
-                        change.field == TaskField::BlockedBy || change.field == TaskField::Status
-                    })
-                    .collect();
-                let released = outcome
-                    .released
-                    .into_iter()
-                    .filter(|link| link.task_id != input.task_id)
-                    .collect();
-                let task = get_task(&ctx.db, input.task_id.as_str()).await?;
-                Ok(linked_output(task, changes, released))
+                link_report(
+                    &ctx.db,
+                    &input.task_id,
+                    TaskField::BlockedBy,
+                    outcome,
+                    Some(&input.task_id),
+                )
+                .await
             },
-            move |output| {
-                let __entries = {
-                    let mut entries = vec![crate::effects::task(
-                        output.task.id.clone(),
-                        crate::effects::strings(&["blocked_by"]),
-                        crate::effects::values(&output.changes),
-                    )];
-                    entries.extend(crate::effects::released(&output.released));
-                    entries
-                };
-                let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
+            |output| {
+                (
+                    link_effects(
+                        &output.task.id,
+                        TaskField::BlockedBy,
+                        &output.changes,
+                        &output.released,
+                    ),
+                    vec![Entity::Tasks],
+                )
             },
         )
         .await

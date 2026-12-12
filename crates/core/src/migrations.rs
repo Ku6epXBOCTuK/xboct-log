@@ -375,7 +375,7 @@ mod tests {
         for comment in &comments {
             assert!(crate::CommentId::parse(comment.id.as_str()).is_ok());
         }
-        let revisions = crate::list_revisions(&db, "LOG-1", None, None)
+        let revisions = crate::list_revisions(&db, &crate::TaskKey::from("LOG-1"), None, None)
             .await
             .unwrap();
         assert_eq!(revisions.total, legacy.len() as i64);

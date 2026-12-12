@@ -80,7 +80,7 @@ export type Entity = (typeof ENTITIES)[number];
 
 export type ActivitySource = components["schemas"]["ActivitySource"];
 
-export type ActivityChange = components["schemas"]["Change"] & {
+export type ActivityChange = components["schemas"]["FieldDelta"] & {
 	ref_id?: string | null;
 };
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::CommandOutcome;
 use crate::key_for_prepared;
 
 pub struct TasksCreateMany;
@@ -34,9 +35,9 @@ impl Op for TasksCreateMany {
         key_for_prepared::<Self>(ctx, &input.items, input.force)
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let media_dir = ctx.config.resolved_media_dir();
-        crate::change(
+        crate::change_with(
             async {
                 validate_items(input.items.len())?;
                 let mut items = Vec::with_capacity(input.items.len());
@@ -67,7 +68,7 @@ impl Op for TasksCreateMany {
                     crate::effects::creation_fields(&item.task)
                 });
                 let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -91,17 +92,16 @@ impl Op for TasksUpdateMany {
     type Input = UpdateManyInput;
     type Output = BatchSummary;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
                 validate_items(input.items.len())?;
                 let mut items = Vec::with_capacity(input.items.len());
                 for (index, item) in input.items.into_iter().enumerate() {
-                    let (task_id, patch) = item.into_parts();
+                    let (task_id, command) = item.into_parts();
                     let id = task_id.to_string();
                     let result =
-                        xboct_log_core::update_task_detailed(&ctx.db, task_id.as_str(), patch)
-                            .await;
+                        xboct_log_core::update_task_detailed(&ctx.db, &task_id, command).await;
                     match result {
                         Ok(outcome) => {
                             let warnings = warnings_for(&ctx.db, &outcome.task).await?;
@@ -117,7 +117,7 @@ impl Op for TasksUpdateMany {
                     crate::effects::change_fields(&item.changes)
                 });
                 let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -142,14 +142,14 @@ impl Op for TasksCloseMany {
     type Input = CloseManyInput;
     type Output = BatchSummary;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
                 validate_items(input.items.len())?;
                 let mut items = Vec::with_capacity(input.items.len());
                 for (index, item) in input.items.into_iter().enumerate() {
                     let id = item.task_id.to_string();
-                    match close_task_detailed(&ctx.db, item.task_id.as_str(), item.reason).await {
+                    match close_task_detailed(&ctx.db, &item.task_id, item.reason).await {
                         Ok(outcome) => {
                             let warnings = warnings_for(&ctx.db, &outcome.task).await?;
                             items.push(update_item(index, &id, outcome, warnings));
@@ -164,7 +164,7 @@ impl Op for TasksCloseMany {
                     crate::effects::strings(&["status", "closed_reason"])
                 });
                 let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await

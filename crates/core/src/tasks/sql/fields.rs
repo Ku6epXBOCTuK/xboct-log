@@ -1,5 +1,6 @@
 use super::rows::blocking_info_for;
 use super::*;
+use crate::tasks::resolve::resolve_task_id_str;
 
 pub(crate) fn fields_of(filters: &TaskFilters) -> Option<Vec<String>> {
     parse_fields(filters.fields.as_ref())
@@ -277,7 +278,7 @@ pub async fn get_task(db: &Db, id: &str) -> Result<Task> {
     {
         return Ok(task);
     }
-    let key = resolve_task_id(db, id).await?;
+    let key = resolve_task_id_str(db, id).await?;
     task_by_key(db, key.as_str())
         .await?
         .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))

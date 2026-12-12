@@ -1,4 +1,5 @@
 use super::*;
+use crate::CommandOutcome;
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -35,23 +36,22 @@ impl Op for PlansNotesAdd {
     type Input = NoteInput;
     type Output = PlanNote;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let plan_id = input.plan_id.clone();
-        crate::change(
+        crate::change_with(
             async {
                 let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
                 add_plan_note(&ctx.db, &plan_id, &input.task_id, &input.body).await
             },
-            move |output| {
-                Ok(crate::Change::changed(
-                    output,
+            move |_output| {
+                (
                     vec![crate::effects::plan(
                         &plan_id,
                         crate::effects::strings(&["notes"]),
                         Vec::new(),
                     )],
                     vec![xboct_log_core::Entity::Plans],
-                ))
+                )
             },
         )
         .await
@@ -80,8 +80,8 @@ impl Op for PlansNotesEdit {
     type Input = EditNoteInput;
     type Output = PlanNote;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async {
                 edit_plan_note(
                     &ctx.db,
@@ -98,7 +98,7 @@ impl Op for PlansNotesEdit {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Plans];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -123,8 +123,8 @@ impl Op for PlansNotesDelete {
     type Input = DeleteNoteInput;
     type Output = PlanNote;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async { delete_plan_note(&ctx.db, &input.note_id).await },
             move |output| {
                 let __entries = vec![crate::effects::plan(
@@ -133,7 +133,7 @@ impl Op for PlansNotesDelete {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Plans];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -153,8 +153,8 @@ impl Op for PlansNotesRestore {
     type Input = DeleteNoteInput;
     type Output = PlanNote;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async { restore_plan_note(&ctx.db, &input.note_id).await },
             move |output| {
                 let __entries = vec![crate::effects::plan(
@@ -163,7 +163,7 @@ impl Op for PlansNotesRestore {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Plans];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -182,7 +182,7 @@ impl Op for PlansNotesDeletedList {
     type Input = PlanIdInput;
     type Output = Items<PlanNote>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
             Ok(Items {
@@ -205,7 +205,7 @@ impl Op for PlansNotesRevisionsList {
     type Input = DeleteNoteInput;
     type Output = Items<TextRevision>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             Ok(Items {
                 items: list_plan_note_revisions(&ctx.db, &input.note_id).await?,

@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
@@ -36,7 +37,7 @@ impl Op for ProjectsList {
     type Input = ListInput;
     type Output = Items<ProjectWithCounts>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let repo = match input.repo {
                 None => None,
@@ -102,7 +103,7 @@ impl Op for ProjectsGet {
     type Input = GetInput;
     type Output = ProjectDetails;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let project_id = input.project_id.trim();
             if project_id.is_empty() {
@@ -164,8 +165,8 @@ impl Op for ProjectsCreate {
     type Input = CreateInput;
     type Output = Project;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async { create_project(&ctx.db, input.into()).await },
             move |output| {
                 let __entries = vec![crate::effects::project(
@@ -174,7 +175,7 @@ impl Op for ProjectsCreate {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Projects];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await
@@ -225,8 +226,8 @@ impl Op for ProjectsUpdate {
     type Input = UpdateInput;
     type Output = Project;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        crate::change_with(
             async { update_project(&ctx.db, input.project_id.trim(), input.patch.into()).await },
             move |output| {
                 let __entries = vec![crate::effects::project(
@@ -235,7 +236,7 @@ impl Op for ProjectsUpdate {
                     Vec::new(),
                 )];
                 let __entities = vec![xboct_log_core::Entity::Projects];
-                Ok(crate::Change::changed(output, __entries, __entities))
+                (__entries, __entities)
             },
         )
         .await

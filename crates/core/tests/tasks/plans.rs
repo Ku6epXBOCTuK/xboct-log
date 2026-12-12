@@ -146,9 +146,7 @@ async fn task_write_results_carry_readable_plan_references() {
         .unwrap();
 
     let patch: TaskPatch = serde_json::from_value(json!({"status": "open"})).unwrap();
-    let updated = update_task_detailed(&db, key.as_str(), patch)
-        .await
-        .unwrap();
+    let updated = update_task_detailed(&db, &key, patch).await.unwrap();
     let value = serde_json::to_value(&updated.task).unwrap();
     assert_eq!(
         value["plan_ids"],
@@ -159,7 +157,7 @@ async fn task_write_results_carry_readable_plan_references() {
         json!([{"id": "01900000-0000-7000-8000-000000000001", "name": "Alpha"}])
     );
 
-    let moved = move_task(&db, key.as_str(), "spa").await.unwrap();
+    let moved = move_task(&db, &key, "spa").await.unwrap();
     let value = serde_json::to_value(&moved).unwrap();
     assert_eq!(
         value["plan_ids"],

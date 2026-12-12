@@ -1,5 +1,5 @@
 use super::*;
-use crate::framework::update_input;
+use crate::CommandOutcome;
 
 pub struct TasksList;
 
@@ -12,7 +12,7 @@ impl Op for TasksList {
     type Input = xboct_log_core::TaskFilters;
     type Output = TaskList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async { list_tasks(&ctx.db, &input).await }).await
     }
 }
@@ -34,7 +34,7 @@ impl Op for TasksGet {
     type Input = GetInput;
     type Output = Task;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let mut task = get_task(&ctx.db, input.task_id.as_str()).await?;
             if task.is_epic {
@@ -67,47 +67,11 @@ impl Op for TasksCreate {
     type Input = NewTask;
     type Output = Created;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         let media_dir = ctx.config.resolved_media_dir();
         crate::change(
             async { create_task(&ctx.db, &media_dir, input).await },
-            move |output| {
-                let mut __entries = vec![crate::effects::task(
-                    output.task.id.clone(),
-                    crate::effects::creation_fields(&output.task),
-                    crate::effects::values(&crate::effects::creation_changes(&output.task)),
-                )];
-                if !output.links.is_empty() {
-                    let fields = output
-                        .links
-                        .iter()
-                        .map(|link| link.field.as_str().to_string())
-                        .collect::<Vec<_>>();
-                    let values = output
-                        .links
-                        .iter()
-                        .map(|link| {
-                            json!({
-                                "field": link.field.as_str(),
-                                "from": serde_json::Value::Null,
-                                "to": link.target.as_str(),
-                            })
-                        })
-                        .collect::<Vec<_>>();
-                    __entries.push(crate::effects::task(output.task.id.clone(), fields, values));
-                }
-                for item in &output.attachments {
-                    __entries.push(crate::effects::attachment(
-                        &output.task.id,
-                        &item.file_name,
-                        item.id.as_str(),
-                        true,
-                    ));
-                }
-                __entries.extend(crate::effects::released(&output.released));
-                let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
-            },
+            xboct_log_core::Entity::Tasks,
         )
         .await
     }
@@ -115,11 +79,34 @@ impl Op for TasksCreate {
 
 pub struct TasksUpdate;
 
-update_input! {
-    pub struct UpdateInput {
-        #[schemars(description = "Full task id, e.g. 'LOG-82'.")]
-        task_id: TaskKey;
-        TaskPatch
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateInput {
+    #[schemars(description = "Full task id, e.g. 'LOG-82'.")]
+    task_id: TaskKey,
+    #[schemars(description = "Fields here override flat fields with the same name.")]
+    #[serde(default)]
+    patch: Option<TaskPatch>,
+    #[serde(flatten)]
+    flat: TaskPatch,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(description = "Add or remove task links in the same update.")]
+    links: Vec<LinkMutation>,
+}
+
+impl UpdateInput {
+    pub(crate) fn into_parts(self) -> (TaskKey, TaskUpdate) {
+        let patch = match self.patch {
+            Some(top) => <TaskPatch as xboct_log_core::Overlay>::overlay(self.flat, top),
+            None => self.flat,
+        };
+        (
+            self.task_id,
+            TaskUpdate {
+                patch,
+                links: self.links,
+            },
+        )
     }
 }
 
@@ -132,27 +119,11 @@ impl Op for TasksUpdate {
     type Input = UpdateInput;
     type Output = Updated;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        let (task_id, patch) = input.into_parts();
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        let (task_id, command) = input.into_parts();
         crate::change(
-            async { update_task(&ctx.db, task_id.as_str(), patch).await },
-            move |output| {
-                let __entries = {
-                    let mut entries = vec![crate::effects::task(
-                        output.task.id.clone(),
-                        crate::effects::change_fields(&output.changes),
-                        crate::effects::values(&output.changes),
-                    )];
-                    entries.extend(crate::effects::released(&output.released));
-                    entries.extend(crate::effects::epics(
-                        output.closed_epic.as_ref(),
-                        output.reopened_epic.as_ref(),
-                    ));
-                    entries
-                };
-                let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
-            },
+            async { update_task(&ctx.db, &task_id, command).await },
+            xboct_log_core::Entity::Tasks,
         )
         .await
     }

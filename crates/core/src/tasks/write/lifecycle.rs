@@ -1,8 +1,8 @@
 use super::*;
 use crate::common::{NumberSequence, allocate_number_tx};
 
-pub async fn update_task(db: &Db, id: &str, patch: TaskPatch) -> Result<Updated> {
-    let outcome = update_task_detailed(db, id, patch).await?;
+pub async fn update_task(db: &Db, id: &TaskKey, command: impl Into<TaskUpdate>) -> Result<Updated> {
+    let outcome = update_task_detailed(db, id, command.into()).await?;
     let warnings = warnings_for(db, &outcome.task).await?;
     Ok(Updated {
         task: outcome.task,
@@ -14,20 +14,24 @@ pub async fn update_task(db: &Db, id: &str, patch: TaskPatch) -> Result<Updated>
     })
 }
 
-pub async fn close_task_detailed(db: &Db, id: &str, reason: ClosedReason) -> Result<UpdateOutcome> {
+pub async fn close_task_detailed(
+    db: &Db,
+    id: &TaskKey,
+    reason: ClosedReason,
+) -> Result<UpdateOutcome> {
     update_task_detailed(
         db,
         id,
-        TaskPatch {
+        TaskUpdate::patch(TaskPatch {
             status: Some(reason.status()),
             closed_reason: PatchField::value(reason),
             ..TaskPatch::default()
-        },
+        }),
     )
     .await
 }
 
-pub async fn close_task(db: &Db, id: &str, reason: ClosedReason) -> Result<Closed> {
+pub async fn close_task(db: &Db, id: &TaskKey, reason: ClosedReason) -> Result<Closed> {
     let outcome = close_task_detailed(db, id, reason).await?;
     let warnings = warnings_for(db, &outcome.task).await?;
     Ok(Closed {
@@ -51,7 +55,7 @@ pub(crate) async fn list_blocked_by(db: &Db, key: &str) -> Result<Vec<TaskKey>> 
     Ok(keys)
 }
 
-pub async fn delete_task(db: &Db, id: &str) -> Result<Deleted> {
+pub async fn delete_task(db: &Db, id: &TaskKey) -> Result<Deleted> {
     let target = crate::tasks::resolve::resolve_task_id(db, id).await?;
     let info = crate::tasks::sql::blocking_info_for(db, &[target.to_string()])
         .await?
@@ -134,7 +138,7 @@ pub async fn delete_task(db: &Db, id: &str) -> Result<Deleted> {
     })
 }
 
-pub async fn restore_task(db: &Db, id: &str) -> Result<Task> {
+pub async fn restore_task(db: &Db, id: &TaskKey) -> Result<Task> {
     let target = crate::tasks::resolve::resolve_task_id_any(db, id).await?;
     let task = task_by_key(db, target.as_str())
         .await?
@@ -170,7 +174,7 @@ pub(crate) async fn collect_subtree(db: &Db, root: &str) -> Result<Vec<String>> 
     Ok(keys)
 }
 
-pub async fn move_task(db: &Db, id: &str, project_id: &str) -> Result<Task> {
+pub async fn move_task(db: &Db, id: &TaskKey, project_id: &str) -> Result<Task> {
     let source_key = crate::tasks::resolve::resolve_task_id(db, id).await?;
     let task = read_task(db, &source_key).await?;
     let target: Option<(String, String)> =

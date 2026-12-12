@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use xboct_log_core::{
-    AppErrorKind, Db, NewTask, ProjectId, TaskPatch, create_scope, create_task, update_scope,
-    update_task,
+    AppErrorKind, Db, NewTask, ProjectId, TaskPatch, TaskUpdate, create_scope, create_task,
+    update_scope, update_task,
 };
 
 async fn database() -> Db {
@@ -61,8 +61,8 @@ async fn updates_a_task_with_a_cyrillic_scope_name_in_any_case() {
 
     let updated = update_task(
         &db,
-        created.task.id.as_str(),
-        patch(json!({"scope": "ДЕПЛОЙ"})),
+        &created.task.id,
+        TaskUpdate::patch(patch(json!({"scope": "ДЕПЛОЙ"}))),
     )
     .await
     .expect("update");

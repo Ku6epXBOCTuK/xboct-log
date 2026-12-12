@@ -3,7 +3,7 @@ import type { ActivityChange, Task } from "#lib/types.ts";
 import { ApiError } from "./client.ts";
 
 type Document = components["schemas"]["Document"];
-type Change = components["schemas"]["Change"];
+type FieldDelta = components["schemas"]["FieldDelta"];
 
 function contractError(op: string, entity: string): ApiError {
 	return new ApiError(200, "contract", `${op} returned a projected ${entity}`);
@@ -49,7 +49,7 @@ export function requireChanges(value: unknown, op: string): ActivityChange[] {
 		if (
 			typeof item !== "object" ||
 			item === null ||
-			typeof (item as Change).field !== "string" ||
+			typeof (item as FieldDelta).field !== "string" ||
 			!("from" in item) ||
 			!("to" in item)
 		) {

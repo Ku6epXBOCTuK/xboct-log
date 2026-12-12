@@ -3,11 +3,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use xboct_log_core::{
-    AppError, Change, Closed, ClosedReason, Created, Deleted, FieldSelection, IdempotencyKey,
-    Linked, NewTask, ProjectId, ReleasedLink, Result, RevisionsPage, Task, TaskField, TaskKey,
-    TaskList, TaskMany, TaskPatch, TaskStats, Updated, close_task, close_task_detailed,
-    count_epic_children_by_status, create_task, get_task, list_tasks, update_task, validate_limit,
-    validate_offset, warnings_for,
+    AppError, Closed, ClosedReason, Created, Deleted, Entity, FieldDelta, FieldSelection,
+    IdempotencyKey, LinkMutation, LinkType, Linked, NewTask, ProjectId, ReleasedLink, Result,
+    RevisionsPage, Task, TaskField, TaskKey, TaskList, TaskMany, TaskPatch, TaskStats, TaskUpdate,
+    Updated, add_link_outcome, close_task, close_task_detailed, count_epic_children_by_status,
+    create_task, effects::link_effects, get_task, link_report, list_tasks, remove_link_outcome,
+    update_task, validate_limit, validate_offset, warnings_for,
 };
 
 use crate::{Ctx, Kind, Op};
@@ -24,7 +25,7 @@ pub struct BatchOk {
     pub id: Option<String>,
     pub ok: bool,
     pub task: Task,
-    pub changes: Vec<Change>,
+    pub changes: Vec<FieldDelta>,
     pub released: Vec<ReleasedLink>,
     pub warnings: Vec<String>,
     #[serde(skip)]

@@ -3,9 +3,11 @@
 pub mod activity;
 pub mod attachments;
 pub mod backups;
+pub mod command;
 pub mod common;
 pub mod db;
 pub mod documents;
+pub mod effects;
 pub mod idempotency;
 pub mod media;
 mod migrations;
@@ -46,6 +48,7 @@ pub use backup::{BackupFile, BackupKind, file_name as backup_file_name, list_bac
 pub use backups::auto_backup;
 pub use backups::backup;
 pub use backups::restore;
+pub use command::CommandOutcome;
 pub use comments::{
     Comment, MAX_COMMENT_BODY_LENGTH, add_comment, delete_comment, edit_comment, get_comment,
     list_comments,
@@ -70,6 +73,7 @@ pub use documents::{
     list_document_revisions, list_documents, query_documents, require_document,
     resolve_document_id, restore_document, unlink_document_from_plan, update_document,
 };
+pub use effects::IntoEffects;
 pub use error::{AppError, AppErrorKind, ConflictReason, ErrorStatus, Result, require_version};
 pub use events::{ActivitySource, ChangeEvent, Entity, Events, entity_of};
 pub use idempotency::{IdempotencyKey, find_fresh, fingerprint, store};
@@ -124,16 +128,17 @@ pub use tags::{
     set_tag_archived, tag_name_error, validate_tags,
 };
 pub use tasks::{
-    BlockingInfo, Change, Closed, ClosedReason, Created, Deleted, EpicSummary, Estimate,
-    FieldSelection, LinkFields, LinkFilter, LinkOutcome, LinkType, Linked, NewTask,
-    NewTaskAttachment, NewTaskLink, NewTaskLinkField, OneOrList, Order, Priority, ReleasedLink,
-    Revision, RevisionsPage, SearchQuery, SearchTerm, Sort, Status, Task, TaskField, TaskFilters,
-    TaskList, TaskListEntry, TaskMany, TaskPatch, TaskStats, TaskView, UpdateOutcome, Updated,
-    add_blocker, add_link, add_link_in_tx, add_link_outcome, close_task, close_task_detailed,
-    count_by_status, count_epic_children_by_status, create_task, delete_task, get_task,
-    get_tasks_by_ids, list_revisions, list_tasks, move_task, now_iso, parse_search_query,
-    prepare_task, remove_blocker, remove_link, remove_link_outcome, resolve_task_id,
-    resolve_task_id_any, restore_task, task_options, task_stats, update_task, update_task_detailed,
+    BlockingInfo, Closed, ClosedReason, Created, Deleted, EpicSummary, Estimate, FieldDelta,
+    FieldSelection, LinkAction, LinkFields, LinkFilter, LinkMutation, LinkOutcome, LinkType,
+    Linked, NewTask, NewTaskAttachment, OneOrList, Order, Priority, ReleasedLink, Revision,
+    RevisionsPage, SearchQuery, SearchTerm, Sort, Status, Task, TaskField, TaskFilters,
+    TaskLinkField, TaskList, TaskListEntry, TaskMany, TaskPatch, TaskStats, TaskUpdate, TaskView,
+    UpdateOutcome, Updated, add_blocker, add_link, add_link_in_tx, add_link_outcome, close_task,
+    close_task_detailed, count_by_status, count_epic_children_by_status, create_task, delete_task,
+    get_task, get_tasks_by_ids, link_report, list_revisions, list_tasks, move_task, now_iso,
+    parse_search_query, prepare_task, remove_blocker, remove_link, remove_link_in_tx,
+    remove_link_outcome, resolve_task_id, resolve_task_id_any, resolve_task_id_any_str,
+    resolve_task_id_str, restore_task, task_options, task_stats, update_task, update_task_detailed,
     warnings_for,
 };
 pub use workspace::assignees;

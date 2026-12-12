@@ -1,4 +1,5 @@
 use super::*;
+use crate::CommandOutcome;
 
 pub struct TasksClose;
 
@@ -19,23 +20,10 @@ impl Op for TasksClose {
     type Input = CloseInput;
     type Output = Closed;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::change(
-            async { close_task(&ctx.db, input.task_id.as_str(), input.reason).await },
-            move |output| {
-                let __entries = {
-                    let mut entries = vec![crate::effects::task(
-                        output.task.id.clone(),
-                        crate::effects::strings(&["status", "closed_reason"]),
-                        crate::effects::values(&output.changes),
-                    )];
-                    entries.extend(crate::effects::released(&output.released));
-                    entries.extend(crate::effects::epics(output.closed_epic.as_ref(), None));
-                    entries
-                };
-                let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
-            },
+            async { close_task(&ctx.db, &input.task_id, input.reason).await },
+            xboct_log_core::Entity::Tasks,
         )
         .await
     }
@@ -61,22 +49,10 @@ impl Op for TasksDelete {
     type Input = DeleteInput;
     type Output = Deleted;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::change(
-            async { xboct_log_core::delete_task(&ctx.db, input.task_id.as_str()).await },
-            move |output| {
-                let __entries = {
-                    let mut entries = vec![crate::effects::task(
-                        output.id.clone(),
-                        crate::effects::strings(&["deleted_at"]),
-                        crate::effects::values(&output.changes),
-                    )];
-                    entries.extend(crate::effects::released(&output.released));
-                    entries
-                };
-                let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
-            },
+            async { xboct_log_core::delete_task(&ctx.db, &input.task_id).await },
+            xboct_log_core::Entity::Tasks,
         )
         .await
     }
@@ -94,20 +70,14 @@ impl Op for TasksRestore {
     type Input = DeleteInput;
     type Output = Task;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
-            async { xboct_log_core::restore_task(&ctx.db, input.task_id.as_str()).await },
-            move |output| {
-                let __entries = vec![crate::effects::task(
-                    output.id.clone(),
-                    crate::effects::strings(&["deleted_at"]),
-                    Vec::new(),
-                )];
-                let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
-            },
-        )
-        .await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        let task = xboct_log_core::restore_task(&ctx.db, &input.task_id).await?;
+        let effects = vec![crate::effects::task(
+            task.id.clone(),
+            crate::effects::strings(&["deleted_at"]),
+            Vec::new(),
+        )];
+        Ok(CommandOutcome::task(task, effects))
     }
 }
 
@@ -132,26 +102,14 @@ impl Op for TasksMove {
     type Input = MoveInput;
     type Output = Task;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(
-            async {
-                xboct_log_core::move_task(
-                    &ctx.db,
-                    input.task_id.as_str(),
-                    input.project_id.as_str(),
-                )
-                .await
-            },
-            move |output| {
-                let __entries = vec![crate::effects::task(
-                    output.id.clone(),
-                    crate::effects::strings(&["project_id"]),
-                    Vec::new(),
-                )];
-                let __entities = vec![xboct_log_core::Entity::Tasks];
-                Ok(crate::Change::changed(output, __entries, __entities))
-            },
-        )
-        .await
+    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        let task =
+            xboct_log_core::move_task(&ctx.db, &input.task_id, input.project_id.as_str()).await?;
+        let effects = vec![crate::effects::task(
+            task.id.clone(),
+            crate::effects::strings(&["project_id"]),
+            Vec::new(),
+        )];
+        Ok(CommandOutcome::task(task, effects))
     }
 }

@@ -1,3 +1,4 @@
+use crate::CommandOutcome;
 use schemars::JsonSchema;
 use serde::Serialize;
 use xboct_log_core::{APP_NAME, Result};
@@ -24,7 +25,7 @@ impl crate::Op for HealthOp {
     type Input = EmptyInput;
     type Output = Health;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<crate::Change<Self::Output>> {
+    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             Ok(Health {
                 ok: true,
