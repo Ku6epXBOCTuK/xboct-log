@@ -70,7 +70,7 @@ pub struct TaskFilters {
     pub exclude_project_id: Option<OneOrList<ProjectId>>,
     pub status: Option<OneOrList<Status>>,
     #[schemars(
-        description = "Drop tasks with status done or cancelled. Explicit true drops them in any query. When plan_id is given and neither status nor unfinished is given, closed items are dropped by default, so plan_id with sort=plan_position returns the next unfinished item in one call; unfinished: false includes closed items. Queries without plan_id keep every status by default."
+        description = "Drop tasks with status done or cancelled. Explicit true drops them in any query. When plan_id is given and neither status nor unfinished is given, closed items are dropped by default; unfinished: false includes closed items. Queries without plan_id keep every status by default."
     )]
     pub unfinished: Option<bool>,
     pub priority: Option<OneOrList<Priority>>,
@@ -180,7 +180,7 @@ pub struct TaskFilters {
     )]
     pub project_archived: Option<bool>,
     #[schemars(
-        description = "Sort key. 'number' orders by the per-project task number (ascending by default), 'title' orders by title case-insensitively (ascending by default), 'status' by the workflow order backlog, open, in-progress, blocked, done, cancelled and 'project' by project name; 'updated_at' and 'created_at' default to descending, 'priority' to ascending. 'closed_at' orders by the closing date and keeps the tasks that are not closed at the end. 'plan_position' orders by the item position in the plan given by plan_id and requires that filter."
+        description = "Sort key. 'number' orders by the per-project task number (ascending by default), 'title' orders by title case-insensitively (ascending by default), 'status' by the workflow order backlog, open, in-progress, blocked, done, cancelled and 'project' by project name; 'updated_at' and 'created_at' default to descending, 'priority' to ascending. 'closed_at' orders by the closing date and keeps the tasks that are not closed at the end."
     )]
     pub sort: Option<Sort>,
     #[schemars(
