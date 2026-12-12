@@ -3,9 +3,7 @@ import type { SavedDraft } from "#lib/state/drafts/draft.svelte.ts";
 import { appendUnique } from "#lib/tasks/relations/connections.ts";
 import {
 	emptyLinkDraft,
-	LINK_FIELDS,
 	type LinkField,
-	linkLabel,
 	type TaskLinkDraft,
 } from "#lib/tasks/relations/links.ts";
 import { CLOSED_STATUSES, type Task } from "#lib/types.ts";
@@ -26,12 +24,6 @@ export function createFormLinks(deps: FormLinksDeps) {
 	const candidates = $derived(
 		appendUnique(open(deps.projectTasks()), open(deps.found())),
 	);
-	const pending = $derived(
-		LINK_FIELDS.flatMap((field) =>
-			links[field].map((target) => linkLabel(field, target)),
-		),
-	);
-
 	function href(id: string): string | null {
 		return taskHrefFor(
 			(value) =>
@@ -65,9 +57,6 @@ export function createFormLinks(deps: FormLinksDeps) {
 		},
 		get candidates() {
 			return candidates;
-		},
-		get pending() {
-			return pending;
 		},
 		href,
 		add,

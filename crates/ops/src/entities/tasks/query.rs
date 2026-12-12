@@ -68,15 +68,47 @@ impl Op for TasksCreate {
     type Output = Created;
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
-        crate::change(async { create_task(&ctx.db, input).await }, move |output| {
-            let __entries = vec![crate::effects::task(
-                output.task.id.clone(),
-                crate::effects::creation_fields(&output.task),
-                crate::effects::values(&crate::effects::creation_changes(&output.task)),
-            )];
-            let __entities = vec![xboct_log_core::Entity::Tasks];
-            Ok(crate::Change::changed(output, __entries, __entities))
-        })
+        let media_dir = ctx.config.resolved_media_dir();
+        crate::change(
+            async { create_task(&ctx.db, &media_dir, input).await },
+            move |output| {
+                let mut __entries = vec![crate::effects::task(
+                    output.task.id.clone(),
+                    crate::effects::creation_fields(&output.task),
+                    crate::effects::values(&crate::effects::creation_changes(&output.task)),
+                )];
+                if !output.links.is_empty() {
+                    let fields = output
+                        .links
+                        .iter()
+                        .map(|link| link.field.as_str().to_string())
+                        .collect::<Vec<_>>();
+                    let values = output
+                        .links
+                        .iter()
+                        .map(|link| {
+                            json!({
+                                "field": link.field.as_str(),
+                                "from": serde_json::Value::Null,
+                                "to": link.target.as_str(),
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    __entries.push(crate::effects::task(output.task.id.clone(), fields, values));
+                }
+                for item in &output.attachments {
+                    __entries.push(crate::effects::attachment(
+                        &output.task.id,
+                        &item.file_name,
+                        item.id.as_str(),
+                        true,
+                    ));
+                }
+                __entries.extend(crate::effects::released(&output.released));
+                let __entities = vec![xboct_log_core::Entity::Tasks];
+                Ok(crate::Change::changed(output, __entries, __entities))
+            },
+        )
         .await
     }
 }

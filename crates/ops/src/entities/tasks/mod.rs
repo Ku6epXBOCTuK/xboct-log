@@ -27,6 +27,9 @@ pub struct BatchOk {
     pub changes: Vec<Change>,
     pub released: Vec<ReleasedLink>,
     pub warnings: Vec<String>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub attachments: Vec<xboct_log_core::Attachment>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closed_epic: Option<Task>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,6 +107,7 @@ pub(crate) fn update_item(
         changes: outcome.changes,
         released: outcome.released,
         warnings,
+        attachments: Vec::new(),
         closed_epic: outcome.closed_epic,
         reopened_epic: outcome.reopened_epic,
     }))

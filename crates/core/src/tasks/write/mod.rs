@@ -9,6 +9,7 @@ use sqlx::SqliteConnection;
 use crate::ids::{AssigneeName, CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
 use crate::{AppError, Db, Overlay, PatchField, Result};
 
+use super::links::LinkType;
 use super::model::{
     Change, Closed, ClosedReason, Created, Deleted, Estimate, Priority, ReleasedLink, Status, Task,
     TaskField, Updated,
@@ -118,6 +119,114 @@ pub struct NewTask {
     )]
     #[serde(default)]
     pub blocked_reason: Option<Option<String>>,
+    #[schemars(
+        description = "Files to attach to the new task. Decoded before any write: a bad file fails the whole creation."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<NewTaskAttachment>,
+    #[schemars(
+        description = "Links from the new task to existing tasks. All targets are checked before any write."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<NewTaskLink>,
+}
+
+fn deserialize_attachment_name<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = String::deserialize(deserializer)?;
+    if crate::attachment_format(&value).is_none() {
+        return Err(serde::de::Error::custom(format!(
+            "the file type of {value} is not supported"
+        )));
+    }
+    Ok(value)
+}
+
+fn deserialize_attachment_data<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = String::deserialize(deserializer)?;
+    let cleaned: String = value
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    let data = crate::attachments::decode_base64(&cleaned)
+        .ok_or_else(|| serde::de::Error::custom("the content is not valid base64"))?;
+    if data.is_empty() {
+        return Err(serde::de::Error::custom("the file is empty"));
+    }
+    if data.len() as u64 > crate::MAX_ATTACHMENT_SIZE {
+        return Err(serde::de::Error::custom(
+            "the file is too large, the limit is 20 MB",
+        ));
+    }
+    Ok(value)
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewTaskAttachment {
+    #[schemars(description = "File name. Its extension decides the attachment type.")]
+    #[serde(deserialize_with = "deserialize_attachment_name")]
+    pub filename: String,
+    #[schemars(description = "Base64-encoded file content, at most 20 MB after decoding.")]
+    #[serde(deserialize_with = "deserialize_attachment_data")]
+    pub content_base64: String,
+}
+
+impl NewTaskAttachment {
+    pub fn data(&self) -> Vec<u8> {
+        let cleaned: String = self
+            .content_base64
+            .chars()
+            .filter(|character| !character.is_whitespace())
+            .collect();
+        crate::attachments::decode_base64(&cleaned).unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NewTaskLinkField {
+    BlockedBy,
+    Blocks,
+    RelatesTo,
+    Duplicates,
+    DuplicatedBy,
+}
+
+impl NewTaskLinkField {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::BlockedBy => "blocked_by",
+            Self::Blocks => "blocks",
+            Self::RelatesTo => "relates_to",
+            Self::Duplicates => "duplicates",
+            Self::DuplicatedBy => "duplicated_by",
+        }
+    }
+
+    pub fn kind(self) -> (LinkType, bool) {
+        match self {
+            Self::BlockedBy => (LinkType::Blocks, false),
+            Self::Blocks => (LinkType::Blocks, true),
+            Self::RelatesTo => (LinkType::RelatesTo, true),
+            Self::Duplicates => (LinkType::Duplicates, true),
+            Self::DuplicatedBy => (LinkType::Duplicates, false),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewTaskLink {
+    #[schemars(description = "Relation of the new task to the target task.")]
+    pub field: NewTaskLinkField,
+    #[schemars(description = crate::TASK_ID_TARGET)]
+    pub target: TaskKey,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]

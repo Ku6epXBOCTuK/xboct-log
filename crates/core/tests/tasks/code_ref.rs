@@ -14,6 +14,7 @@ async fn code_reference_keeps_its_symbol_when_unrelated_fields_change() {
     let db = database().await;
     let created = create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({
             "project_id": "log",
             "title": "Code reference",
@@ -53,6 +54,7 @@ async fn symbol_requires_a_path_and_the_path_stays_inside_the_repository() {
     for path in ["../secret.rs", "/etc/passwd", "src\\main.rs"] {
         let error = create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({
                 "project_id": "log",
                 "title": "Bad reference",
@@ -66,6 +68,7 @@ async fn symbol_requires_a_path_and_the_path_stays_inside_the_repository() {
     }
     let error = create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({
             "project_id": "log",
             "title": "Missing path",
@@ -82,6 +85,7 @@ async fn code_reference_is_filterable_selectable_and_reported_as_a_change() {
     let db = database().await;
     let created = create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({
             "project_id": "log",
             "title": "Indexed reference",

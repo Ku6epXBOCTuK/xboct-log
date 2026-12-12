@@ -30,7 +30,7 @@ fn new_task(assignee: &str) -> xboct_log_core::NewTask {
 #[tokio::test]
 async fn unknown_assignee_is_rejected_with_a_create_hint() {
     let db = database().await;
-    let error = create_task(&db, new_task("Ada"))
+    let error = create_task(&db, std::path::Path::new(""), new_task("Ada"))
         .await
         .expect_err("rejected");
     assert_eq!(error.kind(), AppErrorKind::Validation);
@@ -50,7 +50,9 @@ async fn names_keep_case_and_match_in_any_case() {
         .expect_err("duplicate");
     assert_eq!(duplicate.kind(), AppErrorKind::Validation);
 
-    let created = create_task(&db, new_task("ada")).await.expect("task");
+    let created = create_task(&db, std::path::Path::new(""), new_task("ada"))
+        .await
+        .expect("task");
     assert_eq!(
         created.task.assignee.as_ref().map(|value| value.as_str()),
         Some("Ada")
@@ -65,7 +67,9 @@ async fn names_keep_case_and_match_in_any_case() {
 async fn rename_and_delete_follow_the_assigned_tasks() {
     let db = database().await;
     create_assignee(&db, &name("Ada")).await.expect("create");
-    let created = create_task(&db, new_task("Ada")).await.expect("task");
+    let created = create_task(&db, std::path::Path::new(""), new_task("Ada"))
+        .await
+        .expect("task");
 
     rename_assignee(&db, &name("ada"), &name("Grace"))
         .await

@@ -170,6 +170,57 @@ async fn records_attachment_activity_and_clears_it_on_restore() {
 }
 
 #[tokio::test]
+async fn records_files_and_links_in_the_creation_activity() {
+    let media = xboct_log_test_support::scratch_dir("dispatch-create-extras");
+    let ctx = media_context(&media).await;
+    let mut receiver = ctx.events.subscribe();
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    dispatch(
+        &ctx,
+        "tasks_create",
+        json!({"project_id": "log", "title": "Target"}),
+    )
+    .await
+    .unwrap();
+    while receiver.try_recv().is_ok() {}
+
+    let created = dispatch(
+        &ctx,
+        "tasks_create",
+        json!({
+            "project_id": "log",
+            "title": "Composite",
+            "attachments": [{"filename": "note.txt", "content_base64": "aGVsbG8="}],
+            "links": [{"field": "relates_to", "target": "LOG-1"}]
+        }),
+    )
+    .await
+    .expect("create");
+    assert_eq!(created["attachments"].as_array().unwrap().len(), 1);
+    assert_eq!(created["links"].as_array().unwrap().len(), 1);
+    assert!(receiver.try_recv().is_ok());
+    assert!(receiver.try_recv().is_err());
+
+    let fields: Vec<String> = sqlx::query_scalar("SELECT fields FROM activity ORDER BY id")
+        .fetch_all(ctx.db.pool())
+        .await
+        .unwrap();
+    let composite = &fields[1..];
+    assert!(
+        composite.iter().any(|entry| entry.contains("relates_to")),
+        "{composite:?}"
+    );
+    assert!(
+        composite.iter().any(|entry| entry.contains("attachments")),
+        "{composite:?}"
+    );
+    let _ = std::fs::remove_dir_all(&media);
+}
+
+#[tokio::test]
 async fn records_the_epic_blocker_in_the_creation_activity() {
     let ctx = context().await;
     sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")

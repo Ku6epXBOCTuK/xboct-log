@@ -110,7 +110,7 @@ describe("new task draft", () => {
 });
 
 describe("new task links", () => {
-	it("merges open candidates and tracks pending links", () => {
+	it("merges open candidates and tracks chosen links", () => {
 		const tasks = [task("LOG-1"), task("LOG-2"), task("LOG-3", "done")];
 		const links = createFormLinks({
 			found: () => [task("LOG-2")],
@@ -121,9 +121,9 @@ describe("new task links", () => {
 		expect(links.candidates.map((item) => item.id)).toEqual(["LOG-1", "LOG-2"]);
 
 		links.add("relates_to", "LOG-2");
-		expect(links.pending).toEqual(["relates to LOG-2"]);
+		expect(links.links.relates_to).toEqual(["LOG-2"]);
 
 		links.remove("relates_to", "LOG-2");
-		expect(links.pending).toEqual([]);
+		expect(links.links.relates_to).toEqual([]);
 	});
 });

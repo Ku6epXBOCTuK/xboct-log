@@ -35,12 +35,13 @@ impl Op for TasksCreateMany {
     }
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        let media_dir = ctx.config.resolved_media_dir();
         crate::change(
             async {
                 validate_items(input.items.len())?;
                 let mut items = Vec::with_capacity(input.items.len());
                 for (index, task) in input.items.into_iter().enumerate() {
-                    match create_task(&ctx.db, task).await {
+                    match create_task(&ctx.db, &media_dir, task).await {
                         Ok(created) => {
                             let changes = crate::effects::creation_changes(&created.task);
                             items.push(BatchItem::Ok(Box::new(BatchOk {
@@ -49,8 +50,9 @@ impl Op for TasksCreateMany {
                                 ok: true,
                                 task: created.task,
                                 changes,
-                                released: Vec::new(),
+                                released: created.released,
                                 warnings: created.warnings,
+                                attachments: created.attachments,
                                 closed_epic: None,
                                 reopened_epic: None,
                             })))

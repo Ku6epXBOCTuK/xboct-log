@@ -32,6 +32,7 @@ async fn creates_a_task_with_a_cyrillic_scope_name_in_any_case() {
     for name in ["деплой", "ДЕПЛОЙ", "Деплой"] {
         let created = create_task(
             &db,
+            std::path::Path::new(""),
             task(json!({"project_id": "log", "title": format!("task {name}"), "scope": name})),
         )
         .await
@@ -50,9 +51,13 @@ async fn updates_a_task_with_a_cyrillic_scope_name_in_any_case() {
     let scope = create_scope(&db, &ProjectId::new("log"), "Деплой")
         .await
         .expect("scope");
-    let created = create_task(&db, task(json!({"project_id": "log", "title": "task"})))
-        .await
-        .expect("create");
+    let created = create_task(
+        &db,
+        std::path::Path::new(""),
+        task(json!({"project_id": "log", "title": "task"})),
+    )
+    .await
+    .expect("create");
 
     let updated = update_task(
         &db,

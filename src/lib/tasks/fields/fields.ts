@@ -1,5 +1,9 @@
 import { openChildren } from "#lib/tasks/progress/epic-progress.ts";
-import { hasLinks, type TaskLinkDraft } from "#lib/tasks/relations/links.ts";
+import {
+	hasLinks,
+	type LinkField,
+	type TaskLinkDraft,
+} from "#lib/tasks/relations/links.ts";
 import {
 	CLOSED_STATUSES,
 	type EpicSummary,
@@ -88,7 +92,16 @@ export function blankTaskDraft(
 	};
 }
 
-export function taskCreatePayload(values: TaskFieldValues, title: string) {
+export interface TaskCreateExtras {
+	attachments: { filename: string; content_base64: string }[];
+	links: { field: LinkField; target: string }[];
+}
+
+export function taskCreatePayload(
+	values: TaskFieldValues,
+	title: string,
+	extras: TaskCreateExtras = { attachments: [], links: [] },
+) {
 	return {
 		project_id: values.project_id,
 		title: title.trim(),
@@ -104,6 +117,8 @@ export function taskCreatePayload(values: TaskFieldValues, title: string) {
 		estimate: values.estimate,
 		assignee: values.assignee,
 		due_at: values.due_at,
+		attachments: extras.attachments,
+		links: extras.links,
 	};
 }
 

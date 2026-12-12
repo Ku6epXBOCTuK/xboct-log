@@ -136,7 +136,9 @@ async fn task_write_results_carry_readable_plan_references() {
         "title": "Named",
     }))
     .unwrap();
-    let created = create_task(&db, input).await.unwrap();
+    let created = create_task(&db, std::path::Path::new(""), input)
+        .await
+        .unwrap();
     let key = created.task.id.clone();
     let plan_id = PlanId::parse("01900000-0000-7000-8000-000000000001").unwrap();
     add_plan_items(&db, &plan_id, std::slice::from_ref(&key))
@@ -244,7 +246,9 @@ async fn lists_every_row_of_the_limit_without_a_response_budget() {
             "description": "x".repeat(15_000),
         }))
         .unwrap();
-        create_task(&db, input).await.unwrap();
+        create_task(&db, std::path::Path::new(""), input)
+            .await
+            .unwrap();
     }
 
     let page = list_tasks(

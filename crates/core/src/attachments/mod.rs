@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
 use crate::common::now_iso;
@@ -67,7 +67,7 @@ struct Row {
     deleted_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct Attachment {
     pub id: AttachmentId,
     pub task_id: TaskKey,
@@ -195,10 +195,12 @@ pub use read::{
     attachment_by_id, list_all_attachments, list_attachments, list_deleted_attachments,
     verify_attachments,
 };
+pub(crate) use write::add_attachment_tx;
+pub(crate) use write::decode_base64;
+#[cfg(test)]
+pub(crate) use write::safe_name;
 pub(crate) use write::write_stored_file;
 pub use write::{add_attachment, add_attachment_from_base64, add_attachment_from_path};
-#[cfg(test)]
-pub(crate) use write::{decode_base64, safe_name};
 
 #[cfg(test)]
 mod tests;

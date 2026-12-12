@@ -39,12 +39,22 @@ pub async fn key_for_prepared<O: Op + ?Sized>(
 ) -> Result<Option<IdempotencyKey>> {
     let mut prepared = Vec::with_capacity(items.len());
     for item in items {
-        let Ok(task) = prepare_task(&ctx.db, item.clone()).await else {
+        let Ok(task) = prepare_task(&ctx.db, item).await else {
             return Ok(None);
         };
         prepared.push(task);
     }
-    key_for::<O>(json!({ "items": prepared }), force).await
+    let extras = items
+        .iter()
+        .filter(|item| !item.attachments.is_empty() || !item.links.is_empty())
+        .map(|item| json!({ "attachments": item.attachments, "links": item.links }))
+        .collect::<Vec<_>>();
+    let canonical = if extras.is_empty() {
+        json!({ "items": prepared })
+    } else {
+        json!({ "items": prepared, "extras": extras })
+    };
+    key_for::<O>(canonical, force).await
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema)]

@@ -6,6 +6,7 @@ async fn an_explicit_null_clears_string_enum_and_date_fields() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({
             "project_id": "log",
             "title": "Task",
@@ -51,6 +52,7 @@ async fn a_missing_field_keeps_its_value() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({
             "project_id": "log",
             "title": "Task",
@@ -81,12 +83,14 @@ async fn an_explicit_null_clears_scope_and_epic() {
         .expect("scope");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
     .expect("epic");
     let child = create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({
             "project_id": "log",
             "title": "Child",
@@ -111,9 +115,13 @@ async fn an_explicit_null_clears_scope_and_epic() {
 async fn an_explicit_null_clears_closed_and_blocked_reasons() {
     let db = open().await;
     for title in ["Closed", "Blocked"] {
-        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
-            .await
-            .expect("create");
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title})),
+        )
+        .await
+        .expect("create");
     }
 
     let closed = update_task(&db, "LOG-1", patch(json!({"closed_reason": "fixed"})))
@@ -145,9 +153,13 @@ async fn an_explicit_null_clears_closed_and_blocked_reasons() {
 async fn clearing_a_manual_reason_keeps_a_task_blocked_by_a_link() {
     let db = open().await;
     for title in ["Blocker", "Dependent"] {
-        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
-            .await
-            .expect("create");
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title})),
+        )
+        .await
+        .expect("create");
     }
     add_blocker(&db, "LOG-2", "LOG-1").await.expect("blocker");
     update_task(
@@ -174,6 +186,7 @@ async fn a_null_scope_conflicts_with_an_explicit_scope_id() {
         .expect("scope");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({
             "project_id": "log",
             "title": "Task",
@@ -203,6 +216,7 @@ async fn an_explicit_null_is_a_change_while_an_empty_patch_is_not() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Task", "assignee": "Ada"})),
     )
     .await

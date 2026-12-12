@@ -14,9 +14,7 @@ import {
 } from "#lib/tasks/attachments/attachment-kinds.ts";
 import {
 	type AttachmentEntry,
-	attachEach,
 	fileToBase64,
-	type UploadOutcome,
 } from "#lib/tasks/attachments/attachments.ts";
 import { messageOf } from "#lib/tasks/presentation/display.ts";
 import type { Task, TaskAttachment } from "#lib/types.ts";
@@ -69,22 +67,6 @@ export function createDraftAttachments() {
 		files = [];
 	}
 
-	async function upload(taskId: string): Promise<UploadOutcome> {
-		const outcome = await attachEach(files, async (item) => {
-			const content = await fileToBase64(item.file);
-			await addTaskAttachment({
-				task_id: taskId,
-				filename: item.file.name,
-				content_base64: content,
-			});
-		});
-		if (outcome.attached.length > 0) {
-			files = files.filter((item) => !outcome.attached.includes(item.key));
-			flash.mark();
-		}
-		return outcome;
-	}
-
 	function openPicker() {
 		input?.click();
 	}
@@ -118,7 +100,6 @@ export function createDraftAttachments() {
 		restore,
 		remove,
 		clear,
-		upload,
 		openPicker,
 	};
 }

@@ -170,6 +170,25 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_attachment_carries_the_array_path() {
+        let error = parse_input::<TasksCreate>(
+            "tasks_create",
+            serde_json::json!({
+                "project_id": "e2e",
+                "title": "Bad file",
+                "attachments": [{"filename": "note.txt", "content_base64": "%%%"}]
+            }),
+        )
+        .expect_err("invalid base64");
+        let message = error.message();
+        assert!(
+            message.contains("attachments[0].content_base64"),
+            "{message}"
+        );
+        assert!(message.contains("not valid base64"), "{message}");
+    }
+
+    #[test]
     fn an_invalid_enum_carries_the_field_path() {
         let error = parse_input::<TasksCreate>(
             "tasks_create",

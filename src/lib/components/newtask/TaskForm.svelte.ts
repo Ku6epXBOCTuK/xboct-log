@@ -3,11 +3,7 @@ import { createDraftAttachments } from "#lib/state/attachments/attachments.svelt
 import { useBoard } from "#lib/state/board.svelte.ts";
 import { buildTaskEditor } from "#lib/state/tasks/build-task-editor.ts";
 import { createTaskFinder } from "#lib/state/tasks/task-finder.svelte.ts";
-import {
-	epicsForProject,
-	type TaskPatch,
-	taskCreatePayload,
-} from "#lib/tasks/fields/fields.ts";
+import { epicsForProject, type TaskPatch } from "#lib/tasks/fields/fields.ts";
 import { createFormDraft } from "./form-draft.svelte.ts";
 import { createFormLinks } from "./form-links.svelte.ts";
 import { createTaskSubmission } from "./submission.svelte.ts";
@@ -79,8 +75,6 @@ export function createTaskForm(props: TaskFormProps) {
 		values: () => draft.values,
 		title: () => draft.title,
 		links: () => links.links,
-		removeLink: links.remove,
-		payload: () => taskCreatePayload(draft.values, draft.title),
 		draftStore,
 		keepOpen: () => keepOpen,
 		onClose: onclose,
@@ -235,12 +229,6 @@ export function createTaskForm(props: TaskFormProps) {
 		},
 		get outcome() {
 			return submission.outcome;
-		},
-		get pendingLinks() {
-			return links.pending;
-		},
-		get retryLabel() {
-			return submission.retryLabel;
 		},
 		get editor() {
 			return editor;

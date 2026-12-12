@@ -1,9 +1,12 @@
+use std::path::Path;
+
 use serde::Serialize;
 
 use super::*;
+use crate::attachments::add_attachment_tx;
 use crate::common::{NumberSequence, allocate_number_tx};
-use crate::tasks::links::{LinkType, add_link_tx};
-use crate::{Seq, Tx};
+use crate::tasks::links::{add_link_in_tx, add_link_tx, link_fields_tx};
+use crate::{LinkType, MAX_ATTACHMENT_SIZE, Seq, Tx, attachment_format};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PreparedTask {
@@ -26,7 +29,7 @@ pub struct PreparedTask {
     pub closed_at: Option<String>,
 }
 
-pub async fn prepare_task(db: &Db, input: NewTask) -> Result<PreparedTask> {
+pub async fn prepare_task(db: &Db, input: &NewTask) -> Result<PreparedTask> {
     let Some(prefix) = project_prefix(db, input.project_id.as_str()).await? else {
         return Err(AppError::not_found(format!(
             "project {} not found",
@@ -86,10 +89,10 @@ pub async fn prepare_task(db: &Db, input: NewTask) -> Result<PreparedTask> {
 
     let now = now_iso();
     Ok(PreparedTask {
-        project_id: input.project_id,
+        project_id: input.project_id.clone(),
         prefix,
         title: fields.title,
-        description: input.description.unwrap_or_default(),
+        description: input.description.clone().unwrap_or_default(),
         status,
         priority,
         is_epic,
@@ -106,7 +109,12 @@ pub async fn prepare_task(db: &Db, input: NewTask) -> Result<PreparedTask> {
     })
 }
 
-async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<Created> {
+async fn insert_prepared(
+    tx: &mut Tx,
+    task: &PreparedTask,
+    now: &str,
+    attachments: usize,
+) -> Result<Created> {
     let number = allocate_number_tx(tx, NumberSequence::Task(task.project_id.as_str())).await?;
     let id = TaskUuid::generate();
     let key = format!("{}-{}", task.prefix, number);
@@ -160,7 +168,7 @@ async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<
             estimate: task.estimate,
             assignee: task.assignee.clone(),
             due_at: task.due_at.clone(),
-            attachments_count: 0,
+            attachments_count: attachments as i64,
             created_at: now.to_string(),
             updated_at: now.to_string(),
             closed_at: task.closed_at.clone(),
@@ -179,15 +187,44 @@ async fn insert_prepared(tx: &mut Tx, task: &PreparedTask, now: &str) -> Result<
             plan_ids: Vec::new(),
             plan_names: None,
         },
+        attachments: Vec::new(),
+        links: Vec::new(),
         warnings: Vec::new(),
+        released: Vec::new(),
     })
 }
 
-pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
-    let task = prepare_task(db, input).await?;
+pub async fn create_task(db: &Db, media_dir: &Path, input: NewTask) -> Result<Created> {
+    let task = prepare_task(db, &input).await?;
+    let mut files = Vec::with_capacity(input.attachments.len());
+    for file in &input.attachments {
+        if attachment_format(&file.filename).is_none() {
+            return Err(AppError::validation(format!(
+                "the file type of {} is not supported",
+                file.filename
+            )));
+        }
+        let data = file.data();
+        if data.is_empty() {
+            return Err(AppError::validation("the file is empty"));
+        }
+        if data.len() as u64 > MAX_ATTACHMENT_SIZE {
+            return Err(AppError::validation(
+                "the file is too large, the limit is 20 MB",
+            ));
+        }
+        files.push((file.filename.clone(), data));
+    }
+
     let now = now_iso();
     let mut tx = db.begin().await?;
-    let mut created = insert_prepared(&mut tx, &task, &now).await?;
+    let mut created = insert_prepared(&mut tx, &task, &now, files.len()).await?;
+    let child_id: String = sqlx::query_scalar(
+        "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+    )
+    .bind(created.task.id.as_str())
+    .fetch_one(&mut *tx)
+    .await?;
 
     if let Some(epic) = task.epic_id.as_ref() {
         let row: Option<(String, String)> =
@@ -198,12 +235,6 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
         if let Some((epic_id, epic_status)) = row
             && Status::parse_db(&epic_status, "epic")? == Status::Blocked
         {
-            let child_id: String = sqlx::query_scalar(
-                "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
-            )
-            .bind(created.task.id.as_str())
-            .fetch_one(&mut *tx)
-            .await?;
             let shifts = add_link_tx(
                 &mut tx,
                 LinkType::Blocks,
@@ -218,11 +249,50 @@ pub async fn create_task(db: &Db, input: NewTask) -> Result<Created> {
             {
                 created.task.status = shift.to;
             }
-            created.task.blocked_by = vec![epic.clone()];
         }
     }
 
+    for link in &input.links {
+        let (kind, outgoing) = link.field.kind();
+        let (source, target) = if outgoing {
+            (created.task.id.clone(), link.target.clone())
+        } else {
+            (link.target.clone(), created.task.id.clone())
+        };
+        let outcome = add_link_in_tx(&mut tx, kind, &source, &target, &created.task.id).await?;
+        let released = outcome
+            .released
+            .into_iter()
+            .filter(|item| item.task_id != created.task.id)
+            .collect::<Vec<_>>();
+        created.released.extend(released);
+        created.links.push(link.clone());
+    }
+
+    let mut written = Vec::with_capacity(files.len());
+    for (name, data) in files {
+        let (item, guard) =
+            add_attachment_tx(&mut tx, media_dir, created.task.id.as_str(), &name, &data).await?;
+        written.push(guard);
+        created.attachments.push(item);
+    }
+
+    let fields = link_fields_tx(&mut tx, &child_id).await?;
+    created.task.blocked_by = fields.blocked_by;
+    created.task.blocks = fields.blocks;
+    created.task.relates_to = fields.relates_to;
+    created.task.duplicates = fields.duplicates;
+    created.task.duplicated_by = fields.duplicated_by;
+    let status: String = sqlx::query_scalar("SELECT status FROM tasks WHERE id = ?")
+        .bind(&child_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    created.task.status = Status::parse_db(&status, "task")?;
+
     tx.commit().await?;
+    for guard in written {
+        guard.release();
+    }
     created.warnings = warnings_for(db, &created.task).await?;
     Ok(created)
 }

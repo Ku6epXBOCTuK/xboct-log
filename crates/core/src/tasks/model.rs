@@ -6,7 +6,9 @@ use serde_json::Value;
 
 pub use crate::common::{PlanRef, Status};
 use crate::ids::{AssigneeName, PlanId, ProjectId, ScopeId, Seq, TagName, TaskKey};
-use crate::{AppError, Result};
+use crate::{AppError, Attachment, Result};
+
+use super::write::NewTaskLink;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -388,7 +390,12 @@ pub struct ReleasedLink {
 pub struct Created {
     #[serde(flatten)]
     pub task: Task,
+    pub attachments: Vec<Attachment>,
+    pub links: Vec<NewTaskLink>,
     pub warnings: Vec<String>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub released: Vec<ReleasedLink>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

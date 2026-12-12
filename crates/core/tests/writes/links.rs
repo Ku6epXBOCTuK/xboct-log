@@ -4,9 +4,13 @@ use super::*;
 async fn links_tasks_and_releases_blockers() {
     let db = open().await;
     for title in ["One", "Two", "Three"] {
-        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
-            .await
-            .expect("create");
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title})),
+        )
+        .await
+        .expect("create");
     }
 
     add_link(&db, LinkType::RelatesTo, "LOG-1", "LOG-2")
@@ -60,9 +64,13 @@ async fn links_tasks_and_releases_blockers() {
 async fn an_open_blocker_blocks_the_task_and_its_dependents() {
     let db = open().await;
     for title in ["One", "Two", "Three"] {
-        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
-            .await
-            .expect("create");
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title})),
+        )
+        .await
+        .expect("create");
     }
 
     add_blocker(&db, "LOG-2", "LOG-1").await.expect("blocker");
@@ -92,9 +100,13 @@ async fn an_open_blocker_blocks_the_task_and_its_dependents() {
 async fn a_closed_or_missing_blocker_does_not_block_and_done_is_not_reopened() {
     let db = open().await;
     for title in ["One", "Two", "Three"] {
-        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
-            .await
-            .expect("create");
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title})),
+        )
+        .await
+        .expect("create");
     }
     update_task(&db, "LOG-1", patch(json!({"status": "done"})))
         .await
@@ -119,9 +131,13 @@ async fn a_closed_or_missing_blocker_does_not_block_and_done_is_not_reopened() {
 async fn updating_a_blocker_releases_and_reblocks_the_whole_chain() {
     let db = open().await;
     for title in ["One", "Two", "Three"] {
-        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
-            .await
-            .expect("create");
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title})),
+        )
+        .await
+        .expect("create");
     }
     add_blocker(&db, "LOG-2", "LOG-1").await.expect("blocker");
     add_blocker(&db, "LOG-3", "LOG-2")
@@ -167,9 +183,13 @@ async fn updating_a_blocker_releases_and_reblocks_the_whole_chain() {
 async fn closing_a_blocker_releases_its_dependent_and_keeps_the_links() {
     let db = open().await;
     for title in ["One", "Two", "Three"] {
-        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
-            .await
-            .expect("create");
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title})),
+        )
+        .await
+        .expect("create");
     }
     add_blocker(&db, "LOG-2", "LOG-1").await.expect("blocker");
     add_blocker(&db, "LOG-3", "LOG-2")
@@ -198,9 +218,13 @@ async fn closing_a_blocker_releases_its_dependent_and_keeps_the_links() {
 async fn a_manual_block_with_an_external_reason_is_untouched_by_other_links() {
     let db = open().await;
     for title in ["One", "Two", "Three"] {
-        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
-            .await
-            .expect("create");
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title})),
+        )
+        .await
+        .expect("create");
     }
     update_task(
         &db,
@@ -222,12 +246,14 @@ async fn closing_a_blocker_keeps_an_independent_manual_block() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Blocker"})),
     )
     .await
     .expect("blocker");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({
             "project_id": "log",
             "title": "Dependent",
@@ -257,12 +283,14 @@ async fn closing_a_blocker_releases_a_task_blocked_without_a_saved_status() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Blocker"})),
     )
     .await
     .expect("blocker");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({
             "project_id": "log",
             "title": "Dependent",

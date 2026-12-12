@@ -70,6 +70,42 @@ async fn repeat_returns_the_stored_batch_without_effects() {
 }
 
 #[tokio::test]
+async fn a_replay_of_a_create_with_extras_keeps_one_task() {
+    let media = xboct_log_test_support::scratch_dir("idempotency-extras");
+    let db = Db::open(":memory:").await.unwrap();
+    db.migrate().await.unwrap();
+    let config = Config::from_lookup(|name| match name {
+        "XBOCT_LOG_DB" => Some(":memory:".to_string()),
+        "XBOCT_LOG_MEDIA_DIR" => Some(media.to_string_lossy().into_owned()),
+        _ => None,
+    })
+    .expect("config");
+    let ctx = Ctx::new(Arc::new(db), Arc::new(Events::new()), Arc::new(config));
+    let project = seed(&ctx).await;
+    call(
+        &ctx,
+        "tasks_create",
+        json!({"project_id": project, "title": "Target"}),
+    )
+    .await;
+    let input = json!({
+        "project_id": project,
+        "title": "With extras",
+        "attachments": [{"filename": "note.txt", "content_base64": "aGVsbG8="}],
+        "links": [{"field": "relates_to", "target": "LOG-1"}]
+    });
+
+    let first = call(&ctx, "tasks_create", input.clone()).await;
+    let activity = activity_count(&ctx, "tasks_create").await;
+    let second = call(&ctx, "tasks_create", input).await;
+
+    assert_eq!(second, first);
+    assert_eq!(task_count(&ctx).await, 2);
+    assert_eq!(activity_count(&ctx, "tasks_create").await, activity);
+    assert_eq!(std::fs::read_dir(&media).expect("media folder").count(), 1);
+}
+
+#[tokio::test]
 async fn force_creates_a_new_batch() {
     let ctx = context(None).await;
     let project = seed(&ctx).await;

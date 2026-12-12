@@ -97,6 +97,7 @@ async fn follows_a_task_after_it_moves() {
     let _task = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             serde_json::from_value(json!({"project_id": "log", "title": "Move me"})).expect("task"),
         )
         .await
@@ -153,6 +154,7 @@ async fn searches_activity_by_source_op_entity_and_project() {
     let db = database().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         serde_json::from_value(json!({"project_id": "log", "title": "Search me"})).expect("task"),
     )
     .await
@@ -261,6 +263,7 @@ async fn lists_the_status_of_every_epic_child() {
     let epic = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             serde_json::from_value(json!({"project_id": "log", "title": "Epic", "is_epic": true}))
                 .expect("epic"),
         )
@@ -271,6 +274,7 @@ async fn lists_the_status_of_every_epic_child() {
     let child = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             serde_json::from_value(
                 json!({"project_id": "log", "title": "Child", "epic_id": epic_id}),
             )
@@ -282,6 +286,7 @@ async fn lists_the_status_of_every_epic_child() {
     assert_eq!(child["epic_id"], epic_id);
     create_task(
         &db,
+        std::path::Path::new(""),
         serde_json::from_value(json!({
             "project_id": "log",
             "title": "Lonely",
@@ -321,6 +326,7 @@ async fn records_activity_and_reports_its_total() {
     let task = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             serde_json::from_value(json!({"project_id": "log", "title": "Record me"}))
                 .expect("task"),
         )

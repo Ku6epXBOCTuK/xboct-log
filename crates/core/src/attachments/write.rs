@@ -1,4 +1,26 @@
+use std::path::{Path, PathBuf};
+
+use sqlx::SqliteConnection;
+
 use super::*;
+
+pub(crate) struct WrittenFile {
+    path: PathBuf,
+}
+
+impl WrittenFile {
+    pub(crate) fn release(mut self) {
+        self.path = PathBuf::new();
+    }
+}
+
+impl Drop for WrittenFile {
+    fn drop(&mut self) {
+        if !self.path.as_os_str().is_empty() {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
 
 pub(crate) fn safe_name(name: &str) -> String {
     let base = name.rsplit(['\\', '/']).next().unwrap_or("file").trim();
@@ -34,13 +56,13 @@ pub(crate) async fn write_stored_file(
     Ok(())
 }
 
-pub async fn add_attachment(
-    db: &Db,
+pub(crate) async fn add_attachment_tx(
+    conn: &mut SqliteConnection,
     media_dir: &Path,
     task_id: &str,
     file_name: &str,
     data: &[u8],
-) -> Result<Attachment> {
+) -> Result<(Attachment, WrittenFile)> {
     let format = attachment_format(file_name).ok_or_else(|| {
         AppError::validation(format!("the file type of {file_name} is not supported"))
     })?;
@@ -57,7 +79,9 @@ pub async fn add_attachment(
     let id = AttachmentId::generate();
     let extension = extension_of(file_name).unwrap_or_default();
     let stored_name = format!("{id}.{extension}");
+    let path = stored_path(media_dir, id.as_str(), &stored_name);
     write_stored_file(media_dir, id.as_str(), &stored_name, data).await?;
+    let written = WrittenFile { path };
 
     let created_at = now_iso();
     sqlx::query(
@@ -71,10 +95,10 @@ pub async fn add_attachment(
     .bind(data.len() as i64)
     .bind(&stored_name)
     .bind(&created_at)
-    .execute(db.pool())
+    .execute(&mut *conn)
     .await?;
 
-    Ok(Attachment {
+    let item = Attachment {
         id: id.clone(),
         task_id: TaskKey::new(task_id),
         file_name: name,
@@ -84,7 +108,22 @@ pub async fn add_attachment(
         uri: attachment_uri(&id),
         missing: false,
         deleted_at: None,
-    })
+    };
+    Ok((item, written))
+}
+
+pub async fn add_attachment(
+    db: &Db,
+    media_dir: &Path,
+    task_id: &str,
+    file_name: &str,
+    data: &[u8],
+) -> Result<Attachment> {
+    let mut tx = db.begin().await?;
+    let (item, written) = add_attachment_tx(&mut tx, media_dir, task_id, file_name, data).await?;
+    tx.commit().await?;
+    written.release();
+    Ok(item)
 }
 
 pub async fn add_attachment_from_path(

@@ -42,6 +42,35 @@ impl LinkType {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct LinkFields {
+    pub blocked_by: Vec<TaskKey>,
+    pub blocks: Vec<TaskKey>,
+    pub relates_to: Vec<TaskKey>,
+    pub duplicates: Vec<TaskKey>,
+    pub duplicated_by: Vec<TaskKey>,
+}
+
+impl LinkFields {
+    fn sort(&mut self) {
+        for values in [
+            &mut self.blocked_by,
+            &mut self.blocks,
+            &mut self.relates_to,
+            &mut self.duplicates,
+            &mut self.duplicated_by,
+        ] {
+            values.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LinkOutcome {
+    pub changes: Vec<Change>,
+    pub released: Vec<ReleasedLink>,
+}
+
 async fn task_uuid(conn: &mut SqliteConnection, key: &TaskKey) -> Result<Option<TaskUuid>> {
     let row: Option<(String,)> =
         sqlx::query_as("SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL")
@@ -142,84 +171,193 @@ pub(crate) async fn add_link_tx(
     sync_blocking_status(conn, &affected).await
 }
 
+pub(crate) async fn link_fields_tx(conn: &mut SqliteConnection, uuid: &str) -> Result<LinkFields> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT (SELECT key FROM task_keys WHERE task_id = l.source_task_id),
+                (SELECT key FROM task_keys WHERE task_id = l.target_task_id),
+                l.link_type
+         FROM task_links l
+         WHERE l.source_task_id = ? OR l.target_task_id = ?",
+    )
+    .bind(uuid)
+    .bind(uuid)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut fields = LinkFields::default();
+    for (source, target, kind) in rows {
+        match kind.as_str() {
+            "blocks" => {
+                if source == uuid {
+                    fields.blocks.push(TaskKey::from(target));
+                } else {
+                    fields.blocked_by.push(TaskKey::from(source));
+                }
+            }
+            "relates_to" => {
+                let other = if source == uuid { target } else { source };
+                fields.relates_to.push(TaskKey::from(other));
+            }
+            "duplicates" => {
+                if source == uuid {
+                    fields.duplicates.push(TaskKey::from(target));
+                } else {
+                    fields.duplicated_by.push(TaskKey::from(source));
+                }
+            }
+            _ => {}
+        }
+    }
+    fields.sort();
+    Ok(fields)
+}
+
+async fn link_snapshot_tx(conn: &mut SqliteConnection, uuid: &str) -> Result<(LinkFields, String)> {
+    let status: String = sqlx::query_scalar("SELECT status FROM tasks WHERE id = ?")
+        .bind(uuid)
+        .fetch_one(&mut *conn)
+        .await?;
+    Ok((link_fields_tx(conn, uuid).await?, status))
+}
+
+fn link_changes(
+    before: &LinkFields,
+    after: &LinkFields,
+    status_before: &str,
+    status_after: &str,
+) -> Vec<Change> {
+    let mut changes = Vec::new();
+    for (field, from, to) in [
+        (TaskField::BlockedBy, &before.blocked_by, &after.blocked_by),
+        (TaskField::RelatesTo, &before.relates_to, &after.relates_to),
+        (TaskField::Duplicates, &before.duplicates, &after.duplicates),
+    ] {
+        let (from, to) = (json!(from), json!(to));
+        if from != to {
+            changes.push(Change { field, from, to });
+        }
+    }
+    if status_before != status_after {
+        changes.push(Change {
+            field: TaskField::Status,
+            from: json!(status_before),
+            to: json!(status_after),
+        });
+    }
+    changes
+}
+
+pub async fn add_link_in_tx(
+    conn: &mut SqliteConnection,
+    link: LinkType,
+    source_key: &TaskKey,
+    target_key: &TaskKey,
+    report_key: &TaskKey,
+) -> Result<LinkOutcome> {
+    let Some(source_uuid) = task_uuid(conn, source_key).await? else {
+        return Err(AppError::not_found(format!("task {source_key} not found")));
+    };
+    let Some(target_uuid) = task_uuid(conn, target_key).await? else {
+        return Err(AppError::not_found(format!("task {target_key} not found")));
+    };
+    if source_uuid == target_uuid {
+        return Err(AppError::validation(format!(
+            "a task cannot {} itself",
+            link.verb()
+        )));
+    }
+    if !link.symmetric()
+        && has_directed_path(conn, link, target_uuid.as_str(), source_uuid.as_str()).await?
+    {
+        return Err(AppError::conflict(format!(
+            "{} cycle: {} already {} {}",
+            link.as_str(),
+            target_key,
+            link.as_str(),
+            source_key
+        )));
+    }
+    if has_link(conn, link, source_uuid.as_str(), target_uuid.as_str()).await? {
+        return Ok(LinkOutcome::default());
+    }
+    let report_uuid = if report_key == target_key {
+        target_uuid.as_str()
+    } else {
+        source_uuid.as_str()
+    };
+    let (before, status_before) = link_snapshot_tx(conn, report_uuid).await?;
+    let shifts = add_link_tx(
+        conn,
+        link,
+        source_uuid.as_str(),
+        target_uuid.as_str(),
+        target_key,
+    )
+    .await?;
+    let (after, status_after) = link_snapshot_tx(conn, report_uuid).await?;
+    Ok(LinkOutcome {
+        changes: link_changes(&before, &after, &status_before, &status_after),
+        released: shifts_to_released(shifts),
+    })
+}
+
+pub async fn add_link_outcome(
+    db: &Db,
+    link: LinkType,
+    source_key: &str,
+    target_key: &str,
+    report_key: &str,
+) -> Result<LinkOutcome> {
+    let source = resolve_task_id(db, source_key).await?;
+    let target = resolve_task_id(db, target_key).await?;
+    let report = resolve_task_id(db, report_key).await?;
+    let mut tx = db.begin().await?;
+    let outcome = add_link_in_tx(&mut tx, link, &source, &target, &report).await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
 pub async fn add_link(
     db: &Db,
     link: LinkType,
     source_key: &str,
     target_key: &str,
 ) -> Result<Vec<ReleasedLink>> {
-    let source = resolve_task_id(db, source_key).await?;
-    let target = resolve_task_id(db, target_key).await?;
-    if source == target {
-        return Err(AppError::validation(format!(
-            "a task cannot {} itself",
-            link.verb()
-        )));
-    }
-    let mut tx = db.begin().await?;
-    let Some(source_uuid) = task_uuid(&mut tx, &source).await? else {
-        return Err(AppError::not_found(format!(
-            "task {} not found",
-            source.as_str()
-        )));
-    };
-    let Some(target_uuid) = task_uuid(&mut tx, &target).await? else {
-        return Err(AppError::not_found(format!(
-            "task {} not found",
-            target.as_str()
-        )));
-    };
-    if !link.symmetric()
-        && has_directed_path(&mut tx, link, target_uuid.as_str(), source_uuid.as_str()).await?
-    {
-        return Err(AppError::conflict(format!(
-            "{} cycle: {} already {} {}",
-            link.as_str(),
-            target.as_str(),
-            link.as_str(),
-            source.as_str()
-        )));
-    }
-    if has_link(&mut tx, link, source_uuid.as_str(), target_uuid.as_str()).await? {
-        return Ok(Vec::new());
-    }
-    let shifts = add_link_tx(
-        &mut tx,
-        link,
-        source_uuid.as_str(),
-        target_uuid.as_str(),
-        &target,
+    Ok(
+        add_link_outcome(db, link, source_key, target_key, source_key)
+            .await?
+            .released,
     )
-    .await?;
-    tx.commit().await?;
-    Ok(shifts_to_released(shifts))
 }
 
-pub async fn remove_link(
-    db: &Db,
+async fn remove_link_tx(
+    conn: &mut SqliteConnection,
     link: LinkType,
-    source_key: &str,
-    target_key: &str,
-) -> Result<Vec<ReleasedLink>> {
-    let source = resolve_task_id(db, source_key).await?;
-    let target = resolve_task_id(db, target_key).await?;
+    source: &TaskKey,
+    target: &TaskKey,
+    report: &TaskKey,
+) -> Result<LinkOutcome> {
     let message = || {
         AppError::not_found(format!(
             "no {} link between {} and {}",
             link.as_str(),
-            source.as_str(),
-            target.as_str()
+            source,
+            target
         ))
     };
-    let mut tx = db.begin().await?;
-    let Some(source_uuid) = task_uuid(&mut tx, &source).await? else {
+    let Some(source_uuid) = task_uuid(conn, source).await? else {
         return Err(message());
     };
-    let Some(target_uuid) = task_uuid(&mut tx, &target).await? else {
+    let Some(target_uuid) = task_uuid(conn, target).await? else {
         return Err(message());
     };
+    let report_uuid = if report == target {
+        target_uuid.as_str()
+    } else {
+        source_uuid.as_str()
+    };
+    let (before, status_before) = link_snapshot_tx(conn, report_uuid).await?;
     let affected = if link == LinkType::Blocks {
-        blocking_downstream(&mut tx, std::slice::from_ref(&target)).await?
+        blocking_downstream(conn, std::slice::from_ref(target)).await?
     } else {
         Vec::new()
     };
@@ -231,18 +369,50 @@ pub async fn remove_link(
     .bind(ordered_source)
     .bind(ordered_target)
     .bind(link.as_str())
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
     if result.rows_affected() == 0 {
         return Err(message());
     }
-    if link != LinkType::Blocks {
-        tx.commit().await?;
-        return Ok(Vec::new());
-    }
-    let shifts = sync_blocking_status(&mut tx, &affected).await?;
+    let shifts = if link == LinkType::Blocks {
+        sync_blocking_status(conn, &affected).await?
+    } else {
+        Vec::new()
+    };
+    let (after, status_after) = link_snapshot_tx(conn, report_uuid).await?;
+    Ok(LinkOutcome {
+        changes: link_changes(&before, &after, &status_before, &status_after),
+        released: shifts_to_released(shifts),
+    })
+}
+
+pub async fn remove_link_outcome(
+    db: &Db,
+    link: LinkType,
+    source_key: &str,
+    target_key: &str,
+    report_key: &str,
+) -> Result<LinkOutcome> {
+    let source = resolve_task_id(db, source_key).await?;
+    let target = resolve_task_id(db, target_key).await?;
+    let report = resolve_task_id(db, report_key).await?;
+    let mut tx = db.begin().await?;
+    let outcome = remove_link_tx(&mut tx, link, &source, &target, &report).await?;
     tx.commit().await?;
-    Ok(shifts_to_released(shifts))
+    Ok(outcome)
+}
+
+pub async fn remove_link(
+    db: &Db,
+    link: LinkType,
+    source_key: &str,
+    target_key: &str,
+) -> Result<Vec<ReleasedLink>> {
+    Ok(
+        remove_link_outcome(db, link, source_key, target_key, source_key)
+            .await?
+            .released,
+    )
 }
 
 pub async fn add_blocker(
@@ -259,26 +429,6 @@ pub async fn remove_blocker(
     blocker_key: &str,
 ) -> Result<Vec<ReleasedLink>> {
     remove_link(db, LinkType::Blocks, blocker_key, blocked_key).await
-}
-
-pub fn link_changes(before: &Task, after: &Task, field: TaskField) -> Vec<Change> {
-    let (from, to) = match field {
-        TaskField::RelatesTo => (json!(before.relates_to), json!(after.relates_to)),
-        TaskField::Duplicates => (json!(before.duplicates), json!(after.duplicates)),
-        _ => (json!(before.blocked_by), json!(after.blocked_by)),
-    };
-    let mut changes = Vec::new();
-    if from != to {
-        changes.push(Change { field, from, to });
-    }
-    if before.status != after.status {
-        changes.push(Change {
-            field: TaskField::Status,
-            from: json!(before.status),
-            to: json!(after.status),
-        });
-    }
-    changes
 }
 
 pub async fn link_task(db: &Db, key: &TaskKey) -> Result<Task> {

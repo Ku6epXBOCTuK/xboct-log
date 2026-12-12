@@ -43,13 +43,18 @@ async fn seed(db: &Db) -> String {
     ensure_tag(db, "rust").await.expect("tag");
     let created = create_task(
         db,
+        std::path::Path::new(""),
         task(json!({"project_id": "log", "title": "One", "tags": ["rust"]})),
     )
     .await
     .expect("log task");
-    create_task(db, task(json!({"project_id": "spa", "title": "Two"})))
-        .await
-        .expect("spa task");
+    create_task(
+        db,
+        std::path::Path::new(""),
+        task(json!({"project_id": "spa", "title": "Two"})),
+    )
+    .await
+    .expect("spa task");
     created.task.id.as_str().to_string()
 }
 
@@ -179,13 +184,14 @@ async fn project_details_reports_scope_counts() {
         .expect("empty");
     create_task(
         &db,
+        std::path::Path::new(""),
         task(json!({"project_id": "log", "title": "One", "scope_id": area.id.get()})),
     )
     .await
     .expect("task");
     create_task(
         &db,
-        task(json!({"project_id": "log", "title": "Epic", "is_epic": true, "scope_id": area.id.get()})),
+        std::path::Path::new(""), task(json!({"project_id": "log", "title": "Epic", "is_epic": true, "scope_id": area.id.get()})),
     )
     .await
     .expect("epic");

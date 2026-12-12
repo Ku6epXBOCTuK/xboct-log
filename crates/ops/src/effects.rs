@@ -69,6 +69,18 @@ pub fn creation_fields(task: &Task) -> Vec<String> {
     if !task.blocked_by.is_empty() {
         fields.push("blocked_by".to_string());
     }
+    if !task.blocks.is_empty() {
+        fields.push("blocks".to_string());
+    }
+    if !task.relates_to.is_empty() {
+        fields.push("relates_to".to_string());
+    }
+    if !task.duplicates.is_empty() {
+        fields.push("duplicates".to_string());
+    }
+    if !task.duplicated_by.is_empty() {
+        fields.push("duplicated_by".to_string());
+    }
     if task.scope_id.is_some() {
         fields.push("scope_id".to_string());
     }
@@ -191,6 +203,14 @@ where
             fields(item),
             values(&item.changes),
         ));
+        for file in &item.attachments {
+            entries.push(attachment(
+                &item.task.id,
+                &file.file_name,
+                file.id.as_str(),
+                true,
+            ));
+        }
         entries.extend(released(&item.released));
         entries.extend(epics(
             item.closed_epic.as_ref(),

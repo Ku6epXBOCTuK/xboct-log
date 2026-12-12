@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { textOf } from "../lib/mcp.mjs";
-import { idOf, items, ok } from "../lib/suite.mjs";
+import { failed, idOf, items, ok } from "../lib/suite.mjs";
 
 const B64 = Buffer.from("hello from the e2e suite\n").toString("base64");
 
@@ -10,6 +10,48 @@ export async function run({ client, data, check }) {
 	const { root, child } = data;
 	let { attachment } = data;
 
+	await check("tasks_create with a file and a link", async () => {
+		const created = ok(
+			await client.callTool("tasks_create", {
+				project_id: root.project_id,
+				title: "created with extras",
+				attachments: [{ filename: "note.txt", content_base64: B64 }],
+				links: [{ field: "relates_to", target: idOf(root) }],
+			}),
+			"tasks_create with extras",
+		);
+		assert.equal(created.attachments.length, 1);
+		assert.deepEqual(created.links, [
+			{ field: "relates_to", target: idOf(root) },
+		]);
+		const stored = ok(
+			await client.callTool("tasks_get", { task_id: created.id }),
+			"tasks_get after creation with extras",
+		);
+		assert.equal(stored.attachments_count, 1);
+		assert.deepEqual(stored.relates_to, [idOf(root)]);
+	});
+	await check("tasks_create with a bad link creates no task", async () => {
+		const before = ok(
+			await client.callTool("tasks_list", { limit: 100 }),
+			"tasks_list before a bad create",
+		);
+		const error = failed(
+			await client.callTool("tasks_create", {
+				project_id: root.project_id,
+				title: "bad extras",
+				attachments: [{ filename: "note.txt", content_base64: B64 }],
+				links: [{ field: "relates_to", target: "LOG-99999" }],
+			}),
+			"tasks_create with a bad target",
+		);
+		assert.match(error.message, /LOG-99999/);
+		const after = ok(
+			await client.callTool("tasks_list", { limit: 100 }),
+			"tasks_list after a bad create",
+		);
+		assert.equal(after.total, before.total);
+	});
 	await check("attachments_add", async () => {
 		const result = ok(
 			await client.callTool("attachments_add", {

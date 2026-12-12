@@ -16,6 +16,9 @@ and in the `tasks_create`/`tasks_update` descriptions is the closed dictionary -
 if a name is missing, call `tags_create {name}` first and retry.
 `tasks_revisions_list` reads earlier descriptions and comments;
 `tasks_deleted_list` returns soft-deleted tasks for `tasks_restore`.
+`tasks_create` accepts attachments and links in the same call. Pass them there
+when a task and its extras belong together: a bad file or an unknown target
+creates no task and writes no file.
 
 `attachments_list`, `attachments_add`, `attachments_delete` and
 `attachments_verify` work with the files of a task; `attachments_read` returns

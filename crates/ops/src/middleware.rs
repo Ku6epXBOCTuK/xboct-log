@@ -2,30 +2,25 @@ use serde_json::{Value, json};
 
 pub const RESPONSE_BUDGET_BYTES: usize = 24 * 1024;
 
-pub fn mcp_response(value: &mut Value) {
-    let Ok(full) = serde_json::to_string(value) else {
-        return;
-    };
-    if full.len() <= RESPONSE_BUDGET_BYTES {
-        return;
-    }
-    let Some(items) = value.get_mut("items").and_then(Value::as_array_mut) else {
-        return;
-    };
-    let item_lengths: Vec<usize> = items
+fn within_budget(value: &Value) -> bool {
+    serde_json::to_string(value).is_ok_and(|json| json.len() <= RESPONSE_BUDGET_BYTES)
+}
+
+fn truncate_array(value: &mut Value, key: &str) -> Option<usize> {
+    let full = serde_json::to_string(value).ok()?;
+    let items = value.get_mut(key)?.as_array_mut()?;
+    let lengths = items
         .iter()
         .map(|item| {
             serde_json::to_string(item)
                 .map(|json| json.len())
                 .unwrap_or(0)
         })
-        .collect();
-    let overhead = full
-        .len()
-        .saturating_sub(item_lengths.iter().sum::<usize>());
+        .collect::<Vec<_>>();
+    let overhead = full.len().saturating_sub(lengths.iter().sum::<usize>());
     let mut bytes = overhead;
     let mut keep = 0usize;
-    for length in item_lengths {
+    for length in lengths {
         if keep > 0 && bytes.saturating_add(length) > RESPONSE_BUDGET_BYTES {
             break;
         }
@@ -33,6 +28,26 @@ pub fn mcp_response(value: &mut Value) {
         keep += 1;
     }
     items.truncate(keep);
+    Some(keep)
+}
+
+pub fn mcp_response(value: &mut Value) {
+    if within_budget(value) {
+        return;
+    }
+    let mut items_kept = None;
+    for key in ["items", "attachments", "links"] {
+        let kept = truncate_array(value, key);
+        if key == "items" {
+            items_kept = kept;
+        }
+        if within_budget(value) {
+            break;
+        }
+    }
+    let Some(keep) = items_kept else {
+        return;
+    };
     if value.get("size").is_some() {
         value["size"] = json!(keep);
     }
@@ -41,8 +56,7 @@ pub fn mcp_response(value: &mut Value) {
         let next = offset.saturating_add(i64::try_from(keep).unwrap_or(i64::MAX));
         let more = value
             .get("total")
-            .and_then(Value::as_i64)
-            .is_some_and(|total| total > next);
+            .is_some_and(|total| total.as_i64().is_some_and(|total| total > next));
         if more {
             value["next_offset"] = json!(next);
         } else if let Some(object) = value.as_object_mut() {
@@ -95,5 +109,19 @@ mod tests {
         assert!(page.get("next_offset").is_none());
         let size = page["size"].as_u64().unwrap();
         assert!(size > 0 && size < 20);
+    }
+
+    #[test]
+    fn mcp_response_truncates_attachment_lists() {
+        let mut reply = json!({
+            "id": "LOG-1",
+            "attachments": (1..=40)
+                .map(|number| json!({"id": format!("ATT-{number}"), "file_name": "x".repeat(1000)}))
+                .collect::<Vec<_>>()
+        });
+        mcp_response(&mut reply);
+        let count = reply["attachments"].as_array().unwrap().len();
+        assert!(count > 0 && count < 40);
+        assert!(serde_json::to_string(&reply).unwrap().len() <= RESPONSE_BUDGET_BYTES);
     }
 }

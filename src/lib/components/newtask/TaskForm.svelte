@@ -98,28 +98,6 @@
 			<div class="created">
 				<p class="created-id">{created.id} created</p>
 				<p class="created-task">{created.title}</p>
-				{#if form.attachments.count > 0}
-					<p class="created-hint">
-						These files did not reach the task. Retry, or add them to the task
-						later.
-					</p>
-					<AttachmentBody
-						items={form.attachments.entries}
-						busy={form.saving}
-						onremove={form.attachments.remove}
-					/>
-				{/if}
-				{#if form.pendingLinks.length > 0}
-					<p class="created-hint">
-						These links did not reach the task. Retry, or add them on the task
-						page.
-					</p>
-					<ul class="created-links">
-						{#each form.pendingLinks as line (line)}
-							<li>{line}</li>
-						{/each}
-					</ul>
-				{/if}
 			</div>
 		{:else}
 			<TaskEditorFields
@@ -173,9 +151,6 @@
 					<Button type="button" onclick={form.openCreated}>Open task</Button>
 				{/if}
 				<Button type="button" onclick={form.cancel}>Close</Button>
-				<Button variant="primary" type="submit" disabled={form.saving}>
-					{form.saving ? "saving…" : form.retryLabel}
-				</Button>
 			{/if}
 		</div>
 	</div>
@@ -280,24 +255,6 @@
 		font-size: var(--ui-fs-lg);
 		font-weight: 600;
 		line-height: 1.25;
-	}
-
-	.created-hint {
-		margin: var(--ui-space-2) 0 0;
-		color: var(--ui-fg-secondary);
-		font-size: var(--ui-fs-sm);
-	}
-
-	.created-links {
-		display: flex;
-		flex-direction: column;
-		gap: var(--ui-space-1);
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		color: var(--ui-fg-secondary);
-		font-family: var(--ui-font-mono);
-		font-size: var(--ui-fs-xs);
 	}
 
 	.back-button {

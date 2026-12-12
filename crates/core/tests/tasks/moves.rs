@@ -6,7 +6,7 @@ async fn create_plain_task(db: &Db, title: &str) -> String {
         "title": title,
     }))
     .unwrap();
-    create_task(db, input)
+    create_task(db, std::path::Path::new(""), input)
         .await
         .unwrap()
         .task
@@ -63,14 +63,18 @@ async fn moved_child_id_points_at_its_new_id() {
         "is_epic": true,
     }))
     .unwrap();
-    let epic = create_task(&db, epic_input).await.unwrap();
+    let epic = create_task(&db, std::path::Path::new(""), epic_input)
+        .await
+        .unwrap();
     let child_input: NewTask = serde_json::from_value(json!({
         "project_id": "log",
         "title": "Child",
         "epic_id": epic.task.id.as_str(),
     }))
     .unwrap();
-    let child = create_task(&db, child_input).await.unwrap();
+    let child = create_task(&db, std::path::Path::new(""), child_input)
+        .await
+        .unwrap();
     let old_child = child.task.id.as_str().to_string();
     let child_id: (String,) = sqlx::query_as(
         "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",

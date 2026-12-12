@@ -79,24 +79,28 @@ async fn answers_options_and_stats() {
     let db = database().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
     .expect("epic");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "One", "epic_id": "LOG-1"})),
     )
     .await
     .expect("one");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Two", "epic_id": "LOG-1"})),
     )
     .await
     .expect("two");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "spa", "title": "Other"})),
     )
     .await
@@ -138,6 +142,7 @@ async fn task_stats_returns_every_epic_past_the_page_budget() {
     for number in 1..=40 {
         create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({
                 "project_id": "log",
                 "title": format!("Epic {number}"),
@@ -159,6 +164,7 @@ async fn reads_revisions_many_and_deleted() {
     let db = database().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "One", "description": "old body"})),
     )
     .await
@@ -182,9 +188,13 @@ async fn reads_revisions_many_and_deleted() {
     assert_eq!(many.items.len(), 1);
     assert_eq!(many.missing, vec!["NOPE-1"]);
 
-    create_task(&db, new_task(json!({"project_id": "log", "title": "Gone"})))
-        .await
-        .expect("create gone");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Gone"})),
+    )
+    .await
+    .expect("create gone");
     delete_task(&db, "LOG-2").await.expect("delete");
     let deleted = list_tasks(&db, &filters(json!({"deleted_only": true})))
         .await

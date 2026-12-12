@@ -30,6 +30,7 @@ async fn generated_key_stays_stable_and_slug_follows_the_name() {
     assert_ne!(created.id.as_str(), created.slug);
     let before = create_task(
         &db,
+        std::path::Path::new(""),
         serde_json::from_value::<NewTask>(
             json!({"project_id": created.id.as_str(), "title": "One"}),
         )
@@ -75,6 +76,7 @@ async fn archiving_rekeys_display_names_but_keeps_internal_identity() {
         .expect("create");
     let task = create_task(
         &db,
+        std::path::Path::new(""),
         serde_json::from_value::<NewTask>(
             json!({"project_id": created.id.as_str(), "title": "One"}),
         )
@@ -138,6 +140,7 @@ async fn archiving_rekeys_display_names_but_keeps_internal_identity() {
     assert_ne!(reuse.id, created.id);
     let new_task = create_task(
         &db,
+        std::path::Path::new(""),
         serde_json::from_value::<NewTask>(json!({"project_id": reuse.id.as_str(), "title": "Two"}))
             .expect("task"),
     )

@@ -6,6 +6,7 @@ async fn creates_a_task_with_the_node_defaults() {
     let created = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({
                 "project_id": "log",
                 "title": "  Port create  ",
@@ -34,13 +35,18 @@ async fn creates_a_task_with_the_node_defaults() {
 #[tokio::test]
 async fn rejects_the_same_inputs_as_node() {
     let db = open().await;
-    let missing_title = create_task(&db, new_task(json!({"project_id": "log", "title": "   "})))
-        .await
-        .expect_err("title");
+    let missing_title = create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "   "})),
+    )
+    .await
+    .expect_err("title");
     assert_eq!(missing_title.message(), "task title is required");
 
     let unknown_tag = create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "x", "tags": ["nope"]})),
     )
     .await
@@ -55,6 +61,7 @@ async fn rejects_the_same_inputs_as_node() {
 
     let bad_due = create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "x", "due_at": "tomorrow"})),
     )
     .await
@@ -63,6 +70,7 @@ async fn rejects_the_same_inputs_as_node() {
 
     let blocked = create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "x", "blocked_reason": "wait"})),
     )
     .await
@@ -79,6 +87,7 @@ async fn treats_a_blank_due_date_as_no_date_in_both_write_paths() {
     let created = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({"project_id": "log", "title": "x", "due_at": "   "})),
         )
         .await
@@ -89,6 +98,7 @@ async fn treats_a_blank_due_date_as_no_date_in_both_write_paths() {
     let dated = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({"project_id": "log", "title": "y", "due_at": "2026-12-01"})),
         )
         .await
@@ -114,6 +124,7 @@ async fn suggests_an_existing_tag_for_a_near_miss() {
 
     let error = create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "x", "tags": ["test"]})),
     )
     .await
@@ -134,6 +145,7 @@ async fn updates_fields_and_records_a_revision() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "First", "description": "old body"})),
     )
     .await
@@ -175,9 +187,13 @@ async fn rejects_an_empty_update() {
 async fn closes_a_task_and_releases_its_blocked_links() {
     let db = open().await;
     for title in ["blocker", "waiting"] {
-        create_task(&db, new_task(json!({"project_id": "log", "title": title})))
-            .await
-            .expect("create");
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title})),
+        )
+        .await
+        .expect("create");
     }
     update_task(&db, "LOG-2", patch(json!({"status": "blocked"})))
         .await
@@ -209,12 +225,14 @@ async fn closes_the_epic_after_its_last_child() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
     .expect("epic");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-1"})),
     )
     .await
@@ -242,12 +260,14 @@ async fn refuses_to_demote_an_epic_with_children() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
     .expect("epic");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-1"})),
     )
     .await
@@ -267,6 +287,7 @@ async fn warns_about_a_blocked_task_without_a_reason() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Waiting", "status": "blocked"})),
     )
     .await
@@ -291,6 +312,7 @@ async fn deletes_releases_restores_and_moves() {
     let blocker = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({"project_id": "log", "title": "Blocker"})),
         )
         .await
@@ -299,6 +321,7 @@ async fn deletes_releases_restores_and_moves() {
     let blocked = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({"project_id": "log", "title": "Blocked"})),
         )
         .await
@@ -355,12 +378,14 @@ async fn detaches_epic_children_on_delete() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
     .expect("epic");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-1"})),
     )
     .await
@@ -381,6 +406,7 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_reason() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
@@ -396,6 +422,7 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_reason() {
     let created = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-1"})),
         )
         .await
@@ -431,12 +458,14 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_a_task() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Blocker"})),
     )
     .await
     .expect("blocker");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
@@ -446,6 +475,7 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_a_task() {
         .expect("block epic");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-2"})),
     )
     .await
@@ -467,6 +497,7 @@ async fn keeps_a_child_of_an_open_epic_in_backlog() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
@@ -474,6 +505,7 @@ async fn keeps_a_child_of_an_open_epic_in_backlog() {
     let created = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-1"})),
         )
         .await
@@ -489,6 +521,7 @@ async fn restores_the_requested_status_when_the_epic_unblocks() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
@@ -503,6 +536,7 @@ async fn restores_the_requested_status_when_the_epic_unblocks() {
     let created = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({
                 "project_id": "log", "title": "Child", "epic_id": "LOG-1", "status": "open"
             })),
@@ -532,6 +566,7 @@ async fn does_not_warn_when_the_epic_is_the_blocker() {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
@@ -547,6 +582,7 @@ async fn does_not_warn_when_the_epic_is_the_blocker() {
     let created = jsonv(
         create_task(
             &db,
+            std::path::Path::new(""),
             new_task(json!({
                 "project_id": "log", "title": "Child", "epic_id": "LOG-1", "status": "blocked"
             })),
@@ -555,4 +591,83 @@ async fn does_not_warn_when_the_epic_is_the_blocker() {
         .expect("child"),
     );
     assert_eq!(created["warnings"], json!([]));
+}
+
+#[tokio::test]
+async fn creates_files_and_links_with_the_task() {
+    let db = open().await;
+    let media = xboct_log_test_support::scratch_dir("create-extras");
+    for title in ["A", "B", "C", "D", "E"] {
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            new_task(json!({"project_id": "log", "title": title})),
+        )
+        .await
+        .expect("target");
+    }
+
+    let created = create_task(
+        &db,
+        &media,
+        new_task(json!({
+            "project_id": "log",
+            "title": "Composite",
+            "attachments": [{"filename": "note.txt", "content_base64": "aGVsbG8="}],
+            "links": [
+                {"field": "blocked_by", "target": "LOG-1"},
+                {"field": "blocks", "target": "LOG-2"},
+                {"field": "relates_to", "target": "LOG-3"},
+                {"field": "duplicates", "target": "LOG-4"},
+                {"field": "duplicated_by", "target": "LOG-5"}
+            ]
+        })),
+    )
+    .await
+    .expect("create");
+
+    assert_eq!(created.attachments.len(), 1);
+    assert_eq!(created.links.len(), 5);
+    let stored = get_task(&db, "LOG-6").await.expect("stored");
+    assert_eq!(stored.attachments_count, 1);
+    assert_eq!(jsonv(&stored.blocked_by), json!(["LOG-1"]));
+    assert_eq!(jsonv(&stored.blocks), json!(["LOG-2"]));
+    assert_eq!(jsonv(&stored.relates_to), json!(["LOG-3"]));
+    assert_eq!(jsonv(&stored.duplicates), json!(["LOG-4"]));
+    assert_eq!(jsonv(&stored.duplicated_by), json!(["LOG-5"]));
+    assert_eq!(std::fs::read_dir(&media).expect("media folder").count(), 1);
+}
+
+#[tokio::test]
+async fn a_bad_link_rolls_back_the_task_and_the_file() {
+    let db = open().await;
+    let media = xboct_log_test_support::scratch_dir("create-rollback");
+
+    let error = create_task(
+        &db,
+        &media,
+        new_task(json!({
+            "project_id": "log",
+            "title": "Rollback",
+            "attachments": [{"filename": "note.txt", "content_base64": "aGVsbG8="}],
+            "links": [{"field": "relates_to", "target": "LOG-999"}]
+        })),
+    )
+    .await
+    .expect_err("target");
+
+    assert!(error.message().contains("LOG-999"));
+    assert!(get_task(&db, "LOG-1").await.is_err());
+    assert_eq!(std::fs::read_dir(&media).expect("media folder").count(), 0);
+}
+
+#[test]
+fn rejects_bad_attachment_data_at_the_boundary() {
+    let error = serde_json::from_value::<NewTask>(json!({
+        "project_id": "log",
+        "title": "Bad file",
+        "attachments": [{"filename": "note.txt", "content_base64": "%%%"}]
+    }))
+    .expect_err("base64");
+    assert!(error.to_string().contains("not valid base64"));
 }

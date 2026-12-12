@@ -23,18 +23,21 @@ async fn seeded() -> Db {
     let db = open().await;
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
     )
     .await
     .expect("epic");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-1"})),
     )
     .await
     .expect("child");
     create_task(
         &db,
+        std::path::Path::new(""),
         new_task(json!({"project_id": "log", "title": "Waiting"})),
     )
     .await
@@ -107,9 +110,13 @@ async fn close_and_patch_produce_the_same_state() {
 #[tokio::test]
 async fn rejects_a_reason_that_does_not_match_the_status() {
     let db = open().await;
-    create_task(&db, new_task(json!({"project_id": "log", "title": "Task"})))
-        .await
-        .expect("create");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Task"})),
+    )
+    .await
+    .expect("create");
 
     let error = update_task(
         &db,
@@ -145,9 +152,13 @@ async fn rejects_a_reason_that_does_not_match_the_status() {
 #[tokio::test]
 async fn a_reason_sets_the_status_and_a_status_change_clears_a_stale_reason() {
     let db = open().await;
-    create_task(&db, new_task(json!({"project_id": "log", "title": "Task"})))
-        .await
-        .expect("create");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Task"})),
+    )
+    .await
+    .expect("create");
 
     let closed = jsonv(
         update_task(&db, "LOG-1", patch(json!({"closed_reason": "duplicate"})))
