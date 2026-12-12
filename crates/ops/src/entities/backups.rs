@@ -10,7 +10,7 @@ use xboct_log_core::{
     resolve_backup, restore_backup, run_backup,
 };
 
-use crate::{Ctx, EmptyInput, Kind};
+use crate::{EmptyInput, Kind};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -35,13 +35,17 @@ impl crate::Op for BackupCreate {
     const NAME: &'static str = "backup_create";
     const SUMMARY: &'static str = "Create a manual backup of the database.";
     const KIND: Kind = Kind::Command;
+    const SCOPE: crate::OpScope = crate::OpScope::External;
     const MCP: bool = true;
     const LAZY: bool = true;
 
     type Input = EmptyInput;
     type Output = BackupCreated;
 
-    async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        _input: EmptyInput,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let path = run_backup(
                 &ctx.db,
@@ -69,7 +73,10 @@ impl crate::Op for BackupListOp {
     type Input = EmptyInput;
     type Output = BackupList;
 
-    async fn run(ctx: &Ctx, _input: EmptyInput) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        _input: EmptyInput,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             Ok(BackupList {
                 items: list_backups(&ctx.config.backup_dir),
@@ -86,13 +93,17 @@ impl crate::Op for BackupsInspect {
     const SUMMARY: &'static str =
         "Check a backup before restoring it: header, integrity and contents.";
     const KIND: Kind = Kind::Command;
+    const SCOPE: crate::OpScope = crate::OpScope::External;
     const MCP: bool = false;
     const LAZY: bool = true;
 
     type Input = TargetInput;
     type Output = SnapshotInfo;
 
-    async fn run(ctx: &Ctx, input: TargetInput) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: TargetInput,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let path = resolve_backup(&ctx.config.backup_dir, input.kind, &input.name)?;
             inspect_snapshot(&path).await
@@ -107,13 +118,17 @@ impl crate::Op for BackupsRestore {
     const NAME: &'static str = "backups_restore";
     const SUMMARY: &'static str = "Replace the whole database with the chosen backup.";
     const KIND: Kind = Kind::Command;
+    const SCOPE: crate::OpScope = crate::OpScope::External;
     const MCP: bool = false;
     const LAZY: bool = true;
 
     type Input = TargetInput;
     type Output = RestoreOutcome;
 
-    async fn run(ctx: &Ctx, input: TargetInput) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: TargetInput,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let outcome = restore_backup(
                 &ctx.db,

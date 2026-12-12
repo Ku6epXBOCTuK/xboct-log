@@ -1,5 +1,7 @@
 use super::*;
-use crate::{ConflictReason, DocumentIdRef, TaskKey, TaskListEntry, TaskUuid, resolve_document_id};
+use crate::{
+    ConflictReason, Db, DocumentIdRef, TaskKey, TaskListEntry, TaskUuid, resolve_document_id,
+};
 use xboct_log_test_support::scratch_dir;
 
 async fn resolve(db: &Db, raw: &str) -> Result<PlanId> {

@@ -6,7 +6,7 @@ use sqlx::{FromRow, Row, sqlite::SqliteRow};
 use crate::common::{SqliteWriteResult, Status, now_iso};
 use crate::fetch::fetch_by_id;
 use crate::ids::{ProjectId, TagName};
-use crate::{AppError, Db, Result};
+use crate::{AppError, Result, Sql};
 
 pub const TAG_NAME_MAX_LENGTH: usize = 20;
 
@@ -94,16 +94,18 @@ impl<'r> FromRow<'r, SqliteRow> for TagRecord {
     }
 }
 
-pub async fn get_tag(db: &Db, raw: &str) -> Result<Option<TagRecord>> {
+pub async fn get_tag(mut sql: impl Sql, raw: &str) -> Result<Option<TagRecord>> {
+    let mut conn = sql.conn().await?;
     fetch_by_id(
         sqlx::query("SELECT name, archived, created_at FROM tags WHERE name = ?")
             .bind(normalize_tag_name(raw)),
-        db.pool(),
+        &mut *conn,
     )
     .await
 }
 
-pub async fn list_dictionary(db: &Db) -> Result<Vec<TagCount>> {
+pub async fn list_dictionary(mut sql: impl Sql) -> Result<Vec<TagCount>> {
+    let mut conn = sql.conn().await?;
     let active = serde_json::to_string(&Status::ACTIVE.map(Status::as_str))?;
     let rows = sqlx::query_as::<_, TagCountRow>(
         "SELECT tags.name AS tag, COUNT(tasks.id) AS count,
@@ -115,7 +117,7 @@ pub async fn list_dictionary(db: &Db) -> Result<Vec<TagCount>> {
          GROUP BY tags.name ORDER BY count DESC, tag ASC",
     )
     .bind(active)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     Ok(rows
         .into_iter()
@@ -127,7 +129,8 @@ pub async fn list_dictionary(db: &Db) -> Result<Vec<TagCount>> {
         .collect())
 }
 
-pub async fn list_tags(db: &Db, query: &TagQuery) -> Result<Vec<TagCount>> {
+pub async fn list_tags(mut sql: impl Sql, query: &TagQuery) -> Result<Vec<TagCount>> {
+    let mut conn = sql.conn().await?;
     let active = serde_json::to_string(&Status::ACTIVE.map(Status::as_str))?;
     let project_ids: Vec<&str> = query.project_ids.iter().map(ProjectId::as_str).collect();
     let project_ids = serde_json::to_string(&project_ids)?;
@@ -156,7 +159,7 @@ pub async fn list_tags(db: &Db, query: &TagQuery) -> Result<Vec<TagCount>> {
     .bind(&project_ids)
     .bind(&statuses)
     .bind(&statuses)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     Ok(rows
         .into_iter()
@@ -168,7 +171,8 @@ pub async fn list_tags(db: &Db, query: &TagQuery) -> Result<Vec<TagCount>> {
         .collect())
 }
 
-pub async fn list_tag_inventory(db: &Db) -> Result<Vec<TagInventoryEntry>> {
+pub async fn list_tag_inventory(mut sql: impl Sql) -> Result<Vec<TagInventoryEntry>> {
+    let mut conn = sql.conn().await?;
     let active = serde_json::to_string(&Status::ACTIVE.map(Status::as_str))?;
     let rows = sqlx::query_as::<_, TagInventoryRow>(
         "SELECT tags.name AS name, tags.archived AS archived,
@@ -189,7 +193,7 @@ pub async fn list_tag_inventory(db: &Db) -> Result<Vec<TagInventoryEntry>> {
     )
     .bind(active)
     .bind(Status::Backlog.as_str())
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
@@ -203,18 +207,19 @@ pub async fn list_tag_inventory(db: &Db) -> Result<Vec<TagInventoryEntry>> {
     Ok(items)
 }
 
-pub async fn ensure_tag(db: &Db, raw: &str) -> Result<TagRecord> {
+pub async fn ensure_tag(mut sql: impl Sql, raw: &str) -> Result<TagRecord> {
+    let mut conn = sql.conn().await?;
     let name = normalize_tag_name(raw);
     if let Some(message) = tag_name_error(&name) {
         return Err(AppError::validation(message));
     }
-    if let Some(existing) = get_tag(db, &name).await? {
+    if let Some(existing) = get_tag(&mut *conn, &name).await? {
         if !existing.archived {
             return Ok(existing);
         }
         sqlx::query("UPDATE tags SET archived = 0 WHERE name = ?")
             .bind(&name)
-            .execute(db.pool())
+            .execute(&mut *conn)
             .await?;
         return Ok(TagRecord {
             archived: false,
@@ -225,7 +230,7 @@ pub async fn ensure_tag(db: &Db, raw: &str) -> Result<TagRecord> {
     let insert = sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES (?, 0, ?)")
         .bind(&name)
         .bind(&created_at)
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await;
     match insert {
         Ok(_) => Ok(TagRecord {
@@ -238,7 +243,7 @@ pub async fn ensure_tag(db: &Db, raw: &str) -> Result<TagRecord> {
                 .as_database_error()
                 .is_some_and(|db| db.is_unique_violation()) =>
         {
-            get_tag(db, &name).await?.ok_or_else(|| {
+            get_tag(&mut *conn, &name).await?.ok_or_else(|| {
                 AppError::unexpected(format!("tag {name} disappeared during insert"))
             })
         }
@@ -246,16 +251,17 @@ pub async fn ensure_tag(db: &Db, raw: &str) -> Result<TagRecord> {
     }
 }
 
-pub async fn set_tag_archived(db: &Db, raw: &str, archived: bool) -> Result<TagRecord> {
+pub async fn set_tag_archived(mut sql: impl Sql, raw: &str, archived: bool) -> Result<TagRecord> {
+    let mut conn = sql.conn().await?;
     let name = normalize_tag_name(raw);
-    let Some(existing) = get_tag(db, &name).await? else {
+    let Some(existing) = get_tag(&mut *conn, &name).await? else {
         return Err(AppError::not_found(format!("tag {name} not found")));
     };
     if existing.archived != archived {
         sqlx::query("UPDATE tags SET archived = ? WHERE name = ?")
             .bind(i64::from(archived))
             .bind(&name)
-            .execute(db.pool())
+            .execute(&mut *conn)
             .await?;
     }
     Ok(TagRecord {
@@ -264,10 +270,11 @@ pub async fn set_tag_archived(db: &Db, raw: &str, archived: bool) -> Result<TagR
     })
 }
 
-pub async fn rename_tag(db: &Db, raw: &str, raw_next: &str) -> Result<TagRecord> {
+pub async fn rename_tag(mut sql: impl Sql, raw: &str, raw_next: &str) -> Result<TagRecord> {
+    let mut conn = sql.conn().await?;
     let name = normalize_tag_name(raw);
     let next = normalize_tag_name(raw_next);
-    let Some(existing) = get_tag(db, &name).await? else {
+    let Some(existing) = get_tag(&mut *conn, &name).await? else {
         return Err(AppError::not_found(format!("tag {name} not found")));
     };
     if next == name {
@@ -276,14 +283,12 @@ pub async fn rename_tag(db: &Db, raw: &str, raw_next: &str) -> Result<TagRecord>
     if let Some(message) = tag_name_error(&next) {
         return Err(AppError::validation(message));
     }
-    let mut tx = db.begin().await?;
     sqlx::query("UPDATE tags SET name = ? WHERE name = ?")
         .bind(&next)
         .bind(&name)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await
         .conflict_with(format!("tag {next} already exists"))?;
-    tx.commit().await?;
 
     Ok(TagRecord {
         name: TagName::new(next),
@@ -291,11 +296,12 @@ pub async fn rename_tag(db: &Db, raw: &str, raw_next: &str) -> Result<TagRecord>
     })
 }
 
-pub async fn assign_tags(db: &Db, tags: &[TagName]) -> Result<Vec<TagName>> {
+pub async fn assign_tags(mut sql: impl Sql, tags: &[TagName]) -> Result<Vec<TagName>> {
+    let mut conn = sql.conn().await?;
     if tags.is_empty() {
         return Ok(Vec::new());
     }
-    let dictionary = list_dictionary(db).await?;
+    let dictionary = list_dictionary(&mut *conn).await?;
     let active: Vec<&str> = dictionary.iter().map(|tag| tag.tag.as_str()).collect();
     let mut assigned: Vec<TagName> = Vec::with_capacity(tags.len());
     for tag in tags {
@@ -306,7 +312,7 @@ pub async fn assign_tags(db: &Db, tags: &[TagName]) -> Result<Vec<TagName>> {
         let resolved = close_tag(name.as_str(), &active)
             .map(str::to_string)
             .unwrap_or_else(|| name.into_string());
-        let record = ensure_tag(db, &resolved).await?;
+        let record = ensure_tag(&mut *conn, &resolved).await?;
         if !assigned.contains(&record.name) {
             assigned.push(record.name);
         }

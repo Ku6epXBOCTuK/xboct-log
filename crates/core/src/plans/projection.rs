@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{AppError, Db, PlanId, Result, TaskKey, TaskOrd};
+use crate::{AppError, PlanId, Result, Sql, TaskKey, TaskOrd};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanOrder {
@@ -10,7 +10,8 @@ pub struct PlanOrder {
 }
 
 impl PlanOrder {
-    pub async fn load(db: &Db, plan_id: &PlanId) -> Result<Self> {
+    pub async fn load(mut sql: impl Sql, plan_id: &PlanId) -> Result<Self> {
+        let mut conn = sql.conn().await?;
         let members: Vec<(String, Option<i64>)> = sqlx::query_as(
             "SELECT keys.key, positions.position
              FROM plan_members members
@@ -20,7 +21,7 @@ impl PlanOrder {
              WHERE members.plan_id = ?",
         )
         .bind(plan_id.as_str())
-        .fetch_all(db.pool())
+        .fetch_all(&mut *conn)
         .await?;
 
         let mut known: BTreeMap<TaskKey, Option<i64>> = BTreeMap::new();
@@ -37,7 +38,7 @@ impl PlanOrder {
              JOIN task_keys epic_keys ON epic_keys.task_id = children.epic_id
              JOIN task_keys child_keys ON child_keys.task_id = children.id",
         )
-        .fetch_all(db.pool())
+        .fetch_all(&mut *conn)
         .await?;
 
         let links: Vec<(String, String)> = sqlx::query_as(
@@ -47,7 +48,7 @@ impl PlanOrder {
              JOIN task_keys blocked ON blocked.task_id = links.target_task_id
              WHERE links.link_type = 'blocks'",
         )
-        .fetch_all(db.pool())
+        .fetch_all(&mut *conn)
         .await?;
 
         let mut edges = Vec::new();

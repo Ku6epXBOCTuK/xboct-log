@@ -1,10 +1,11 @@
 use chrono::Local;
 use serde_json::Value;
 use xboct_log_core::{
-    ActivitySource, AppError, Result, find_fresh, maybe_auto_backup, record_activity, store,
+    ActivitySource, AppError, CommandOutcome, Result, find_fresh, maybe_auto_backup,
+    record_activity, store,
 };
 
-use crate::{Ctx, Kind, Op};
+use crate::{Call, Ctx, Kind, Op, OpScope};
 
 pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> {
     let idempotency = O::idempotency(ctx, &input).await?;
@@ -32,31 +33,41 @@ pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> 
         .await?;
     }
 
-    let change = O::run(ctx, input).await?;
-    let value = serde_json::to_value(&change.value)
+    let tx = if O::KIND == Kind::Command && O::SCOPE == OpScope::State {
+        Some(ctx.db.begin().await?)
+    } else {
+        None
+    };
+    let mut call = Call::new(ctx, tx);
+    let change = O::run(&mut call, input).await?;
+    let value = serde_json::to_value(change.value())
         .map_err(|error| AppError::unexpected(error.to_string()))?;
 
-    if O::KIND == Kind::Command {
-        for entity in change.entities {
+    if O::KIND == Kind::Command && O::SCOPE == OpScope::State {
+        if let CommandOutcome::Change { effects, .. } = &change {
+            let tx = call.tx()?;
+            if !effects.is_empty() {
+                record_activity(
+                    tx,
+                    ctx.source,
+                    O::NAME,
+                    effects,
+                    ctx.client.as_deref(),
+                    Local::now(),
+                )
+                .await?;
+            }
+            if let Some(key) = &idempotency {
+                store(tx, O::NAME, key, Local::now(), &value).await?;
+            }
+        }
+        call.commit().await?;
+    }
+    if let CommandOutcome::Change { entities, .. } = change {
+        for entity in entities {
             ctx.events
                 .publish_change(entity, O::NAME, ctx.source, ctx.client.clone());
         }
-        if !change.effects.is_empty() {
-            record_activity(
-                &ctx.db,
-                ctx.source,
-                O::NAME,
-                &change.effects,
-                ctx.client.as_deref(),
-                Local::now(),
-            )
-            .await?;
-        }
-    }
-    if O::KIND == Kind::Command
-        && let Some(key) = &idempotency
-    {
-        store(&ctx.db, O::NAME, key, Local::now(), &value).await?;
     }
     Ok(value)
 }
@@ -69,7 +80,7 @@ mod tests {
     use xboct_log_core::{Config, Db, Entity, Events, ProjectId, list_activity};
 
     use super::*;
-    use crate::{CommandOutcome, EmptyInput, effects};
+    use crate::{CommandOutcome, EmptyInput, Op, effects};
 
     struct PlainCommand;
     struct ChangedCommand;
@@ -83,7 +94,10 @@ mod tests {
         type Input = EmptyInput;
         type Output = EmptyInput;
 
-        async fn run(_ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        async fn run(
+            _call: &mut Call<'_>,
+            _input: Self::Input,
+        ) -> Result<CommandOutcome<Self::Output>> {
             Ok(CommandOutcome::plain(EmptyInput {}))
         }
     }
@@ -97,7 +111,11 @@ mod tests {
         type Input = EmptyInput;
         type Output = EmptyInput;
 
-        async fn run(_ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+        async fn run(
+            call: &mut Call<'_>,
+            _input: Self::Input,
+        ) -> Result<CommandOutcome<Self::Output>> {
+            let _tx = call.tx()?;
             Ok(CommandOutcome::changed(
                 EmptyInput {},
                 vec![effects::project(

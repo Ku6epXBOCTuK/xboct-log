@@ -4,7 +4,10 @@ use sqlx::{QueryBuilder, Sqlite};
 
 use crate::common::PlanRef;
 use crate::ids::{ProjectId, ScopeId, Seq, TagName, TaskKey};
-use crate::{AppError, Db, Limit, Offset, Result, fetch::fetch_by_id};
+use crate::{AppError, Limit, Offset, Result, Sql, fetch::fetch_by_id};
+
+#[cfg(test)]
+use crate::Db;
 
 use super::filters::{LinkFilter, Sort, TaskFilters};
 use super::model::{

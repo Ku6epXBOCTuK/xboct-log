@@ -8,7 +8,7 @@ use sqlx::{FromRow, Row, sqlite::SqliteRow};
 use crate::common::{SqliteWriteResult, Status, now_iso};
 use crate::fetch::fetch_by_id;
 use crate::ids::{ProjectId, ScopeId, TaskKey};
-use crate::{AppError, Db, Result};
+use crate::{AppError, Result, Sql};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Scope {
@@ -78,22 +78,24 @@ impl<'r> FromRow<'r, SqliteRow> for Scope {
     }
 }
 
-pub async fn get_scope(db: &Db, id: ScopeId) -> Result<Option<Scope>> {
+pub async fn get_scope(mut sql: impl Sql, id: ScopeId) -> Result<Option<Scope>> {
+    let mut conn = sql.conn().await?;
     fetch_by_id(
         sqlx::query("SELECT id, project_id, name, created_at FROM scopes WHERE id = ?")
             .bind(id.get()),
-        db.pool(),
+        &mut *conn,
     )
     .await
 }
 
-pub async fn list_scopes(db: &Db, project_id: Option<&ProjectId>) -> Result<Vec<Scope>> {
+pub async fn list_scopes(mut sql: impl Sql, project_id: Option<&ProjectId>) -> Result<Vec<Scope>> {
+    let mut conn = sql.conn().await?;
     let rows = match project_id {
         None => {
             sqlx::query_as::<_, Scope>(
                 "SELECT id, project_id, name, created_at FROM scopes ORDER BY project_id, name",
             )
-            .fetch_all(db.pool())
+            .fetch_all(&mut *conn)
             .await?
         }
         Some(project_id) => {
@@ -102,7 +104,7 @@ pub async fn list_scopes(db: &Db, project_id: Option<&ProjectId>) -> Result<Vec<
                  WHERE project_id = ? COLLATE NOCASE ORDER BY name",
             )
             .bind(project_id.as_str())
-            .fetch_all(db.pool())
+            .fetch_all(&mut *conn)
             .await?
         }
     };
@@ -110,10 +112,11 @@ pub async fn list_scopes(db: &Db, project_id: Option<&ProjectId>) -> Result<Vec<
 }
 
 pub async fn find_scope_by_name(
-    db: &Db,
+    mut sql: impl Sql,
     project_id: &ProjectId,
     name: &str,
 ) -> Result<Option<Scope>> {
+    let mut conn = sql.conn().await?;
     fetch_by_id(
         sqlx::query(
             "SELECT id, project_id, name, created_at FROM scopes
@@ -121,22 +124,24 @@ pub async fn find_scope_by_name(
         )
         .bind(project_id.as_str())
         .bind(name.trim()),
-        db.pool(),
+        &mut *conn,
     )
     .await
 }
 
-pub async fn scoped_project_ids(db: &Db) -> Result<Vec<ProjectId>> {
+pub async fn scoped_project_ids(mut sql: impl Sql) -> Result<Vec<ProjectId>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<String> = sqlx::query_scalar("SELECT DISTINCT project_id FROM scopes")
-        .fetch_all(db.pool())
+        .fetch_all(&mut *conn)
         .await?;
     Ok(rows.into_iter().map(ProjectId::new).collect())
 }
 
 pub async fn count_tasks_by_scope(
-    db: &Db,
+    mut sql: impl Sql,
     project_id: Option<&ProjectId>,
 ) -> Result<BTreeMap<i64, ScopeCounts>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<ScopeCountRow> = sqlx::query_as(
         "SELECT scope_id,
             SUM(CASE WHEN is_epic = 0 THEN 1 ELSE 0 END) AS tasks,
@@ -152,7 +157,7 @@ pub async fn count_tasks_by_scope(
     .bind(Status::Blocked.as_str())
     .bind(project_id.map(ProjectId::as_str))
     .bind(project_id.map(ProjectId::as_str))
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     let mut counts = BTreeMap::new();
     for row in rows {
@@ -168,21 +173,23 @@ pub async fn count_tasks_by_scope(
     Ok(counts)
 }
 
-async fn canonical_project_id(db: &Db, id: &ProjectId) -> Result<Option<ProjectId>> {
+async fn canonical_project_id(mut sql: impl Sql, id: &ProjectId) -> Result<Option<ProjectId>> {
+    let mut conn = sql.conn().await?;
     let row: Option<String> =
         sqlx::query_scalar("SELECT id FROM projects WHERE id = ? COLLATE NOCASE")
             .bind(id.as_str())
-            .fetch_optional(db.pool())
+            .fetch_optional(&mut *conn)
             .await?;
     Ok(row.map(ProjectId::new))
 }
 
-pub async fn create_scope(db: &Db, project_id: &ProjectId, name: &str) -> Result<Scope> {
+pub async fn create_scope(mut sql: impl Sql, project_id: &ProjectId, name: &str) -> Result<Scope> {
+    let mut conn = sql.conn().await?;
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err(AppError::validation("scope name is required"));
     }
-    let Some(project_id) = canonical_project_id(db, project_id).await? else {
+    let Some(project_id) = canonical_project_id(&mut *conn, project_id).await? else {
         return Err(AppError::not_found(format!(
             "project {project_id} not found"
         )));
@@ -191,17 +198,18 @@ pub async fn create_scope(db: &Db, project_id: &ProjectId, name: &str) -> Result
         .bind(project_id.as_str())
         .bind(&name)
         .bind(now_iso())
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await
         .conflict_with(format!("scope \"{name}\" already exists"))?;
 
-    get_scope(db, ScopeId::new(result.last_insert_rowid()))
+    get_scope(&mut *conn, ScopeId::new(result.last_insert_rowid()))
         .await?
         .ok_or_else(|| AppError::unexpected(format!("scope {name} disappeared after insert")))
 }
 
-pub async fn update_scope(db: &Db, id: ScopeId, name: Option<&str>) -> Result<Scope> {
-    let Some(current) = get_scope(db, id).await? else {
+pub async fn update_scope(mut sql: impl Sql, id: ScopeId, name: Option<&str>) -> Result<Scope> {
+    let mut conn = sql.conn().await?;
+    let Some(current) = get_scope(&mut *conn, id).await? else {
         return Err(AppError::not_found(format!("scope {id} not found")));
     };
     let Some(raw_name) = name else {
@@ -215,11 +223,11 @@ pub async fn update_scope(db: &Db, id: ScopeId, name: Option<&str>) -> Result<Sc
     sqlx::query("UPDATE scopes SET name = ? WHERE id = ?")
         .bind(&name)
         .bind(id.get())
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await
         .conflict_with(format!("scope \"{name}\" already exists"))?;
 
-    get_scope(db, id)
+    get_scope(&mut *conn, id)
         .await?
         .ok_or_else(|| AppError::unexpected(format!("scope {id} disappeared after update")))
 }
@@ -250,12 +258,12 @@ async fn scope_members(
     Ok((task_ids, epic_ids))
 }
 
-pub async fn preview_scope_delete(db: &Db, id: ScopeId) -> Result<ScopeDeleteReport> {
-    let Some(scope) = get_scope(db, id).await? else {
+pub async fn preview_scope_delete(mut sql: impl Sql, id: ScopeId) -> Result<ScopeDeleteReport> {
+    let mut conn = sql.conn().await?;
+    let Some(scope) = get_scope(&mut *conn, id).await? else {
         return Err(AppError::not_found(format!("scope {id} not found")));
     };
-    let mut connection = db.pool().acquire().await?;
-    let (task_ids, epic_ids) = scope_members(&mut connection, id).await?;
+    let (task_ids, epic_ids) = scope_members(&mut conn, id).await?;
     Ok(ScopeDeleteReport {
         scope,
         task_ids,
@@ -264,22 +272,21 @@ pub async fn preview_scope_delete(db: &Db, id: ScopeId) -> Result<ScopeDeleteRep
     })
 }
 
-pub async fn delete_scope_detailed(db: &Db, id: ScopeId) -> Result<ScopeDeleteReport> {
-    let Some(scope) = get_scope(db, id).await? else {
+pub async fn delete_scope_detailed(mut sql: impl Sql, id: ScopeId) -> Result<ScopeDeleteReport> {
+    let mut conn = sql.conn().await?;
+    let Some(scope) = get_scope(&mut *conn, id).await? else {
         return Err(AppError::not_found(format!("scope {id} not found")));
     };
 
-    let mut tx = db.begin().await?;
-    let (task_ids, epic_ids) = scope_members(&mut tx, id).await?;
+    let (task_ids, epic_ids) = scope_members(&mut conn, id).await?;
     sqlx::query("UPDATE tasks SET scope_id = NULL WHERE scope_id = ?")
         .bind(id.get())
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
     sqlx::query("DELETE FROM scopes WHERE id = ?")
         .bind(id.get())
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-    tx.commit().await?;
 
     Ok(ScopeDeleteReport {
         scope,

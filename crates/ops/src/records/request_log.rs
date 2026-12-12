@@ -7,7 +7,7 @@ use xboct_log_core::{
     validate_offset,
 };
 
-use crate::{Ctx, Kind, Op};
+use crate::{Kind, Op};
 
 const EXPORT_DEFAULT_LIMIT: i64 = 10_000;
 const EXPORT_MAX_LIMIT: i64 = 10_000;
@@ -135,10 +135,13 @@ impl Op for RequestLogList {
     type Input = RequestLogListInput;
     type Output = RequestLogPage;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let (filter, limit, offset) = input.into_parts()?;
-            search_request_log(&ctx.db, &filter, limit, offset).await
+            search_request_log(&mut *ctx, &filter, limit, offset).await
         })
         .await
     }
@@ -156,10 +159,13 @@ impl Op for RequestLogExport {
     type Input = RequestLogExportInput;
     type Output = ExportResult;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let (filter, limit, offset) = input.into_parts()?;
-            export_request_log(&ctx.db, &filter, limit, offset).await
+            export_request_log(&mut *ctx, &filter, limit, offset).await
         })
         .await
     }

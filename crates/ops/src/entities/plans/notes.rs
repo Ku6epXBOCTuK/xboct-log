@@ -36,12 +36,15 @@ impl Op for PlansNotesAdd {
     type Input = NoteInput;
     type Output = PlanNote;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let plan_id = input.plan_id.clone();
         crate::change_with(
             async {
-                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-                add_plan_note(&ctx.db, &plan_id, &input.task_id, &input.body).await
+                let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
+                add_plan_note(&mut *ctx, &plan_id, &input.task_id, &input.body).await
             },
             move |_output| {
                 (
@@ -80,11 +83,14 @@ impl Op for PlansNotesEdit {
     type Input = EditNoteInput;
     type Output = PlanNote;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
                 edit_plan_note(
-                    &ctx.db,
+                    &mut *ctx,
                     &input.note_id,
                     &input.body,
                     input.expected_edited_at.as_deref(),
@@ -123,9 +129,12 @@ impl Op for PlansNotesDelete {
     type Input = DeleteNoteInput;
     type Output = PlanNote;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async { delete_plan_note(&ctx.db, &input.note_id).await },
+            async { delete_plan_note(&mut *ctx, &input.note_id).await },
             move |output| {
                 let __entries = vec![crate::effects::plan(
                     &PlanIdRef::from(output.plan_id.clone()),
@@ -153,9 +162,12 @@ impl Op for PlansNotesRestore {
     type Input = DeleteNoteInput;
     type Output = PlanNote;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async { restore_plan_note(&ctx.db, &input.note_id).await },
+            async { restore_plan_note(&mut *ctx, &input.note_id).await },
             move |output| {
                 let __entries = vec![crate::effects::plan(
                     &PlanIdRef::from(output.plan_id.clone()),
@@ -182,11 +194,14 @@ impl Op for PlansNotesDeletedList {
     type Input = PlanIdInput;
     type Output = Items<PlanNote>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+            let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
             Ok(Items {
-                items: list_deleted_plan_notes(&ctx.db, &plan_id).await?,
+                items: list_deleted_plan_notes(&mut *ctx, &plan_id).await?,
             })
         })
         .await
@@ -205,10 +220,13 @@ impl Op for PlansNotesRevisionsList {
     type Input = DeleteNoteInput;
     type Output = Items<TextRevision>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             Ok(Items {
-                items: list_plan_note_revisions(&ctx.db, &input.note_id).await?,
+                items: list_plan_note_revisions(&mut *ctx, &input.note_id).await?,
             })
         })
         .await

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{AppErrorKind, PlanStatus, TaskUuid, add_plan_items, create_plan, update_task};
+use crate::{AppErrorKind, Db, PlanStatus, TaskUuid, add_plan_items, create_plan, update_task};
 
 async fn open() -> Db {
     let db = Db::open(":memory:").await.expect("open");

@@ -12,8 +12,11 @@ impl Op for TasksList {
     type Input = xboct_log_core::TaskFilters;
     type Output = TaskList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async { list_tasks(&ctx.db, &input).await }).await
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
+        crate::plain(async { list_tasks(&mut *ctx, &input).await }).await
     }
 }
 
@@ -34,11 +37,14 @@ impl Op for TasksGet {
     type Input = GetInput;
     type Output = Task;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let mut task = get_task(&ctx.db, input.task_id.as_str()).await?;
+            let mut task = get_task(&mut *ctx, input.task_id.as_str()).await?;
             if task.is_epic {
-                let counts = count_epic_children_by_status(&ctx.db, &task.id).await?;
+                let counts = count_epic_children_by_status(&mut *ctx, &task.id).await?;
                 task.children_counts = Some(counts);
             }
             Ok(task)
@@ -67,10 +73,13 @@ impl Op for TasksCreate {
     type Input = NewTask;
     type Output = Created;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let media_dir = ctx.config.resolved_media_dir();
         crate::change(
-            async { create_task(&ctx.db, &media_dir, input).await },
+            async { create_task(&mut *ctx, &media_dir, input).await },
             xboct_log_core::Entity::Tasks,
         )
         .await
@@ -119,10 +128,13 @@ impl Op for TasksUpdate {
     type Input = UpdateInput;
     type Output = Updated;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let (task_id, command) = input.into_parts();
         crate::change(
-            async { update_task(&ctx.db, &task_id, command).await },
+            async { update_task(&mut *ctx, &task_id, command).await },
             xboct_log_core::Entity::Tasks,
         )
         .await

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 
 use crate::{
-    AppError, Db, Overlay, PlanId, PlanIdRef, PlanKey, Result,
+    AppError, Overlay, PlanId, PlanIdRef, PlanKey, Result, Sql,
     common::{NumberSequence, allocate_number_tx, bump_number_tx},
     fetch::{fetch_by_id, unexpected},
     require_version,
@@ -143,16 +143,18 @@ macro_rules! plan_row {
     };
 }
 
-pub async fn get_plan_by_key(db: &Db, key: &str) -> Result<Option<Plan>> {
+pub async fn get_plan_by_key(mut sql: impl Sql, key: &str) -> Result<Option<Plan>> {
+    let mut conn = sql.conn().await?;
     fetch_by_id(
         sqlx::query(plan_row!(" WHERE pk.key = ?")).bind(key),
-        db.pool(),
+        &mut *conn,
     )
     .await
 }
 
-pub async fn resolve_plan_id(db: &Db, id: &PlanIdRef) -> Result<PlanId> {
-    crate::common::resolve_plan_id(db.pool(), id).await
+pub async fn resolve_plan_id(mut sql: impl Sql, id: &PlanIdRef) -> Result<PlanId> {
+    let mut conn = sql.conn().await?;
+    crate::common::resolve_plan_id(&mut *conn, id).await
 }
 
 async fn plan_by_id<'e, E>(executor: E, id: &PlanId) -> Result<Option<Plan>>
@@ -166,21 +168,25 @@ where
     .await
 }
 
-pub async fn get_plan(db: &Db, id: &PlanId) -> Result<Option<Plan>> {
-    plan_by_id(db.pool(), id).await
+pub async fn get_plan(mut sql: impl Sql, id: &PlanId) -> Result<Option<Plan>> {
+    let mut conn = sql.conn().await?;
+    plan_by_id(&mut *conn, id).await
 }
 
-pub async fn require_plan(db: &Db, id: &PlanId) -> Result<Plan> {
-    require_plan_id(db, id).await
+pub async fn require_plan(mut sql: impl Sql, id: &PlanId) -> Result<Plan> {
+    let mut conn = sql.conn().await?;
+    require_plan_id(&mut *conn, id).await
 }
 
-async fn require_plan_id(db: &Db, id: &PlanId) -> Result<Plan> {
-    plan_by_id(db.pool(), id)
+async fn require_plan_id(mut sql: impl Sql, id: &PlanId) -> Result<Plan> {
+    let mut conn = sql.conn().await?;
+    plan_by_id(&mut *conn, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("plan {id} not found")))
 }
 
-pub async fn plan_counts(db: &Db, id: &PlanId) -> Result<PlanCounts> {
+pub async fn plan_counts(mut sql: impl Sql, id: &PlanId) -> Result<PlanCounts> {
+    let mut conn = sql.conn().await?;
     let mut qb = QueryBuilder::<Sqlite>::new("SELECT ");
     query::push_counts(&mut qb);
     qb.push(
@@ -189,7 +195,7 @@ pub async fn plan_counts(db: &Db, id: &PlanId) -> Result<PlanCounts> {
     )
     .push_bind(id.as_str())
     .push(" AND t.deleted_at IS NULL");
-    let row: PlanCountsRow = qb.build_query_as().fetch_one(db.pool()).await?;
+    let row: PlanCountsRow = qb.build_query_as().fetch_one(&mut *conn).await?;
     Ok(PlanCounts {
         tasks: row.tasks,
         closed_tasks: row.closed_tasks,
@@ -197,11 +203,12 @@ pub async fn plan_counts(db: &Db, id: &PlanId) -> Result<PlanCounts> {
 }
 
 pub async fn create_plan(
-    db: &Db,
+    mut sql: impl Sql,
     name: &str,
     description: &str,
     status: PlanStatus,
 ) -> Result<Plan> {
+    let mut conn = sql.conn().await?;
     let name = name.trim();
     if name.is_empty() {
         return Err(AppError::validation("plan name is required"));
@@ -213,8 +220,7 @@ pub async fn create_plan(
     } else {
         None
     };
-    let mut tx = db.begin().await?;
-    let number = allocate_number_tx(&mut tx, NumberSequence::Plan).await?;
+    let number = allocate_number_tx(&mut *conn, NumberSequence::Plan).await?;
     let key = format!("{}-{}", PlanKey::PREFIX, number);
     sqlx::query(
         "INSERT INTO plans (id, name, description, status, created_at, updated_at, closed_at)
@@ -227,26 +233,25 @@ pub async fn create_plan(
     .bind(&now)
     .bind(&now)
     .bind(closed_at)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
     sqlx::query("INSERT INTO plan_keys (plan_id, key, number) VALUES (?, ?, ?)")
         .bind(id.as_str())
         .bind(&key)
         .bind(number)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-    tx.commit().await?;
-    require_plan_id(db, &id).await
+    require_plan_id(&mut *conn, &id).await
 }
 
 pub async fn update_plan(
-    db: &Db,
+    mut sql: impl Sql,
     id: &PlanId,
     patch: &PlanPatch,
     expected_updated_at: Option<&str>,
 ) -> Result<Plan> {
-    let mut tx = db.begin().await?;
-    let current = plan_by_id(&mut *tx, id)
+    let mut conn = sql.conn().await?;
+    let current = plan_by_id(&mut *conn, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("plan {id} not found")))?;
     if current.deleted_at.is_some() {
@@ -288,7 +293,7 @@ pub async fn update_plan(
                 )
                 .bind(parsed.as_str())
                 .bind(current.id.as_str())
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut *conn)
                 .await?;
                 if taken.is_some() {
                     return Err(AppError::conflict(format!(
@@ -302,7 +307,7 @@ pub async fn update_plan(
         }
         None => (current.key.clone(), current.number),
     };
-    bump_number_tx(&mut tx, NumberSequence::Plan, number).await?;
+    bump_number_tx(&mut *conn, NumberSequence::Plan, number).await?;
     sqlx::query(
         "UPDATE plans SET name = ?, description = ?, status = ?, closed_at = ?, updated_at = ?
          WHERE id = ?",
@@ -313,20 +318,20 @@ pub async fn update_plan(
     .bind(closed_at)
     .bind(&now)
     .bind(current.id.as_str())
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
     sqlx::query("UPDATE plan_keys SET key = ?, number = ? WHERE plan_id = ?")
         .bind(&key)
         .bind(number)
         .bind(current.id.as_str())
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-    tx.commit().await?;
-    require_plan_id(db, &current.id).await
+    require_plan_id(&mut *conn, &current.id).await
 }
 
-pub async fn delete_plan(db: &Db, id: &PlanId) -> Result<Plan> {
-    let current = require_plan_id(db, id).await?;
+pub async fn delete_plan(mut sql: impl Sql, id: &PlanId) -> Result<Plan> {
+    let mut conn = sql.conn().await?;
+    let current = require_plan_id(&mut *conn, id).await?;
     if current.deleted_at.is_some() {
         return Ok(current);
     }
@@ -335,13 +340,14 @@ pub async fn delete_plan(db: &Db, id: &PlanId) -> Result<Plan> {
         .bind(&now)
         .bind(&now)
         .bind(id.as_str())
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await?;
-    require_plan_id(db, id).await
+    require_plan_id(&mut *conn, id).await
 }
 
-pub async fn restore_plan(db: &Db, id: &PlanId) -> Result<Plan> {
-    let current = require_plan_id(db, id).await?;
+pub async fn restore_plan(mut sql: impl Sql, id: &PlanId) -> Result<Plan> {
+    let mut conn = sql.conn().await?;
+    let current = require_plan_id(&mut *conn, id).await?;
     if current.deleted_at.is_none() {
         return Ok(current);
     }
@@ -349,9 +355,9 @@ pub async fn restore_plan(db: &Db, id: &PlanId) -> Result<Plan> {
     sqlx::query("UPDATE plans SET deleted_at = NULL, updated_at = ? WHERE id = ?")
         .bind(&now)
         .bind(id.as_str())
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await?;
-    require_plan_id(db, id).await
+    require_plan_id(&mut *conn, id).await
 }
 #[cfg(test)]
 mod tests;

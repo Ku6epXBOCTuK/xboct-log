@@ -2,7 +2,7 @@ use chrono::{DateTime, Local, SecondsFormat, Utc};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{AppError, Db, Result};
+use crate::{AppError, Db, Result, Tx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdempotencyKey {
@@ -47,7 +47,7 @@ pub async fn find_fresh(
 }
 
 pub async fn store(
-    db: &Db,
+    tx: &mut Tx,
     op: &str,
     key: &IdempotencyKey,
     now: DateTime<Local>,
@@ -68,7 +68,7 @@ pub async fn store(
     .bind(&key.fingerprint)
     .bind(created_at)
     .bind(response)
-    .execute(db.pool())
+    .execute(&mut **tx)
     .await?;
     Ok(())
 }

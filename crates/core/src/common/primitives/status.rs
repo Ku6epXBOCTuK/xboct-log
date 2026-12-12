@@ -1,10 +1,8 @@
 use std::collections::BTreeMap;
 
+use crate::{AppError, Result, Sql};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::SqlitePool;
-
-use crate::{AppError, Result};
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
@@ -72,10 +70,11 @@ impl Status {
 }
 
 pub async fn count_by_status(
-    pool: &SqlitePool,
+    mut sql: impl Sql,
     project_id: Option<&str>,
     is_epic: bool,
 ) -> Result<BTreeMap<Status, i64>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT status, COUNT(*) FROM tasks WHERE deleted_at IS NULL AND is_epic = ?
          AND (? IS NULL OR project_id = ?) GROUP BY status",
@@ -83,7 +82,7 @@ pub async fn count_by_status(
     .bind(i64::from(is_epic))
     .bind(project_id)
     .bind(project_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     let mut counts: BTreeMap<Status, i64> = Status::ALL.iter().map(|status| (*status, 0)).collect();
@@ -94,8 +93,9 @@ pub async fn count_by_status(
     Ok(counts)
 }
 
-pub async fn count_tasks_by_status(pool: &SqlitePool) -> Result<BTreeMap<Status, i64>> {
-    count_by_status(pool, None, false).await
+pub async fn count_tasks_by_status(mut sql: impl Sql) -> Result<BTreeMap<Status, i64>> {
+    let mut conn = sql.conn().await?;
+    count_by_status(&mut *conn, None, false).await
 }
 
 #[cfg(test)]

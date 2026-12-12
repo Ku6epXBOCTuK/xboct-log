@@ -9,7 +9,7 @@ use crate::common::now_iso;
 use crate::fetch::fetch_by_id;
 use crate::ids::{AttachmentId, TaskKey};
 use crate::media::{attachment_format, extension_of, stored_path};
-use crate::{AppError, Db, Result};
+use crate::{AppError, Result, Sql};
 
 pub const MAX_ATTACHMENT_SIZE: u64 = 20 * 1024 * 1024;
 pub const ATTACHMENT_PURGE_KEEP_DAYS: i64 = 30;
@@ -132,21 +132,23 @@ async fn is_missing(media_dir: &Path, row: &Row) -> bool {
         .is_err()
 }
 
-async fn row_by_id(db: &Db, id: &AttachmentId) -> Result<Option<Row>> {
-    fetch_by_id(sqlx::query(SELECT_BY_ID).bind(id.as_str()), db.pool()).await
+async fn row_by_id(mut sql: impl Sql, id: &AttachmentId) -> Result<Option<Row>> {
+    let mut conn = sql.conn().await?;
+    fetch_by_id(sqlx::query(SELECT_BY_ID).bind(id.as_str()), &mut *conn).await
 }
 
-async fn rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<Row>> {
+async fn rows_of(mut sql: impl Sql, task_id: Option<&TaskKey>) -> Result<Vec<Row>> {
+    let mut conn = sql.conn().await?;
     let rows = match task_id {
         None => {
             sqlx::query_as::<_, Row>(SELECT_OF)
-                .fetch_all(db.pool())
+                .fetch_all(&mut *conn)
                 .await?
         }
         Some(task_id) => {
             sqlx::query_as::<_, Row>(SELECT_OF_TASK)
                 .bind(task_id.as_str())
-                .fetch_all(db.pool())
+                .fetch_all(&mut *conn)
                 .await?
         }
     };
@@ -160,13 +162,17 @@ struct DeletedRow {
     task_title: Option<String>,
 }
 
-async fn deleted_rows_of(db: &Db, task_id: Option<&TaskKey>) -> Result<Vec<(Row, Option<String>)>> {
+async fn deleted_rows_of(
+    mut sql: impl Sql,
+    task_id: Option<&TaskKey>,
+) -> Result<Vec<(Row, Option<String>)>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<DeletedRow> = match task_id {
-        None => sqlx::query_as(SELECT_DELETED).fetch_all(db.pool()).await?,
+        None => sqlx::query_as(SELECT_DELETED).fetch_all(&mut *conn).await?,
         Some(task_id) => {
             sqlx::query_as(SELECT_DELETED_OF_TASK)
                 .bind(task_id.as_str())
-                .fetch_all(db.pool())
+                .fetch_all(&mut *conn)
                 .await?
         }
     };

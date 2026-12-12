@@ -97,11 +97,14 @@ impl Op for AttachmentsList {
     type Input = ListInput;
     type Output = Items<Attachment>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let task_id = resolve_task_id(&ctx.db, &input.task_id).await?;
+            let task_id = resolve_task_id(&mut *ctx, &input.task_id).await?;
             let media = ctx.config.resolved_media_dir();
-            let items = list_attachments(&ctx.db, &media, &task_id).await?;
+            let items = list_attachments(&mut *ctx, &media, &task_id).await?;
             Ok(Items { items })
         })
         .await
@@ -119,14 +122,17 @@ impl Op for AttachmentsDeletedList {
     type Input = OptionalTaskInput;
     type Output = Items<DeletedAttachment>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let task_id = match &input.task_id {
-                Some(task_id) => Some(resolve_task_id(&ctx.db, task_id).await?),
+                Some(task_id) => Some(resolve_task_id(&mut *ctx, task_id).await?),
                 None => None,
             };
             let media = ctx.config.resolved_media_dir();
-            let items = list_deleted_attachments(&ctx.db, &media, task_id.as_ref()).await?;
+            let items = list_deleted_attachments(&mut *ctx, &media, task_id.as_ref()).await?;
             Ok(Items { items })
         })
         .await
@@ -153,18 +159,21 @@ impl Op for AttachmentsAdd {
     type Input = AddInput;
     type Output = Created<Attachment>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let task_id = resolve_task_id(&ctx.db, &input.task_id).await?;
+                let task_id = resolve_task_id(&mut *ctx, &input.task_id).await?;
                 let media = ctx.config.resolved_media_dir();
                 let item = match (&input.path, &input.content_base64) {
                     (Some(path), _) => {
-                        add_attachment_from_path(&ctx.db, &media, task_id.as_str(), path).await?
+                        add_attachment_from_path(&mut *ctx, &media, task_id.as_str(), path).await?
                     }
                     (None, Some(content)) => {
                         add_attachment_from_base64(
-                            &ctx.db,
+                            &mut *ctx,
                             &media,
                             task_id.as_str(),
                             &input.filename,
@@ -207,9 +216,12 @@ impl Op for AttachmentsDelete {
     type Input = AttachmentInput;
     type Output = Attachment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async { delete_attachment(&ctx.db, &input.attachment_id).await },
+            async { delete_attachment(&mut *ctx, &input.attachment_id).await },
             move |output| {
                 let __entries = vec![crate::effects::attachment(
                     &output.task_id,
@@ -236,11 +248,14 @@ impl Op for AttachmentsRestore {
     type Input = DeletedAttachmentInput;
     type Output = Attachment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
                 let media = ctx.config.resolved_media_dir();
-                restore_attachment(&ctx.db, &media, &input.attachment_id).await
+                restore_attachment(&mut *ctx, &media, &input.attachment_id).await
             },
             move |output| {
                 let __entries = vec![crate::effects::attachment(
@@ -268,12 +283,15 @@ impl Op for AttachmentsMove {
     type Input = MoveInput;
     type Output = MovedAttachment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let target = resolve_task_id(&ctx.db, &input.task_id).await?;
+                let target = resolve_task_id(&mut *ctx, &input.task_id).await?;
                 let media = ctx.config.resolved_media_dir();
-                move_attachment(&ctx.db, &media, &input.attachment_id, &target).await
+                move_attachment(&mut *ctx, &media, &input.attachment_id, &target).await
             },
             move |output| {
                 let activity = if output.was_deleted {
@@ -317,12 +335,16 @@ impl Op for AttachmentsCopy {
     type Input = MoveInput;
     type Output = Created<Attachment>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let target = resolve_task_id(&ctx.db, &input.task_id).await?;
+                let target = resolve_task_id(&mut *ctx, &input.task_id).await?;
                 let media = ctx.config.resolved_media_dir();
-                let item = copy_attachment(&ctx.db, &media, &input.attachment_id, &target).await?;
+                let item =
+                    copy_attachment(&mut *ctx, &media, &input.attachment_id, &target).await?;
                 Ok(Created { item })
             },
             move |output| {
@@ -351,11 +373,14 @@ impl Op for AttachmentsPurge {
     type Input = DeletedAttachmentInput;
     type Output = PurgedAttachment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
                 let media = ctx.config.resolved_media_dir();
-                purge_attachment(&ctx.db, &media, &input.attachment_id).await
+                purge_attachment(&mut *ctx, &media, &input.attachment_id).await
             },
             move |output| {
                 let __entries = vec![crate::effects::attachment(
@@ -383,14 +408,17 @@ impl Op for AttachmentsVerify {
     type Input = OptionalTaskInput;
     type Output = AttachmentCheck;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let task_id = match &input.task_id {
-                Some(task_id) => Some(resolve_task_id(&ctx.db, task_id).await?),
+                Some(task_id) => Some(resolve_task_id(&mut *ctx, task_id).await?),
                 None => None,
             };
             let media = ctx.config.resolved_media_dir();
-            verify_attachments(&ctx.db, &media, task_id.as_ref()).await
+            verify_attachments(&mut *ctx, &media, task_id.as_ref()).await
         })
         .await
     }

@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, QueryBuilder};
 
 use crate::{
-    AppError, Db, DocumentId, DocumentIdRef, DocumentKey, Limit, Offset, Overlay, PatchField,
-    PlanId, ProjectId, Result,
+    AppError, DocumentId, DocumentIdRef, DocumentKey, Limit, Offset, Overlay, PatchField, PlanId,
+    ProjectId, Result, Sql,
     fetch::{fetch_by_id, unexpected},
     query::{FieldSelection, OneOrList, Order, push_in_text, push_like},
     validate_limit, validate_offset,
@@ -353,37 +353,40 @@ impl TryFrom<DocumentRow> for Document {
     }
 }
 
-pub async fn get_document(db: &Db, id: &DocumentId) -> Result<Option<Document>> {
+pub async fn get_document(mut sql: impl Sql, id: &DocumentId) -> Result<Option<Document>> {
+    let mut conn = sql.conn().await?;
     let row = fetch_by_id::<DocumentRow, _>(
         sqlx::query(
             "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
              FROM documents WHERE id = ?",
         )
         .bind(id.as_str()),
-        db.pool(),
+        &mut *conn,
     )
     .await?;
     row.map(Document::try_from).transpose().map_err(Into::into)
 }
 
-pub async fn get_document_by_key(db: &Db, key: &DocumentKey) -> Result<Option<Document>> {
+pub async fn get_document_by_key(mut sql: impl Sql, key: &DocumentKey) -> Result<Option<Document>> {
+    let mut conn = sql.conn().await?;
     let row = fetch_by_id::<DocumentRow, _>(
         sqlx::query(
             "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
              FROM documents WHERE id = (SELECT document_id FROM document_keys WHERE key = ?)",
         )
         .bind(key.as_str()),
-        db.pool(),
+        &mut *conn,
     )
     .await?;
     row.map(Document::try_from).transpose().map_err(Into::into)
 }
 
-pub async fn resolve_document_id(db: &Db, id: &DocumentIdRef) -> Result<DocumentId> {
+pub async fn resolve_document_id(mut sql: impl Sql, id: &DocumentIdRef) -> Result<DocumentId> {
+    let mut conn = sql.conn().await?;
     match id {
         DocumentIdRef::Uuid(id) => Ok(id.clone()),
         DocumentIdRef::Key(key) => {
-            let document = get_document_by_key(db, key)
+            let document = get_document_by_key(&mut *conn, key)
                 .await?
                 .ok_or_else(|| AppError::not_found(format!("document {key} not found")))?;
             Ok(document.id)
@@ -391,13 +394,15 @@ pub async fn resolve_document_id(db: &Db, id: &DocumentIdRef) -> Result<Document
     }
 }
 
-pub async fn require_document(db: &Db, id: &DocumentId) -> Result<Document> {
-    get_document(db, id)
+pub async fn require_document(mut sql: impl Sql, id: &DocumentId) -> Result<Document> {
+    let mut conn = sql.conn().await?;
+    get_document(&mut *conn, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("document {id} not found")))
 }
 
-pub async fn list_documents(db: &Db, project_id: Option<&str>) -> Result<Vec<Document>> {
+pub async fn list_documents(mut sql: impl Sql, project_id: Option<&str>) -> Result<Vec<Document>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<DocumentRow> = match project_id {
         Some(id) => {
             sqlx::query_as::<_, DocumentRow>(
@@ -406,7 +411,7 @@ pub async fn list_documents(db: &Db, project_id: Option<&str>) -> Result<Vec<Doc
                  ORDER BY project_id, number",
             )
             .bind(id)
-            .fetch_all(db.pool())
+            .fetch_all(&mut *conn)
             .await?
         }
         None => {
@@ -414,7 +419,7 @@ pub async fn list_documents(db: &Db, project_id: Option<&str>) -> Result<Vec<Doc
                 "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
                  FROM documents WHERE deleted_at IS NULL ORDER BY project_id, number",
             )
-            .fetch_all(db.pool())
+            .fetch_all(&mut *conn)
             .await?
         }
     };

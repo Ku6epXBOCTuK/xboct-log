@@ -7,7 +7,7 @@ use xboct_log_core::{
     resolve_task_id, search_activity, validate_activity_search,
 };
 
-use crate::{Ctx, Kind, Op};
+use crate::{Kind, Op};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -29,10 +29,13 @@ impl Op for TasksHistory {
     type Input = HistoryInput;
     type Output = HistoryPage;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let key = resolve_task_id(&ctx.db, &input.task_id).await?;
-            list_activity(&ctx.db, "task", key.as_str(), input.limit, None).await
+            let key = resolve_task_id(&mut *ctx, &input.task_id).await?;
+            list_activity(&mut *ctx, "task", key.as_str(), input.limit, None).await
         })
         .await
     }
@@ -50,7 +53,10 @@ impl Op for ActivitiesList {
     type Input = ActivitySearch;
     type Output = ActivityPage;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         if let Some(name) = &input.op
             && !crate::registry::has_operation(name)
         {
@@ -58,7 +64,7 @@ impl Op for ActivitiesList {
         }
         crate::plain(async {
             validate_activity_search(&input)?;
-            let mut page = search_activity(&ctx.db, &input).await?;
+            let mut page = search_activity(&mut *ctx, &input).await?;
             page.ops.retain(|name| crate::registry::has_operation(name));
             Ok(page)
         })

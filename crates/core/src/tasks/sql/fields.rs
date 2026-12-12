@@ -100,23 +100,29 @@ pub(crate) fn pick_fields(task: Task, fields: Option<&[String]>) -> TaskListEntr
     )
 }
 
-pub async fn list_tasks(db: &Db, filters: &TaskFilters) -> Result<TaskList> {
+pub async fn list_tasks(mut sql: impl Sql, filters: &TaskFilters) -> Result<TaskList> {
+    let mut conn = sql.conn().await?;
     filters.validate()?;
     let (limit, offset) = filters.pagination()?;
-    list_tasks_unchecked(db, filters, limit, offset).await
+    list_tasks_unchecked(&mut *conn, filters, limit, offset).await
 }
 
 pub(crate) async fn list_tasks_unchecked(
-    db: &Db,
+    mut sql: impl Sql,
     filters: &TaskFilters,
     limit: Limit,
     offset: Offset,
 ) -> Result<TaskList> {
+    let mut conn = sql.conn().await?;
     let resolved_filters;
     let filters = match &filters.plan_id {
         Some(raw) => {
             resolved_filters = TaskFilters {
-                plan_id: Some(crate::common::resolve_plan_id(db.pool(), raw).await?.into()),
+                plan_id: Some(
+                    crate::common::resolve_plan_id(&mut *conn, raw)
+                        .await?
+                        .into(),
+                ),
                 ..(*filters).clone()
             };
             &resolved_filters
@@ -135,7 +141,7 @@ pub(crate) async fn list_tasks_unchecked(
     let mut count = QueryBuilder::new("SELECT COUNT(*) FROM tasks");
     push_from(&mut count, filters);
     push_where(&mut count, filters);
-    let total: i64 = count.build_query_scalar().fetch_one(db.pool()).await?;
+    let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
     let mut query = QueryBuilder::new(
         "SELECT tasks.*, (SELECT prefix FROM projects WHERE id = tasks.project_id) AS project_prefix, (SELECT key FROM task_keys WHERE task_id = tasks.epic_id) AS epic_key, (SELECT COUNT(*) FROM task_attachments a WHERE a.task_id = tasks.id AND a.deleted_at IS NULL) AS attachments_count, ",
@@ -159,16 +165,16 @@ pub(crate) async fn list_tasks_unchecked(
         .push(" OFFSET ")
         .push_bind(offset.get());
 
-    let rows: Vec<TaskRow> = query.build_query_as().fetch_all(db.pool()).await?;
+    let rows: Vec<TaskRow> = query.build_query_as().fetch_all(&mut *conn).await?;
     let keys: Vec<String> = rows
         .iter()
         .map(|row| format!("{}-{}", row.project_prefix, row.number))
         .collect();
-    let mut tags = tags_for_tasks(db, &keys).await?;
-    let mut blocking = blocking_info_for(db, &keys).await?;
-    let mut plan_ids = plan_ids_for(db, &keys).await?;
+    let mut tags = tags_for_tasks(&mut *conn, &keys).await?;
+    let mut blocking = blocking_info_for(&mut *conn, &keys).await?;
+    let mut plan_ids = plan_ids_for(&mut *conn, &keys).await?;
     let mut plan_names = if include_plan_names {
-        plan_names_for(db, &keys).await?
+        plan_names_for(&mut *conn, &keys).await?
     } else {
         HashMap::new()
     };
@@ -222,12 +228,13 @@ pub(crate) async fn list_tasks_unchecked(
 }
 
 pub async fn count_children_by_epic(
-    db: &Db,
+    mut sql: impl Sql,
 ) -> Result<std::collections::BTreeMap<TaskKey, ChildrenCounts>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT (SELECT key FROM task_keys WHERE task_id = epic.id), tasks.status, COUNT(*) FROM tasks JOIN tasks epic ON epic.id = tasks.epic_id WHERE tasks.deleted_at IS NULL GROUP BY epic.id, tasks.status",
     )
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     let mut entries: std::collections::BTreeMap<TaskKey, std::collections::BTreeMap<Status, i64>> =
         std::collections::BTreeMap::new();
@@ -242,12 +249,16 @@ pub async fn count_children_by_epic(
         .collect())
 }
 
-pub async fn count_epic_children_by_status(db: &Db, epic_key: &TaskKey) -> Result<ChildrenCounts> {
+pub async fn count_epic_children_by_status(
+    mut sql: impl Sql,
+    epic_key: &TaskKey,
+) -> Result<ChildrenCounts> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT tasks.status, COUNT(*) FROM tasks JOIN tasks epic ON epic.id = tasks.epic_id WHERE tasks.deleted_at IS NULL AND epic.id = (SELECT task_id FROM task_keys WHERE key = ?) GROUP BY tasks.status",
     )
     .bind(epic_key.as_str())
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     let mut counts = std::collections::BTreeMap::new();
     for (status, count) in rows {
@@ -257,23 +268,24 @@ pub async fn count_epic_children_by_status(db: &Db, epic_key: &TaskKey) -> Resul
     Ok(counts.into_iter().collect())
 }
 
-pub(crate) async fn task_by_key(db: &Db, key: &str) -> Result<Option<Task>> {
+pub(crate) async fn task_by_key(mut sql: impl Sql, key: &str) -> Result<Option<Task>> {
+    let mut conn = sql.conn().await?;
     let row = fetch_by_id::<TaskRow, _>(
         sqlx::query(
 			"SELECT tasks.*, (SELECT prefix FROM projects WHERE id = tasks.project_id) AS project_prefix, (SELECT key FROM task_keys WHERE task_id = tasks.epic_id) AS epic_key, (SELECT COUNT(*) FROM task_attachments a WHERE a.task_id = tasks.id AND a.deleted_at IS NULL) AS attachments_count, NULL AS project_name, NULL AS scope_name FROM tasks WHERE tasks.id = (SELECT task_id FROM task_keys WHERE key = ?)",
 		)
 		.bind(key),
-        db.pool(),
+        &mut *conn,
     )
     .await?;
     let Some(row) = row else {
         return Ok(None);
     };
     let task_key = format!("{}-{}", row.project_prefix, row.number);
-    let tags = tags_for_tasks(db, std::slice::from_ref(&task_key)).await?;
-    let blocking = blocking_info_for(db, std::slice::from_ref(&task_key)).await?;
-    let mut plan_ids = plan_ids_for(db, std::slice::from_ref(&task_key)).await?;
-    let mut plan_names = plan_names_for(db, std::slice::from_ref(&task_key)).await?;
+    let tags = tags_for_tasks(&mut *conn, std::slice::from_ref(&task_key)).await?;
+    let blocking = blocking_info_for(&mut *conn, std::slice::from_ref(&task_key)).await?;
+    let mut plan_ids = plan_ids_for(&mut *conn, std::slice::from_ref(&task_key)).await?;
+    let mut plan_names = plan_names_for(&mut *conn, std::slice::from_ref(&task_key)).await?;
     let mut task = row_to_task(
         row,
         tags.get(&task_key).cloned().unwrap_or_default(),
@@ -284,14 +296,15 @@ pub(crate) async fn task_by_key(db: &Db, key: &str) -> Result<Option<Task>> {
     Ok(Some(task))
 }
 
-pub async fn get_task(db: &Db, id: &str) -> Result<Task> {
-    if let Some(task) = task_by_key(db, id).await?
+pub async fn get_task(mut sql: impl Sql, id: &str) -> Result<Task> {
+    let mut conn = sql.conn().await?;
+    if let Some(task) = task_by_key(&mut *conn, id).await?
         && task.deleted_at.is_none()
     {
         return Ok(task);
     }
-    let key = resolve_task_id_str(db, id).await?;
-    task_by_key(db, key.as_str())
+    let key = resolve_task_id_str(&mut *conn, id).await?;
+    task_by_key(&mut *conn, key.as_str())
         .await?
         .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))
 }

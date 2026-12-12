@@ -101,8 +101,9 @@ async fn a_failed_document_update_leaves_no_revision() {
     .await
     .expect("trigger");
 
+    let mut tx = db.begin().await.expect("transaction");
     let failed = update_document(
-        &db,
+        &mut tx,
         &doc.id,
         &DocumentPatch {
             title: Some("reject".into()),
@@ -114,6 +115,7 @@ async fn a_failed_document_update_leaves_no_revision() {
     .await
     .expect_err("update rejected by trigger");
     assert_eq!(failed.kind(), crate::AppErrorKind::Unexpected);
+    tx.rollback().await.expect("rollback");
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM text_revisions WHERE entity = 'document' AND entity_id = ?"

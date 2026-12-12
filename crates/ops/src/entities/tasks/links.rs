@@ -58,19 +58,22 @@ impl Op for TasksAddLink {
     type Input = LinkInput;
     type Output = Linked;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let field = field_of(input.link_type);
         crate::change_with(
             async {
                 let outcome = add_link_outcome(
-                    &ctx.db,
+                    &mut *ctx,
                     link_of(input.link_type),
                     &input.task_id,
                     &input.other_task_id,
                     &input.task_id,
                 )
                 .await?;
-                link_report(&ctx.db, &input.task_id, field, outcome, None).await
+                link_report(&mut *ctx, &input.task_id, field, outcome, None).await
             },
             |output| {
                 (
@@ -95,19 +98,22 @@ impl Op for TasksRemoveLink {
     type Input = LinkInput;
     type Output = Linked;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let field = field_of(input.link_type);
         crate::change_with(
             async {
                 let outcome = remove_link_outcome(
-                    &ctx.db,
+                    &mut *ctx,
                     link_of(input.link_type),
                     &input.task_id,
                     &input.other_task_id,
                     &input.task_id,
                 )
                 .await?;
-                link_report(&ctx.db, &input.task_id, field, outcome, None).await
+                link_report(&mut *ctx, &input.task_id, field, outcome, None).await
             },
             |output| {
                 (
@@ -132,11 +138,14 @@ impl Op for TasksAddBlocker {
     type Input = BlockerInput;
     type Output = Linked;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
                 let outcome = add_link_outcome(
-                    &ctx.db,
+                    &mut *ctx,
                     LinkType::Blocks,
                     &input.blocked_by,
                     &input.task_id,
@@ -144,7 +153,7 @@ impl Op for TasksAddBlocker {
                 )
                 .await?;
                 link_report(
-                    &ctx.db,
+                    &mut *ctx,
                     &input.task_id,
                     TaskField::BlockedBy,
                     outcome,
@@ -180,11 +189,14 @@ impl Op for TasksRemoveBlocker {
     type Input = BlockerInput;
     type Output = Linked;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
                 let outcome = remove_link_outcome(
-                    &ctx.db,
+                    &mut *ctx,
                     LinkType::Blocks,
                     &input.blocked_by,
                     &input.task_id,
@@ -192,7 +204,7 @@ impl Op for TasksRemoveBlocker {
                 )
                 .await?;
                 link_report(
-                    &ctx.db,
+                    &mut *ctx,
                     &input.task_id,
                     TaskField::BlockedBy,
                     outcome,

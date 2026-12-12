@@ -1,4 +1,5 @@
 use super::*;
+use crate::Db;
 
 async fn open() -> Db {
     let db = Db::open(":memory:").await.expect("open");

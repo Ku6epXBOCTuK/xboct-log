@@ -36,15 +36,18 @@ impl Op for ScopesList {
     type Input = ListInput;
     type Output = Items<ScopeWithCounts>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let project = input
                 .project_id
                 .as_deref()
                 .map(required_project)
                 .transpose()?;
-            let counts = count_tasks_by_scope(&ctx.db, project.as_ref()).await?;
-            let scopes = list_scopes(&ctx.db, project.as_ref()).await?;
+            let counts = count_tasks_by_scope(&mut *ctx, project.as_ref()).await?;
+            let scopes = list_scopes(&mut *ctx, project.as_ref()).await?;
             Ok(Items {
                 items: scopes
                     .into_iter()
@@ -77,12 +80,15 @@ impl Op for ScopesGet {
     type Input = GetInput;
     type Output = ScopeWithCounts;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let scope = get_scope(&ctx.db, input.scope_id).await?.ok_or_else(|| {
+            let scope = get_scope(&mut *ctx, input.scope_id).await?.ok_or_else(|| {
                 AppError::not_found(format!("scope {} not found", input.scope_id))
             })?;
-            let counts = count_tasks_by_scope(&ctx.db, None).await?;
+            let counts = count_tasks_by_scope(&mut *ctx, None).await?;
             let count = counts.get(&scope.id.get()).copied().unwrap_or_default();
             Ok(ScopeWithCounts::new(scope, count))
         })
@@ -102,9 +108,12 @@ impl Op for ScopesProjectIds {
     type Input = EmptyInput;
     type Output = Items<ProjectId>;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        _input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let items = scoped_project_ids(&ctx.db).await?;
+            let items = scoped_project_ids(&mut *ctx).await?;
             Ok(Items { items })
         })
         .await
@@ -144,11 +153,14 @@ impl Op for ScopesCreate {
     type Input = CreateInput;
     type Output = Scope;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
                 let project = required_project(&input.project_id)?;
-                create_scope(&ctx.db, &project, &input.name).await
+                create_scope(&mut *ctx, &project, &input.name).await
             },
             move |output| {
                 let __entries = vec![crate::effects::scope(
@@ -189,14 +201,17 @@ impl Op for ScopesUpdate {
     type Input = UpdateInput;
     type Output = Scope;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let fields = if input.patch.name.is_some() {
             crate::effects::strings(&["name"])
         } else {
             Vec::new()
         };
         crate::change_with(
-            async { update_scope(&ctx.db, input.scope_id, input.patch.name.as_deref()).await },
+            async { update_scope(&mut *ctx, input.scope_id, input.patch.name.as_deref()).await },
             move |output| {
                 let activity = vec![crate::effects::scope(output.id, fields, Vec::new())];
                 (activity, vec![xboct_log_core::Entity::Scopes])
@@ -229,14 +244,17 @@ impl Op for ScopesDelete {
     type Input = DeleteInput;
     type Output = ScopeDeleteReport;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let dry_run = input.dry_run.unwrap_or(false);
         crate::change_with(
             async {
                 if input.dry_run.unwrap_or(false) {
-                    return preview_scope_delete(&ctx.db, input.scope_id).await;
+                    return preview_scope_delete(&mut *ctx, input.scope_id).await;
                 }
-                delete_scope_detailed(&ctx.db, input.scope_id).await
+                delete_scope_detailed(&mut *ctx, input.scope_id).await
             },
             move |output| {
                 if dry_run {

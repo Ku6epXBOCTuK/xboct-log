@@ -1,10 +1,11 @@
 use super::*;
 
 pub async fn update_task_detailed(
-    db: &Db,
+    mut sql: impl Sql,
     id: &TaskKey,
     command: impl Into<TaskUpdate>,
 ) -> Result<UpdateOutcome> {
+    let mut conn = sql.conn().await?;
     let command = command.into();
     if command.is_empty() {
         return Err(AppError::validation(
@@ -12,8 +13,8 @@ pub async fn update_task_detailed(
         ));
     }
     let TaskUpdate { patch, links } = command;
-    let target = crate::tasks::resolve::resolve_task_id(db, id).await?;
-    let current = read_task(db, &target).await?;
+    let target = crate::tasks::resolve::resolve_task_id(&mut *conn, id).await?;
+    let current = read_task(&mut *conn, &target).await?;
     let next_status = patch
         .status
         .or_else(|| patch.closed_reason.get().copied().map(ClosedReason::status))
@@ -33,7 +34,6 @@ pub async fn update_task_detailed(
         && patch.status.is_none()
         && current.status == Status::Blocked);
     let open_blockers = if needs_blockers {
-        let mut conn = db.pool().acquire().await?;
         list_open_blocked_by(&mut conn, target.as_str()).await?
     } else {
         Vec::new()
@@ -60,7 +60,7 @@ pub async fn update_task_detailed(
         "SELECT blocked_from_status, auto_closed FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
     .bind(target.as_str())
-    .fetch_one(db.pool())
+    .fetch_one(&mut *conn)
     .await?;
     let mut before = TaskColumns::from(&current);
     before.blocked_from_status = blocked_from_status;
@@ -160,7 +160,7 @@ pub async fn update_task_detailed(
     }
     if patch.assignee.is_set() {
         next.assignee = match patch.assignee.get() {
-            Some(name) => Some(crate::resolve_assignee(db, name).await?),
+            Some(name) => Some(crate::resolve_assignee(&mut *conn, name).await?),
             None => None,
         };
     }
@@ -170,7 +170,7 @@ pub async fn update_task_detailed(
                 "SELECT COUNT(*) FROM tasks WHERE epic_id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL",
             )
             .bind(target.as_str())
-            .fetch_one(db.pool())
+            .fetch_one(&mut *conn)
             .await?;
             if count > 0 {
                 return Err(AppError::validation(format!(
@@ -199,7 +199,7 @@ pub async fn update_task_detailed(
         next.epic_id = match patch.epic_id.get() {
             Some(epic) => Some(
                 resolve_epic_id(
-                    db,
+                    &mut *conn,
                     epic.as_str(),
                     current.project_id.as_str(),
                     Some(target.as_str()),
@@ -211,7 +211,7 @@ pub async fn update_task_detailed(
     }
     if patch.scope_id.is_set() || patch.scope.is_set() {
         let scope_id = resolve_scope_ref(
-            db,
+            &mut *conn,
             patch.scope_id.get().copied().map(ScopeId::get),
             patch.scope.as_ref().map(String::as_str),
             current.project_id.as_str(),
@@ -221,7 +221,7 @@ pub async fn update_task_detailed(
     }
     if let Some(tags) = &patch.tags {
         let tags = normalize_tags(Some(tags));
-        next.tags = crate::tags::assign_tags(db, &tags).await?;
+        next.tags = crate::tags::assign_tags(&mut *conn, &tags).await?;
     }
 
     let description_changed = TaskColumns::diff(&before, &next).description_changed;
@@ -231,9 +231,8 @@ pub async fn update_task_detailed(
         patch.status.is_some_and(|status| !status.is_closed()) && current.status.is_closed();
 
     if description_changed {
-        let mut connection = db.pool().acquire().await?;
         record_revision(
-            &mut connection,
+            &mut conn,
             &target,
             "description",
             None,
@@ -244,7 +243,6 @@ pub async fn update_task_detailed(
         )
         .await?;
     }
-    let mut tx = db.begin().await?;
     let mut update = sqlx::query(
         "UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, is_epic = ?, epic_id = (SELECT task_id FROM task_keys WHERE key = ?), scope_id = ?, code_path = ?, code_symbol = ?, estimate = ?, assignee = ?, due_at = ?, blocked_reason = ?, closed_at = ?, closed_reason = ?, blocked_from_status = ?, auto_closed = ?, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
     );
@@ -266,14 +264,14 @@ pub async fn update_task_detailed(
     update = update.bind(next.blocked_from_status.as_deref());
     update = update.bind(i64::from(next.auto_closed));
     update = update.bind(next.updated_at.as_str());
-    update.bind(target.as_str()).execute(&mut *tx).await?;
+    update.bind(target.as_str()).execute(&mut *conn).await?;
 
     if patch.tags.is_some() {
         sqlx::query(
             "DELETE FROM task_tags WHERE task_id = (SELECT task_id FROM task_keys WHERE key = ?)",
         )
         .bind(target.as_str())
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
         for tag in &next.tags {
             sqlx::query(
@@ -281,11 +279,11 @@ pub async fn update_task_detailed(
             )
             .bind(tag.as_str())
             .bind(target.as_str())
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await?;
         }
     }
-    let affected = blocking_downstream(&mut tx, std::slice::from_ref(&target)).await?;
+    let affected = blocking_downstream(&mut conn, std::slice::from_ref(&target)).await?;
     let reblocked = reopened_now
         && current.status.is_closed()
         && patch.status.is_some_and(is_restorable_status);
@@ -294,7 +292,7 @@ pub async fn update_task_detailed(
     } else {
         &affected[1..]
     };
-    let shifts = sync_blocking_status(&mut tx, checked).await?;
+    let shifts = sync_blocking_status(&mut conn, checked).await?;
 
     let mut link_changes = Vec::new();
     let mut link_released = Vec::new();
@@ -307,10 +305,10 @@ pub async fn update_task_detailed(
         };
         let outcome = match mutation.action {
             LinkAction::Add => {
-                add_link_in_tx(&mut tx, kind, &source, &destination, &target).await?
+                add_link_in_tx(&mut conn, kind, &source, &destination, &target).await?
             }
             LinkAction::Remove => {
-                remove_link_in_tx(&mut tx, kind, &source, &destination, &target).await?
+                remove_link_in_tx(&mut conn, kind, &source, &destination, &target).await?
             }
         };
         link_changes.extend(outcome.changes);
@@ -321,9 +319,7 @@ pub async fn update_task_detailed(
                 .filter(|link| link.task_id != target),
         );
     }
-    tx.commit().await?;
-
-    let task = read_task(db, &target).await?;
+    let task = read_task(&mut *conn, &target).await?;
     let mut changes = TaskColumns::diff(&before, &TaskColumns::from(&task)).changes;
     changes.extend(
         link_changes
@@ -332,12 +328,12 @@ pub async fn update_task_detailed(
     );
 
     let closed_epic = if closed_now {
-        auto_close_epic(db, &target, &now).await?
+        auto_close_epic(&mut *conn, &target, &now).await?
     } else {
         None
     };
     let reopened_epic = if reopened_now {
-        reopen_auto_closed_epic(db, &target, &now).await?
+        reopen_auto_closed_epic(&mut *conn, &target, &now).await?
     } else {
         None
     };

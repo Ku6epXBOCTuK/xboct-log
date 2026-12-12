@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::ids::{ProjectId, TaskKey};
-use crate::{AppError, Db, Result, validate_limit, validate_offset};
+use crate::{AppError, Result, Sql, validate_limit, validate_offset};
 
 use super::filters::TaskFilters;
 use super::model::{ChildrenCounts, EpicSummary, Status, Task, TaskList, TaskListEntry, TaskStats};
@@ -24,25 +24,28 @@ fn entry_id(item: &TaskListEntry) -> &str {
 }
 
 pub async fn count_by_status(
-    db: &Db,
+    mut sql: impl Sql,
     project_id: Option<&str>,
     is_epic: bool,
 ) -> Result<BTreeMap<Status, i64>> {
-    crate::common::count_by_status(db.pool(), project_id, is_epic).await
+    let mut conn = sql.conn().await?;
+    crate::common::count_by_status(&mut *conn, project_id, is_epic).await
 }
 
-pub async fn count_tasks_by_status(db: &Db) -> Result<BTreeMap<Status, i64>> {
-    count_by_status(db, None, false).await
+pub async fn count_tasks_by_status(mut sql: impl Sql) -> Result<BTreeMap<Status, i64>> {
+    let mut conn = sql.conn().await?;
+    count_by_status(&mut *conn, None, false).await
 }
 
 async fn list_epics_for_stats(
-    db: &Db,
+    mut sql: impl Sql,
     children: &BTreeMap<TaskKey, ChildrenCounts>,
 ) -> Result<Vec<EpicSummary>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<(String, String, String, String)> = sqlx::query_as(
         "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_key, project_id, title, status FROM tasks WHERE is_epic = 1 AND deleted_at IS NULL ORDER BY number ASC",
     )
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     rows.into_iter()
         .map(|(key, project_id, title, status)| {
@@ -59,19 +62,21 @@ async fn list_epics_for_stats(
         .collect()
 }
 
-pub async fn task_stats(db: &Db) -> Result<TaskStats> {
-    let tasks = count_tasks_by_status(db).await?;
-    let children = count_children_by_epic(db).await?;
-    let epics = list_epics_for_stats(db, &children).await?;
+pub async fn task_stats(mut sql: impl Sql) -> Result<TaskStats> {
+    let mut conn = sql.conn().await?;
+    let tasks = count_tasks_by_status(&mut *conn).await?;
+    let children = count_children_by_epic(&mut *conn).await?;
+    let epics = list_epics_for_stats(&mut *conn, &children).await?;
     Ok(TaskStats { tasks, epics })
 }
 
 pub async fn task_options(
-    db: &Db,
+    mut sql: impl Sql,
     project_id: Option<&str>,
     query: Option<&str>,
     limit: Option<i64>,
 ) -> Result<TaskList> {
+    let mut conn = sql.conn().await?;
     let parsed = query.map(SearchQuery::from_str).transpose()?;
     let (text, numbers, ids) = match &parsed {
         Some(query) => (
@@ -124,7 +129,7 @@ pub async fn task_options(
     for value in inputs {
         let filters: TaskFilters = serde_json::from_value(value)?;
         filters.validate()?;
-        let page = list_tasks_unchecked(db, &filters, limit, offset).await?;
+        let page = list_tasks_unchecked(&mut *conn, &filters, limit, offset).await?;
         total += page.total;
         matched.extend(page.items);
     }
@@ -188,17 +193,18 @@ pub struct RevisionsPage {
 }
 
 pub async fn list_revisions(
-    db: &Db,
+    mut sql: impl Sql,
     task_id: &TaskKey,
     field: Option<&str>,
     limit: Option<i64>,
 ) -> Result<RevisionsPage> {
-    let key = resolve_task_id(db, task_id).await?;
+    let mut conn = sql.conn().await?;
+    let key = resolve_task_id(&mut *conn, task_id).await?;
     let rows: Vec<(i64, String, String, Option<String>, String, String)> = sqlx::query_as(
         "SELECT r.id, (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_id, r.field, r.ref_id, r.body, r.created_at FROM task_revisions r JOIN tasks ON tasks.id = r.task_id WHERE tasks.id = (SELECT task_id FROM task_keys WHERE key = ?) ORDER BY r.id ASC",
     )
     .bind(key.as_str())
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     let limit = validate_limit(limit, 50, 200)?.get() as usize;
     let items: Vec<Revision> = rows
@@ -217,7 +223,8 @@ pub struct TaskMany {
     pub missing: Vec<String>,
 }
 
-pub async fn get_tasks_by_ids(db: &Db, ids: &[String]) -> Result<TaskMany> {
+pub async fn get_tasks_by_ids(mut sql: impl Sql, ids: &[String]) -> Result<TaskMany> {
+    let mut conn = sql.conn().await?;
     if ids.is_empty() {
         return Err(AppError::validation("task_ids needs at least one id"));
     }
@@ -232,10 +239,10 @@ pub async fn get_tasks_by_ids(db: &Db, ids: &[String]) -> Result<TaskMany> {
             continue;
         }
         seen.push(id.clone());
-        let resolved = super::resolve::lookup_task(db, id).await?;
+        let resolved = super::resolve::lookup_task(&mut *conn, id).await?;
         match resolved {
             Some(key) => {
-                let task = read_task(db, &key).await?;
+                let task = read_task(&mut *conn, &key).await?;
                 items.push(task);
             }
             None => missing.push(id.clone()),
@@ -244,8 +251,9 @@ pub async fn get_tasks_by_ids(db: &Db, ids: &[String]) -> Result<TaskMany> {
     Ok(TaskMany { items, missing })
 }
 
-async fn read_task(db: &Db, key: &TaskKey) -> Result<super::model::Task> {
-    task_by_key(db, key.as_str())
+async fn read_task(mut sql: impl Sql, key: &TaskKey) -> Result<super::model::Task> {
+    let mut conn = sql.conn().await?;
+    task_by_key(&mut *conn, key.as_str())
         .await?
         .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))
 }

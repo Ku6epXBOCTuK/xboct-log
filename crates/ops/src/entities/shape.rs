@@ -3,7 +3,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use xboct_log_core::{DataShape, Result, data_shape};
 
-use crate::{Ctx, Kind, Op};
+use crate::{Kind, Op};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -20,7 +20,10 @@ impl Op for DataShapeOp {
     type Input = ShapeInput;
     type Output = DataShape;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        _input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async { data_shape(&ctx.db).await }).await
     }
 }

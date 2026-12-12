@@ -3,7 +3,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use xboct_log_core::{APP_NAME, Result};
 
-use crate::{Ctx, EmptyInput, Kind};
+use crate::{EmptyInput, Kind};
 
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -25,7 +25,10 @@ impl crate::Op for HealthOp {
     type Input = EmptyInput;
     type Output = Health;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        _input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             Ok(Health {
                 ok: true,

@@ -3,7 +3,7 @@ use serde::Deserialize;
 use sqlx::{FromRow, QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 
 use crate::{
-    Db, PlanCounts, PlanIdRef, PlanOrder, PlanStatus, PlanWithCounts, Result, Status, TaskList,
+    PlanCounts, PlanIdRef, PlanOrder, PlanStatus, PlanWithCounts, Result, Sql, Status, TaskList,
     TaskListEntry, get_task,
     query::{OneOrList, push_in_text, push_like},
     require_plan, resolve_plan_id, validate_limit, validate_offset,
@@ -75,7 +75,8 @@ pub(super) fn push_counts(qb: &mut QueryBuilder<Sqlite>) {
         .push(") THEN 1 ELSE 0 END), 0) AS closed_tasks");
 }
 
-pub async fn query_plans(db: &Db, query: &PlanQuery) -> Result<Vec<PlanWithCounts>> {
+pub async fn query_plans(mut sql: impl Sql, query: &PlanQuery) -> Result<Vec<PlanWithCounts>> {
+    let mut conn = sql.conn().await?;
     let term = query
         .q
         .as_deref()
@@ -119,20 +120,21 @@ pub async fn query_plans(db: &Db, query: &PlanQuery) -> Result<Vec<PlanWithCount
     }
     qb.push(" ORDER BY p.name, p.id");
 
-    let rows: Vec<PlanQueryRow> = qb.build_query_as().fetch_all(db.pool()).await?;
+    let rows: Vec<PlanQueryRow> = qb.build_query_as().fetch_all(&mut *conn).await?;
     Ok(rows
         .into_iter()
         .map(|row| PlanWithCounts::new(row.plan, row.counts))
         .collect())
 }
 
-pub async fn query_plan_items(db: &Db, query: &PlanItemsQuery) -> Result<TaskList> {
-    let plan_id = resolve_plan_id(db, &query.plan_id).await?;
-    require_plan(db, &plan_id).await?;
-    let order = PlanOrder::load(db, &plan_id).await?;
+pub async fn query_plan_items(mut sql: impl Sql, query: &PlanItemsQuery) -> Result<TaskList> {
+    let mut conn = sql.conn().await?;
+    let plan_id = resolve_plan_id(&mut *conn, &query.plan_id).await?;
+    require_plan(&mut *conn, &plan_id).await?;
+    let order = PlanOrder::load(&mut *conn, &plan_id).await?;
     let mut tasks = Vec::new();
     for key in order.keys() {
-        let task = get_task(db, key.as_str()).await?;
+        let task = get_task(&mut *conn, key.as_str()).await?;
         if (task.is_epic && query.include_epics != Some(true))
             || (query.unfinished != Some(false) && task.status.is_closed())
         {

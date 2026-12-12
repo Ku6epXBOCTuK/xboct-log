@@ -20,9 +20,12 @@ impl Op for TasksClose {
     type Input = CloseInput;
     type Output = Closed;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change(
-            async { close_task(&ctx.db, &input.task_id, input.reason).await },
+            async { close_task(&mut *ctx, &input.task_id, input.reason).await },
             xboct_log_core::Entity::Tasks,
         )
         .await
@@ -49,9 +52,12 @@ impl Op for TasksDelete {
     type Input = DeleteInput;
     type Output = Deleted;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change(
-            async { xboct_log_core::delete_task(&ctx.db, &input.task_id).await },
+            async { xboct_log_core::delete_task(&mut *ctx, &input.task_id).await },
             xboct_log_core::Entity::Tasks,
         )
         .await
@@ -70,8 +76,11 @@ impl Op for TasksRestore {
     type Input = DeleteInput;
     type Output = Task;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
-        let task = xboct_log_core::restore_task(&ctx.db, &input.task_id).await?;
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
+        let task = xboct_log_core::restore_task(&mut *ctx, &input.task_id).await?;
         let effects = vec![crate::effects::task(
             task.id.clone(),
             crate::effects::strings(&["deleted_at"]),
@@ -102,9 +111,12 @@ impl Op for TasksMove {
     type Input = MoveInput;
     type Output = Task;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let task =
-            xboct_log_core::move_task(&ctx.db, &input.task_id, input.project_id.as_str()).await?;
+            xboct_log_core::move_task(&mut *ctx, &input.task_id, input.project_id.as_str()).await?;
         let effects = vec![crate::effects::task(
             task.id.clone(),
             crate::effects::strings(&["project_id"]),

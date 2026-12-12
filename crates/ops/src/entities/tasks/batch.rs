@@ -35,15 +35,20 @@ impl Op for TasksCreateMany {
         key_for_prepared::<Self>(ctx, &input.items, input.force)
     }
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let media_dir = ctx.config.resolved_media_dir();
         crate::change_with(
             async {
                 validate_items(input.items.len())?;
                 let mut items = Vec::with_capacity(input.items.len());
                 for (index, task) in input.items.into_iter().enumerate() {
-                    match create_task(&ctx.db, &media_dir, task).await {
+                    ctx.tx()?.savepoint().await?;
+                    match create_task(&mut *ctx, &media_dir, task).await {
                         Ok(created) => {
+                            ctx.tx()?.release_savepoint().await?;
                             let changes = crate::effects::creation_changes(&created.task);
                             items.push(BatchItem::Ok(Box::new(BatchOk {
                                 index,
@@ -58,7 +63,10 @@ impl Op for TasksCreateMany {
                                 reopened_epic: None,
                             })))
                         }
-                        Err(error) => items.push(batch_error(index, None, &error)),
+                        Err(error) => {
+                            ctx.tx()?.rollback_savepoint().await?;
+                            items.push(batch_error(index, None, &error));
+                        }
                     }
                 }
                 Ok(summary(items))
@@ -92,7 +100,10 @@ impl Op for TasksUpdateMany {
     type Input = UpdateManyInput;
     type Output = BatchSummary;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
                 validate_items(input.items.len())?;
@@ -100,14 +111,19 @@ impl Op for TasksUpdateMany {
                 for (index, item) in input.items.into_iter().enumerate() {
                     let (task_id, command) = item.into_parts();
                     let id = task_id.to_string();
+                    ctx.tx()?.savepoint().await?;
                     let result =
-                        xboct_log_core::update_task_detailed(&ctx.db, &task_id, command).await;
+                        xboct_log_core::update_task_detailed(&mut *ctx, &task_id, command).await;
                     match result {
                         Ok(outcome) => {
-                            let warnings = warnings_for(&ctx.db, &outcome.task).await?;
+                            ctx.tx()?.release_savepoint().await?;
+                            let warnings = warnings_for(&mut *ctx, &outcome.task).await?;
                             items.push(update_item(index, &id, outcome, warnings));
                         }
-                        Err(error) => items.push(batch_error(index, Some(&id), &error)),
+                        Err(error) => {
+                            ctx.tx()?.rollback_savepoint().await?;
+                            items.push(batch_error(index, Some(&id), &error));
+                        }
                     }
                 }
                 Ok(summary(items))
@@ -142,19 +158,27 @@ impl Op for TasksCloseMany {
     type Input = CloseManyInput;
     type Output = BatchSummary;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
                 validate_items(input.items.len())?;
                 let mut items = Vec::with_capacity(input.items.len());
                 for (index, item) in input.items.into_iter().enumerate() {
                     let id = item.task_id.to_string();
-                    match close_task_detailed(&ctx.db, &item.task_id, item.reason).await {
+                    ctx.tx()?.savepoint().await?;
+                    match close_task_detailed(&mut *ctx, &item.task_id, item.reason).await {
                         Ok(outcome) => {
-                            let warnings = warnings_for(&ctx.db, &outcome.task).await?;
+                            ctx.tx()?.release_savepoint().await?;
+                            let warnings = warnings_for(&mut *ctx, &outcome.task).await?;
                             items.push(update_item(index, &id, outcome, warnings));
                         }
-                        Err(error) => items.push(batch_error(index, Some(&id), &error)),
+                        Err(error) => {
+                            ctx.tx()?.rollback_savepoint().await?;
+                            items.push(batch_error(index, Some(&id), &error));
+                        }
                     }
                 }
                 Ok(summary(items))

@@ -5,7 +5,7 @@ use serde_json::Value;
 use sqlx::{QueryBuilder, Sqlite};
 
 use crate::{
-    ActivitySource, DEFAULT_LIMIT, Db, MAX_LIMIT, ProjectId, Result, validate_limit,
+    ActivitySource, DEFAULT_LIMIT, MAX_LIMIT, ProjectId, Result, Sql, validate_limit,
     validate_offset,
 };
 
@@ -202,8 +202,9 @@ type HistoryRow = (
     Option<String>,
 );
 
-pub async fn search_activity(db: &Db, search: &ActivitySearch) -> Result<ActivityPage> {
-    if !db.table_exists("activity").await? {
+pub async fn search_activity(mut sql: impl Sql, search: &ActivitySearch) -> Result<ActivityPage> {
+    let mut conn = sql.conn().await?;
+    if !crate::sql::table_exists(&mut *conn, "activity").await? {
         return Ok(ActivityPage {
             items: Vec::new(),
             total: 0,
@@ -215,7 +216,7 @@ pub async fn search_activity(db: &Db, search: &ActivitySearch) -> Result<Activit
 
     let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM activity WHERE 1 = 1");
     push_search(&mut count, search);
-    let total: i64 = count.build_query_scalar().fetch_one(db.pool()).await?;
+    let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
     let mut query = QueryBuilder::<Sqlite>::new(
         "SELECT created_at, source, client, op, entity, entity_id, fields, changes FROM activity WHERE 1 = 1",
@@ -226,7 +227,7 @@ pub async fn search_activity(db: &Db, search: &ActivitySearch) -> Result<Activit
         .push_bind(limit.get())
         .push(" OFFSET ")
         .push_bind(offset.get());
-    let rows: Vec<SearchRow> = query.build_query_as().fetch_all(db.pool()).await?;
+    let rows: Vec<SearchRow> = query.build_query_as().fetch_all(&mut *conn).await?;
     let items: Vec<ActivityItem> = rows
         .into_iter()
         .map(|row| ActivityItem {
@@ -242,19 +243,20 @@ pub async fn search_activity(db: &Db, search: &ActivitySearch) -> Result<Activit
         .collect();
 
     let ops: Vec<String> = sqlx::query_scalar("SELECT DISTINCT op FROM activity ORDER BY op")
-        .fetch_all(db.pool())
+        .fetch_all(&mut *conn)
         .await?;
     Ok(ActivityPage { items, total, ops })
 }
 
 pub async fn list_activity(
-    db: &Db,
+    mut sql: impl Sql,
     entity: &str,
     entity_id: &str,
     limit: Option<i64>,
     offset: Option<i64>,
 ) -> Result<HistoryPage> {
-    if !db.table_exists("activity").await? {
+    let mut conn = sql.conn().await?;
+    if !crate::sql::table_exists(&mut *conn, "activity").await? {
         return Ok(HistoryPage {
             items: Vec::new(),
             total: 0,
@@ -265,7 +267,7 @@ pub async fn list_activity(
 
     let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM activity WHERE 1 = 1");
     push_history(&mut count, entity, entity_id);
-    let total: i64 = count.build_query_scalar().fetch_one(db.pool()).await?;
+    let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
     let mut query = QueryBuilder::<Sqlite>::new(
         "SELECT created_at, source, client, op, fields, changes FROM activity WHERE 1 = 1",
@@ -276,7 +278,7 @@ pub async fn list_activity(
         .push_bind(limit.get())
         .push(" OFFSET ")
         .push_bind(offset.get());
-    let rows: Vec<HistoryRow> = query.build_query_as().fetch_all(db.pool()).await?;
+    let rows: Vec<HistoryRow> = query.build_query_as().fetch_all(&mut *conn).await?;
     let items: Vec<HistoryItem> = rows
         .into_iter()
         .map(|row| HistoryItem {

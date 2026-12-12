@@ -14,7 +14,11 @@ generated Rust output. Tool counts, test scenarios and work status live in
   values for anonymous data shape. `data_shape` publishes its facts; the seed
   profile is derived from those facts and stays a file input to the generator.
 - Write transactions go through the `Tx` guard with `BEGIN IMMEDIATE`. Without
-  it, parallel writes return `SQLITE_BUSY_SNAPSHOT`.
+  it, parallel writes return `SQLITE_BUSY_SNAPSHOT`. The `ops` pipeline opens
+  one transaction per command and passes it to `core` through `Sql`; state,
+  activity and idempotency receipts commit together. Queries use a pooled
+  connection. Backups, the request log and change events stay outside the
+  transaction.
 - `unsafe` is allowed only in `core::db::ulower`. Other crates use
   `#![forbid(unsafe_code)]`.
 - The SPA has no hand-written DTOs or API paths. OpenAPI publishes schema data

@@ -346,8 +346,9 @@ async fn records_activity_and_reports_its_total() {
     );
     let id = task["id"].as_str().expect("id").to_string();
 
+    let mut tx = db.begin().await.expect("transaction");
     record_activity(
-        &db,
+        &mut tx,
         ActivitySource::Ui,
         "tasks_create",
         &[ActivityEntry::task(
@@ -360,6 +361,7 @@ async fn records_activity_and_reports_its_total() {
     )
     .await
     .expect("record");
+    tx.commit().await.expect("commit");
 
     let history = jsonv(
         list_activity(&db, "task", "LOG-1", None, None)

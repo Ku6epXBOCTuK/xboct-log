@@ -65,7 +65,7 @@ pub use common::patch::{Overlay, PatchField};
 pub use common::query;
 pub use common::tool_doc::ToolDoc;
 pub use config::{BackupConfig, Config, ConfigError};
-pub use db::{Db, Tx};
+pub use db::{ConnRef, Db, Sql, Tx};
 pub use documents::{
     Document, DocumentKind, DocumentList, DocumentListEntry, DocumentPatch, DocumentQuery,
     DocumentSort, DocumentStatus, DocumentView, TextRevision, create_document, delete_document,

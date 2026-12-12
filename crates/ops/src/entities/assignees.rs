@@ -6,7 +6,7 @@ use xboct_log_core::{
     rename_assignee,
 };
 
-use crate::{Ctx, EmptyInput, Items, Kind, Op};
+use crate::{EmptyInput, Items, Kind, Op};
 
 pub struct AssigneesList;
 
@@ -21,9 +21,12 @@ impl Op for AssigneesList {
     type Input = EmptyInput;
     type Output = Items<AssigneeRecord>;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        _input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let items = list_assignees(&ctx.db).await?;
+            let items = list_assignees(&mut *ctx).await?;
             Ok(Items { items })
         })
         .await
@@ -48,8 +51,11 @@ impl Op for AssigneesCreate {
     type Input = CreateInput;
     type Output = AssigneeRecord;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async { create_assignee(&ctx.db, &input.name).await }).await
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
+        crate::plain(async { create_assignee(&mut *ctx, &input.name).await }).await
     }
 }
 
@@ -73,8 +79,11 @@ impl Op for AssigneesRename {
     type Input = RenameInput;
     type Output = AssigneeRecord;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async { rename_assignee(&ctx.db, &input.name, &input.new_name).await }).await
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
+        crate::plain(async { rename_assignee(&mut *ctx, &input.name, &input.new_name).await }).await
     }
 }
 
@@ -102,9 +111,12 @@ impl Op for AssigneesDelete {
     type Input = DeleteInput;
     type Output = DeleteOutput;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let removed = delete_assignee(&ctx.db, &input.name).await?;
+            let removed = delete_assignee(&mut *ctx, &input.name).await?;
             Ok(DeleteOutput { name: removed.name })
         })
         .await

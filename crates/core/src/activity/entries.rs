@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::{
     ActivityEntity, ActivitySource, AppError, Db, DocumentIdRef, PlanIdRef, ProjectId, Result,
-    ScopeId, TagName, TaskKey, TaskUuid,
+    ScopeId, TagName, TaskKey, TaskUuid, Tx,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,7 +89,10 @@ impl ActivityEntry {
     }
 }
 
-async fn task_ids_by_key(db: &Db, entries: &[ActivityEntry]) -> Result<HashMap<String, String>> {
+async fn task_ids_by_key(
+    tx: &mut Tx,
+    entries: &[ActivityEntry],
+) -> Result<HashMap<String, String>> {
     let mut keys: Vec<String> = Vec::new();
     for entry in entries {
         let key = entry.entity_id.as_text();
@@ -106,26 +109,26 @@ async fn task_ids_by_key(db: &Db, entries: &[ActivityEntry]) -> Result<HashMap<S
          WHERE key IN (SELECT value FROM json_each(?))",
     )
     .bind(keys)
-    .fetch_all(db.pool())
+    .fetch_all(&mut **tx)
     .await?;
     Ok(rows.into_iter().collect())
 }
 
 pub async fn record_activity(
-    db: &Db,
+    tx: &mut Tx,
     source: ActivitySource,
     op: &str,
     entries: &[ActivityEntry],
     client: Option<&str>,
     now: DateTime<Local>,
 ) -> Result<u64> {
-    if entries.is_empty() || !db.table_exists("activity").await? {
+    if entries.is_empty() || !crate::sql::table_exists(&mut **tx, "activity").await? {
         return Ok(0);
     }
     let created_at = now
         .with_timezone(&chrono::Utc)
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let task_ids = task_ids_by_key(db, entries).await?;
+    let task_ids = task_ids_by_key(tx, entries).await?;
     for entry in entries {
         let entity_task_id = match &entry.entity_task_id {
             Some(id) => Some(id.clone()),
@@ -151,7 +154,7 @@ pub async fn record_activity(
         .bind(entity_task_id.as_ref().map(TaskUuid::as_str))
         .bind(fields)
         .bind(changes)
-        .execute(db.pool())
+        .execute(&mut **tx)
         .await?;
     }
     Ok(entries.len() as u64)

@@ -28,11 +28,14 @@ impl Op for TasksOptions {
     type Input = OptionsInput;
     type Output = TaskList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             validate_limit(input.limit, 50, 5000)?;
             xboct_log_core::task_options(
-                &ctx.db,
+                &mut *ctx,
                 input.project_id.as_ref().map(ProjectId::as_str),
                 input.q.as_deref(),
                 input.limit,
@@ -58,8 +61,11 @@ impl Op for TasksStats {
     type Input = StatsInput;
     type Output = TaskStats;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async { xboct_log_core::task_stats(&ctx.db).await }).await
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        _input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
+        crate::plain(async { xboct_log_core::task_stats(&mut *ctx).await }).await
     }
 }
 
@@ -88,7 +94,10 @@ impl Op for TasksRevisionsList {
     type Input = RevisionsInput;
     type Output = RevisionsPage;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             if let Some(field) = &input.field
                 && field != "description"
@@ -100,7 +109,7 @@ impl Op for TasksRevisionsList {
             }
             validate_limit(input.limit, 50, 200)?;
             xboct_log_core::list_revisions(
-                &ctx.db,
+                &mut *ctx,
                 &input.task_id,
                 input.field.as_deref(),
                 input.limit,
@@ -142,7 +151,10 @@ impl Op for TasksDeletedList {
     type Input = DeletedListInput;
     type Output = TaskList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let limit = validate_limit(input.limit, 50, 200)?.get();
             let offset = validate_offset(input.offset)?.get();
@@ -164,7 +176,7 @@ impl Op for TasksDeletedList {
                 query["q"] = json!(q);
             }
             let filters: xboct_log_core::TaskFilters = serde_json::from_value(query)?;
-            list_tasks(&ctx.db, &filters).await
+            list_tasks(&mut *ctx, &filters).await
         })
         .await
     }
@@ -188,14 +200,17 @@ impl Op for TasksGetMany {
     type Input = GetManyInput;
     type Output = TaskMany;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let ids: Vec<String> = input
                 .task_ids
                 .iter()
                 .map(|key| key.as_str().to_string())
                 .collect();
-            let many = xboct_log_core::get_tasks_by_ids(&ctx.db, &ids).await?;
+            let many = xboct_log_core::get_tasks_by_ids(&mut *ctx, &ids).await?;
             Ok(many)
         })
         .await

@@ -1,22 +1,24 @@
 use crate::ids::{ProjectId, TaskKey, fold_task_key_case};
-use crate::{AppError, Db, PatchField, Result, find_scope_by_name};
+use crate::{AppError, PatchField, Result, Sql, find_scope_by_name};
 
 fn is_bare_number(value: &str) -> bool {
     !value.is_empty() && value.chars().all(|character| character.is_ascii_digit())
 }
 
-async fn project_prefix(db: &Db, prefix: &str) -> Result<Option<(String, String)>> {
+async fn project_prefix(mut sql: impl Sql, prefix: &str) -> Result<Option<(String, String)>> {
+    let mut conn = sql.conn().await?;
     let row: Option<(String, String)> = sqlx::query_as(
         "SELECT id, prefix FROM projects WHERE id = ? OR prefix = ? COLLATE NOCASE LIMIT 1",
     )
     .bind(prefix)
     .bind(prefix)
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *conn)
     .await?;
     Ok(row)
 }
 
-async fn near_task_keys(db: &Db, project_id: &str, number: i64) -> Result<Vec<String>> {
+async fn near_task_keys(mut sql: impl Sql, project_id: &str, number: i64) -> Result<Vec<String>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<(String,)> = sqlx::query_as(
         "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
          WHERE t.project_id = ? AND t.number BETWEEN ? AND ? AND t.deleted_at IS NULL
@@ -26,12 +28,13 @@ async fn near_task_keys(db: &Db, project_id: &str, number: i64) -> Result<Vec<St
     .bind(number - 3)
     .bind(number + 3)
     .bind(number)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     Ok(rows.into_iter().map(|(key,)| key).collect())
 }
 
-async fn moved_task_hint(db: &Db, id: &str) -> Result<Option<String>> {
+async fn moved_task_hint(mut sql: impl Sql, id: &str) -> Result<Option<String>> {
+    let mut conn = sql.conn().await?;
     let row: Option<(String, String, i64)> = sqlx::query_as(
         "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id), tasks.project_id, tasks.deleted_at IS NOT NULL
          FROM task_move_history history
@@ -40,7 +43,7 @@ async fn moved_task_hint(db: &Db, id: &str) -> Result<Option<String>> {
     )
     .bind(id)
     .bind(fold_task_key_case(id))
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *conn)
     .await?;
     let Some((key, project_id, deleted)) = row else {
         return Ok(None);
@@ -55,8 +58,9 @@ async fn moved_task_hint(db: &Db, id: &str) -> Result<Option<String>> {
     )))
 }
 
-async fn hint_for_full_id(db: &Db, id: &str) -> Result<Option<String>> {
-    if let Some(hint) = moved_task_hint(db, id).await? {
+async fn hint_for_full_id(mut sql: impl Sql, id: &str) -> Result<Option<String>> {
+    let mut conn = sql.conn().await?;
+    if let Some(hint) = moved_task_hint(&mut *conn, id).await? {
         return Ok(Some(hint));
     }
     let Some((prefix, number)) = id.rsplit_once('-') else {
@@ -68,9 +72,9 @@ async fn hint_for_full_id(db: &Db, id: &str) -> Result<Option<String>> {
     let Ok(number) = number.parse::<i64>() else {
         return Ok(None);
     };
-    let Some((project_id, _)) = project_prefix(db, prefix).await? else {
+    let Some((project_id, _)) = project_prefix(&mut *conn, prefix).await? else {
         let rows: Vec<(String,)> = sqlx::query_as("SELECT prefix FROM projects ORDER BY prefix")
-            .fetch_all(db.pool())
+            .fetch_all(&mut *conn)
             .await?;
         if rows.is_empty() {
             return Ok(None);
@@ -81,21 +85,26 @@ async fn hint_for_full_id(db: &Db, id: &str) -> Result<Option<String>> {
             known.join(", ")
         )));
     };
-    let keys = near_task_keys(db, &project_id, number).await?;
+    let keys = near_task_keys(&mut *conn, &project_id, number).await?;
     if keys.is_empty() {
         return Ok(None);
     }
     Ok(Some(format!("did you mean {}?", keys.join(" or "))))
 }
 
-async fn ids_by_number(db: &Db, number: i64, include_deleted: bool) -> Result<Vec<String>> {
+async fn ids_by_number(
+    mut sql: impl Sql,
+    number: i64,
+    include_deleted: bool,
+) -> Result<Vec<String>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<(String,)> = if include_deleted {
         sqlx::query_as(
             "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
              WHERE t.number = ? ORDER BY t.project_id, keys.key",
         )
         .bind(number)
-        .fetch_all(db.pool())
+        .fetch_all(&mut *conn)
         .await?
     } else {
         sqlx::query_as(
@@ -103,19 +112,24 @@ async fn ids_by_number(db: &Db, number: i64, include_deleted: bool) -> Result<Ve
              WHERE t.number = ? AND t.deleted_at IS NULL ORDER BY t.project_id, keys.key",
         )
         .bind(number)
-        .fetch_all(db.pool())
+        .fetch_all(&mut *conn)
         .await?
     };
     Ok(rows.into_iter().map(|(key,)| key).collect())
 }
 
-async fn lookup_task_with(db: &Db, id: &str, include_deleted: bool) -> Result<Option<TaskKey>> {
+async fn lookup_task_with(
+    mut sql: impl Sql,
+    id: &str,
+    include_deleted: bool,
+) -> Result<Option<TaskKey>> {
+    let mut conn = sql.conn().await?;
     let normalized = fold_task_key_case(id);
     let row: Option<(String,)> = if include_deleted {
         sqlx::query_as("SELECT key FROM task_keys WHERE key = ? OR key = ? LIMIT 1")
             .bind(id)
             .bind(normalized)
-            .fetch_optional(db.pool())
+            .fetch_optional(&mut *conn)
             .await?
     } else {
         sqlx::query_as(
@@ -123,23 +137,25 @@ async fn lookup_task_with(db: &Db, id: &str, include_deleted: bool) -> Result<Op
         )
         .bind(id)
         .bind(normalized)
-        .fetch_optional(db.pool())
+        .fetch_optional(&mut *conn)
         .await?
     };
     Ok(row.map(|(key,)| TaskKey::from(key)))
 }
 
-pub(crate) async fn lookup_task(db: &Db, id: &str) -> Result<Option<TaskKey>> {
-    lookup_task_with(db, id, false).await
+pub(crate) async fn lookup_task(mut sql: impl Sql, id: &str) -> Result<Option<TaskKey>> {
+    let mut conn = sql.conn().await?;
+    lookup_task_with(&mut *conn, id, false).await
 }
 
-pub async fn resolve_task_id_any_str(db: &Db, id: &str) -> Result<TaskKey> {
+pub async fn resolve_task_id_any_str(mut sql: impl Sql, id: &str) -> Result<TaskKey> {
+    let mut conn = sql.conn().await?;
     let trimmed = id.trim();
     if is_bare_number(trimmed) {
         let number: i64 = trimmed
             .parse()
             .map_err(|error: std::num::ParseIntError| AppError::validation(error.to_string()))?;
-        let candidates = ids_by_number(db, number, true).await?;
+        let candidates = ids_by_number(&mut *conn, number, true).await?;
         if candidates.is_empty() {
             return Err(AppError::validation(format!(
                 "task id must be 'PREFIX-NUMBER' - no task {number} in the backlog"
@@ -151,14 +167,15 @@ pub async fn resolve_task_id_any_str(db: &Db, id: &str) -> Result<TaskKey> {
         )));
     }
     let key = TaskKey::parse(trimmed)?;
-    return resolve_task_id_any(db, &key).await;
+    return resolve_task_id_any(&mut *conn, &key).await;
 }
 
-pub async fn resolve_task_id_any(db: &Db, key: &TaskKey) -> Result<TaskKey> {
-    if let Some(found) = lookup_task_with(db, key.as_str(), true).await? {
+pub async fn resolve_task_id_any(mut sql: impl Sql, key: &TaskKey) -> Result<TaskKey> {
+    let mut conn = sql.conn().await?;
+    if let Some(found) = lookup_task_with(&mut *conn, key.as_str(), true).await? {
         return Ok(found);
     }
-    let hint = hint_for_full_id(db, key.as_str()).await?;
+    let hint = hint_for_full_id(&mut *conn, key.as_str()).await?;
     let message = match hint {
         Some(hint) => format!("task {key} not found - {hint}"),
         None => format!("task {key} not found"),
@@ -166,13 +183,14 @@ pub async fn resolve_task_id_any(db: &Db, key: &TaskKey) -> Result<TaskKey> {
     Err(AppError::not_found(message))
 }
 
-pub async fn resolve_task_id_str(db: &Db, id: &str) -> Result<TaskKey> {
+pub async fn resolve_task_id_str(mut sql: impl Sql, id: &str) -> Result<TaskKey> {
+    let mut conn = sql.conn().await?;
     let trimmed = id.trim();
     if is_bare_number(trimmed) {
         let number: i64 = trimmed
             .parse()
             .map_err(|error: std::num::ParseIntError| AppError::validation(error.to_string()))?;
-        let candidates = ids_by_number(db, number, false).await?;
+        let candidates = ids_by_number(&mut *conn, number, false).await?;
         if candidates.is_empty() {
             return Err(AppError::validation(format!(
                 "task id must be 'PREFIX-NUMBER' - no task {number} in the backlog"
@@ -184,14 +202,15 @@ pub async fn resolve_task_id_str(db: &Db, id: &str) -> Result<TaskKey> {
         )));
     }
     let key = TaskKey::parse(trimmed)?;
-    resolve_task_id(db, &key).await
+    resolve_task_id(&mut *conn, &key).await
 }
 
-pub async fn resolve_task_id(db: &Db, key: &TaskKey) -> Result<TaskKey> {
-    if let Some(found) = lookup_task(db, key.as_str()).await? {
+pub async fn resolve_task_id(mut sql: impl Sql, key: &TaskKey) -> Result<TaskKey> {
+    let mut conn = sql.conn().await?;
+    if let Some(found) = lookup_task(&mut *conn, key.as_str()).await? {
         return Ok(found);
     }
-    let hint = hint_for_full_id(db, key.as_str()).await?;
+    let hint = hint_for_full_id(&mut *conn, key.as_str()).await?;
     let message = match hint {
         Some(hint) => format!("task {key} not found - {hint}"),
         None => format!("task {key} not found"),
@@ -199,30 +218,32 @@ pub async fn resolve_task_id(db: &Db, key: &TaskKey) -> Result<TaskKey> {
     Err(AppError::not_found(message))
 }
 
-async fn epic_candidates(db: &Db, number: i64, project_id: &str) -> Result<Vec<String>> {
+async fn epic_candidates(mut sql: impl Sql, number: i64, project_id: &str) -> Result<Vec<String>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<(String,)> = sqlx::query_as(
         "SELECT keys.key FROM tasks t JOIN task_keys keys ON keys.task_id = t.id
          WHERE t.number = ? AND t.project_id = ? AND t.deleted_at IS NULL ORDER BY keys.key",
     )
     .bind(number)
     .bind(project_id)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     Ok(rows.into_iter().map(|(key,)| key).collect())
 }
 
 pub async fn resolve_epic_id(
-    db: &Db,
+    mut sql: impl Sql,
     id: &str,
     project_id: &str,
     self_key: Option<&str>,
 ) -> Result<TaskKey> {
+    let mut conn = sql.conn().await?;
     let trimmed = id.trim();
     let key = if is_bare_number(trimmed) {
         let number: i64 = trimmed
             .parse()
             .map_err(|error: std::num::ParseIntError| AppError::validation(error.to_string()))?;
-        let candidates = epic_candidates(db, number, project_id).await?;
+        let candidates = epic_candidates(&mut *conn, number, project_id).await?;
         match candidates.len() {
             0 => {
                 return Err(AppError::validation(format!(
@@ -239,7 +260,7 @@ pub async fn resolve_epic_id(
         }
     } else {
         let key = TaskKey::parse(trimmed)?;
-        lookup_task(db, key.as_str())
+        lookup_task(&mut *conn, key.as_str())
             .await?
             .ok_or_else(|| AppError::not_found(format!("epic {trimmed} not found")))?
     };
@@ -255,7 +276,7 @@ pub async fn resolve_epic_id(
          WHERE id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL",
     )
     .bind(key.as_str())
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *conn)
     .await?;
     let Some((epic_project, is_epic)) = row else {
         return Err(AppError::not_found(format!("epic {trimmed} not found")));
@@ -288,7 +309,7 @@ pub async fn resolve_epic_id(
                  WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
             )
             .bind(current.as_str())
-            .fetch_optional(db.pool())
+            .fetch_optional(&mut *conn)
             .await?;
             cursor = parent.and_then(|(parent,)| parent).map(TaskKey::from);
         }
@@ -296,11 +317,12 @@ pub async fn resolve_epic_id(
     Ok(key)
 }
 
-async fn scope_choices(db: &Db, project_id: &str) -> Result<String> {
+async fn scope_choices(mut sql: impl Sql, project_id: &str) -> Result<String> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, name FROM scopes WHERE project_id = ? ORDER BY name")
             .bind(project_id)
-            .fetch_all(db.pool())
+            .fetch_all(&mut *conn)
             .await?;
     if rows.is_empty() {
         return Ok(format!(
@@ -317,10 +339,11 @@ async fn scope_choices(db: &Db, project_id: &str) -> Result<String> {
     ))
 }
 
-async fn validate_scope(db: &Db, scope_id: i64, project_id: &str) -> Result<()> {
+async fn validate_scope(mut sql: impl Sql, scope_id: i64, project_id: &str) -> Result<()> {
+    let mut conn = sql.conn().await?;
     let row: Option<(String,)> = sqlx::query_as("SELECT project_id FROM scopes WHERE id = ?")
         .bind(scope_id)
-        .fetch_optional(db.pool())
+        .fetch_optional(&mut *conn)
         .await?;
     let Some((scope_project,)) = row else {
         return Err(AppError::validation(format!("scope {scope_id} not found")));
@@ -334,11 +357,12 @@ async fn validate_scope(db: &Db, scope_id: i64, project_id: &str) -> Result<()> 
 }
 
 pub async fn resolve_scope_ref(
-    db: &Db,
+    mut sql: impl Sql,
     scope_id: Option<i64>,
     scope: PatchField<&str>,
     project_id: &str,
 ) -> Result<Option<i64>> {
+    let mut conn = sql.conn().await?;
     if let Some(id) = scope_id
         && matches!(scope, PatchField::Null)
     {
@@ -354,13 +378,13 @@ pub async fn resolve_scope_ref(
                 "scope name is empty: pass null to clear the scope, or the name of a scope of the project",
             ));
         }
-        let found = find_scope_by_name(db, &ProjectId::new(project_id), name)
+        let found = find_scope_by_name(&mut *conn, &ProjectId::new(project_id), name)
             .await?
             .map(|scope| scope.id.get());
         let Some(id) = found else {
             return Err(AppError::validation(format!(
                 "unknown scope \"{name}\" in project {project_id}. {}",
-                scope_choices(db, project_id).await?
+                scope_choices(&mut *conn, project_id).await?
             )));
         };
         if let Some(explicit) = scope_id
@@ -374,7 +398,7 @@ pub async fn resolve_scope_ref(
     }
     let chosen = resolved.or(scope_id);
     if let Some(id) = chosen {
-        validate_scope(db, id, project_id).await?;
+        validate_scope(&mut *conn, id, project_id).await?;
     }
     Ok(chosen)
 }

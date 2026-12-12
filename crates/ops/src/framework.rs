@@ -1,4 +1,4 @@
-use std::{future::Future, sync::Arc};
+use std::{future::Future, ops::Deref, sync::Arc};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 pub use xboct_log_core::CommandOutcome;
 
 use xboct_log_core::{
-    ActivityEntry, ActivitySource, AppError, AutoBackup, Config, Db, Entity, Events,
-    IdempotencyKey, IntoEffects, NewTask, Result, ToolDoc, fingerprint, prepare_task,
+    ActivityEntry, ActivitySource, AppError, AutoBackup, Config, ConnRef, Db, Entity, Events,
+    IdempotencyKey, IntoEffects, NewTask, Result, Sql, ToolDoc, Tx, fingerprint, prepare_task,
 };
 
 pub fn schema_of<T: JsonSchema>() -> Value {
@@ -41,7 +41,7 @@ pub async fn key_for_prepared<O: Op + ?Sized>(
 ) -> Result<Option<IdempotencyKey>> {
     let mut prepared = Vec::with_capacity(items.len());
     for item in items {
-        let Ok(task) = prepare_task(&ctx.db, item).await else {
+        let Ok(task) = prepare_task(&*ctx.db, item).await else {
             return Ok(None);
         };
         prepared.push(task);
@@ -124,6 +124,54 @@ impl Ctx {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpScope {
+    State,
+    External,
+}
+
+pub struct Call<'a> {
+    base: &'a Ctx,
+    tx: Option<Tx>,
+}
+
+impl<'a> Call<'a> {
+    pub fn new(base: &'a Ctx, tx: Option<Tx>) -> Self {
+        Self { base, tx }
+    }
+
+    pub fn tx(&mut self) -> Result<&mut Tx> {
+        self.tx
+            .as_mut()
+            .ok_or_else(|| AppError::unexpected("the operation has no transaction"))
+    }
+
+    pub async fn commit(mut self) -> Result<()> {
+        self.tx
+            .take()
+            .ok_or_else(|| AppError::unexpected("the operation has no transaction"))?
+            .commit()
+            .await
+    }
+}
+
+impl Deref for Call<'_> {
+    type Target = Ctx;
+
+    fn deref(&self) -> &Self::Target {
+        self.base
+    }
+}
+
+impl Sql for Call<'_> {
+    async fn conn(&mut self) -> xboct_log_core::Result<ConnRef<'_>> {
+        match &mut self.tx {
+            Some(tx) => Ok(ConnRef::Tx(tx)),
+            None => Ok(ConnRef::Pool(self.base.db.pool().acquire().await?)),
+        }
+    }
+}
+
 pub async fn plain<F, T>(future: F) -> Result<CommandOutcome<T>>
 where
     F: Future<Output = Result<T>> + Send,
@@ -201,6 +249,7 @@ pub trait Op {
     const MCP: bool;
     const WEBHOOK: bool = false;
     const LAZY: bool = false;
+    const SCOPE: OpScope = OpScope::State;
 
     type Input: DeserializeOwned + Send + JsonSchema;
     type Output: Serialize + Send + JsonSchema;
@@ -214,7 +263,7 @@ pub trait Op {
     }
 
     fn run(
-        ctx: &Ctx,
+        call: &mut Call<'_>,
         input: Self::Input,
     ) -> impl Future<Output = Result<CommandOutcome<Self::Output>>> + Send;
 }

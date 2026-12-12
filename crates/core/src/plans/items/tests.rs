@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    ConflictReason, PlanQuery, PlanStatus, TaskUuid, create_plan, delete_plan, query_plans,
+    ConflictReason, Db, PlanQuery, PlanStatus, TaskUuid, create_plan, delete_plan, query_plans,
     restore_plan,
 };
 

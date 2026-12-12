@@ -113,21 +113,20 @@ pub(crate) async fn add_attachment_tx(
 }
 
 pub async fn add_attachment(
-    db: &Db,
+    mut sql: impl Sql,
     media_dir: &Path,
     task_id: &str,
     file_name: &str,
     data: &[u8],
 ) -> Result<Attachment> {
-    let mut tx = db.begin().await?;
-    let (item, written) = add_attachment_tx(&mut tx, media_dir, task_id, file_name, data).await?;
-    tx.commit().await?;
+    let mut conn = sql.conn().await?;
+    let (item, written) = add_attachment_tx(&mut conn, media_dir, task_id, file_name, data).await?;
     written.release();
     Ok(item)
 }
 
 pub async fn add_attachment_from_path(
-    db: &Db,
+    sql: impl Sql,
     media_dir: &Path,
     task_id: &str,
     source_path: &str,
@@ -135,11 +134,11 @@ pub async fn add_attachment_from_path(
     let data = tokio::fs::read(source_path)
         .await
         .map_err(|_| AppError::not_found(format!("the file {source_path} cannot be read")))?;
-    add_attachment(db, media_dir, task_id, source_path, &data).await
+    add_attachment(sql, media_dir, task_id, source_path, &data).await
 }
 
 pub async fn add_attachment_from_base64(
-    db: &Db,
+    sql: impl Sql,
     media_dir: &Path,
     task_id: &str,
     file_name: &str,
@@ -151,7 +150,7 @@ pub async fn add_attachment_from_base64(
         .collect();
     let data = decode_base64(&cleaned)
         .ok_or_else(|| AppError::validation("the content is not valid base64"))?;
-    add_attachment(db, media_dir, task_id, file_name, &data).await
+    add_attachment(sql, media_dir, task_id, file_name, &data).await
 }
 
 pub(crate) fn decode_base64(value: &str) -> Option<Vec<u8>> {

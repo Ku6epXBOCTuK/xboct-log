@@ -4,13 +4,16 @@ mod ulower;
 pub(crate) use ulower::register as register_ulower;
 
 use std::{
+    future::Future,
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
 use sqlx::{
-    Sqlite, SqlitePool, Transaction,
+    Sqlite, SqliteConnection, SqlitePool, Transaction,
+    pool::PoolConnection,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
 use tokio::sync::Mutex;
@@ -86,11 +89,94 @@ impl Db {
     }
 }
 
+pub enum ConnRef<'a> {
+    Pool(PoolConnection<Sqlite>),
+    Tx(&'a mut SqliteConnection),
+}
+
+impl Deref for ConnRef<'_> {
+    type Target = SqliteConnection;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Pool(connection) => connection,
+            Self::Tx(connection) => connection,
+        }
+    }
+}
+
+impl DerefMut for ConnRef<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Pool(connection) => connection,
+            Self::Tx(connection) => connection,
+        }
+    }
+}
+
+pub trait Sql {
+    fn conn(&mut self) -> impl Future<Output = Result<ConnRef<'_>>> + Send;
+}
+
+impl Sql for &Db {
+    async fn conn(&mut self) -> Result<ConnRef<'_>> {
+        Ok(ConnRef::Pool(self.pool().acquire().await?))
+    }
+}
+
+impl Sql for &Arc<Db> {
+    async fn conn(&mut self) -> Result<ConnRef<'_>> {
+        Ok(ConnRef::Pool(self.pool().acquire().await?))
+    }
+}
+
+impl Sql for &mut Tx {
+    async fn conn(&mut self) -> Result<ConnRef<'_>> {
+        Ok(ConnRef::Tx(self))
+    }
+}
+
+impl Sql for &mut SqliteConnection {
+    async fn conn(&mut self) -> Result<ConnRef<'_>> {
+        Ok(ConnRef::Tx(self))
+    }
+}
+
+impl<S: Sql + Send + ?Sized> Sql for &mut S {
+    async fn conn(&mut self) -> Result<ConnRef<'_>> {
+        (**self).conn().await
+    }
+}
+
 pub struct Tx {
     inner: Transaction<'static, Sqlite>,
 }
 
 impl Tx {
+    pub async fn savepoint(&mut self) -> Result<()> {
+        sqlx::query("SAVEPOINT call_item")
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn rollback_savepoint(&mut self) -> Result<()> {
+        sqlx::query("ROLLBACK TO SAVEPOINT call_item")
+            .execute(&mut **self)
+            .await?;
+        sqlx::query("RELEASE SAVEPOINT call_item")
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn release_savepoint(&mut self) -> Result<()> {
+        sqlx::query("RELEASE SAVEPOINT call_item")
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
     pub async fn commit(self) -> Result<()> {
         self.inner.commit().await?;
         Ok(())

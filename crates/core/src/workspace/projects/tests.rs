@@ -1,5 +1,5 @@
 use super::*;
-use crate::PatchField;
+use crate::{Db, PatchField};
 
 #[test]
 fn normalizes_repositories_like_node() {

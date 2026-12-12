@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{QueryBuilder, Sqlite};
 
-use crate::{AppError, Db, Limit, Offset, Result};
+use crate::{AppError, Db, Limit, Offset, Result, Sql};
 
 const OMITTED_VALUE: &str = "<omitted>";
 const OMITTED_FIELDS: [&str; 1] = ["content_base64"];
@@ -202,12 +202,13 @@ fn to_item(row: Row) -> RequestLogItem {
 }
 
 pub async fn search_request_log(
-    db: &Db,
+    mut sql: impl Sql,
     filter: &RequestLogFilter,
     limit: Limit,
     offset: Offset,
 ) -> Result<RequestLogPage> {
-    if !db.table_exists("request_log").await? {
+    let mut conn = sql.conn().await?;
+    if !crate::sql::table_exists(&mut *conn, "request_log").await? {
         return Ok(RequestLogPage {
             items: Vec::new(),
             total: 0,
@@ -216,7 +217,7 @@ pub async fn search_request_log(
 
     let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM request_log WHERE 1 = 1");
     push_filters(&mut count, filter);
-    let total: i64 = count.build_query_scalar().fetch_one(db.pool()).await?;
+    let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
     let mut query = QueryBuilder::<Sqlite>::new(
         "SELECT created_at, client, op, params_hash, params, status, error_kind, error_message, duration_ms FROM request_log WHERE 1 = 1",
@@ -227,7 +228,7 @@ pub async fn search_request_log(
         .push_bind(limit.get())
         .push(" OFFSET ")
         .push_bind(offset.get());
-    let rows: Vec<Row> = query.build_query_as().fetch_all(db.pool()).await?;
+    let rows: Vec<Row> = query.build_query_as().fetch_all(&mut *conn).await?;
     Ok(RequestLogPage {
         items: rows.into_iter().map(to_item).collect(),
         total,
@@ -235,12 +236,13 @@ pub async fn search_request_log(
 }
 
 pub async fn export_request_log(
-    db: &Db,
+    mut sql: impl Sql,
     filter: &RequestLogFilter,
     limit: Limit,
     offset: Offset,
 ) -> Result<RequestLogExport> {
-    if !db.table_exists("request_log").await? {
+    let mut conn = sql.conn().await?;
+    if !crate::sql::table_exists(&mut *conn, "request_log").await? {
         return Ok(RequestLogExport {
             content: String::new(),
             count: 0,
@@ -255,7 +257,7 @@ pub async fn export_request_log(
         .push_bind(limit.get())
         .push(" OFFSET ")
         .push_bind(offset.get());
-    let rows: Vec<Row> = query.build_query_as().fetch_all(db.pool()).await?;
+    let rows: Vec<Row> = query.build_query_as().fetch_all(&mut *conn).await?;
     let mut content = String::new();
     for row in rows {
         let item = to_item(row);

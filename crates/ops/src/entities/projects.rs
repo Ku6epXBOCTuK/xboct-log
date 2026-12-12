@@ -37,7 +37,10 @@ impl Op for ProjectsList {
     type Input = ListInput;
     type Output = Items<ProjectWithCounts>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let repo = match input.repo {
                 None => None,
@@ -49,7 +52,8 @@ impl Op for ProjectsList {
                 .filter(|value| !value.is_empty());
 
             let mut projects = Vec::new();
-            for project in list_projects(&ctx.db, input.include_archived.unwrap_or(false)).await? {
+            for project in list_projects(&mut *ctx, input.include_archived.unwrap_or(false)).await?
+            {
                 let matches_repo = match &repo {
                     None => true,
                     Some(repo) => {
@@ -77,7 +81,7 @@ impl Op for ProjectsList {
                 if !matches_query {
                     continue;
                 }
-                projects.push(project_with_counts(&ctx.db, project).await?);
+                projects.push(project_with_counts(&mut *ctx, project).await?);
             }
             Ok(Items { items: projects })
         })
@@ -103,16 +107,19 @@ impl Op for ProjectsGet {
     type Input = GetInput;
     type Output = ProjectDetails;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let project_id = input.project_id.trim();
             if project_id.is_empty() {
                 return Err(AppError::validation("project_id must not be empty"));
             }
-            let project = get_project(&ctx.db, project_id)
+            let project = get_project(&mut *ctx, project_id)
                 .await?
                 .ok_or_else(|| AppError::not_found(format!("project {project_id} not found")))?;
-            project_details(&ctx.db, project).await
+            project_details(&mut *ctx, project).await
         })
         .await
     }
@@ -165,9 +172,12 @@ impl Op for ProjectsCreate {
     type Input = CreateInput;
     type Output = Project;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async { create_project(&ctx.db, input.into()).await },
+            async { create_project(&mut *ctx, input.into()).await },
             move |output| {
                 let __entries = vec![crate::effects::project(
                     output.id.clone(),
@@ -226,9 +236,12 @@ impl Op for ProjectsUpdate {
     type Input = UpdateInput;
     type Output = Project;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async { update_project(&ctx.db, input.project_id.trim(), input.patch.into()).await },
+            async { update_project(&mut *ctx, input.project_id.trim(), input.patch.into()).await },
             move |output| {
                 let __entries = vec![crate::effects::project(
                     output.id.clone(),

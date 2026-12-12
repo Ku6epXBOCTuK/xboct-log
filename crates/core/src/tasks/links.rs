@@ -5,7 +5,7 @@ use serde_json::json;
 use sqlx::SqliteConnection;
 
 use crate::ids::{TaskKey, TaskUuid};
-use crate::{AppError, Db, Result};
+use crate::{AppError, Result, Sql};
 
 use super::model::{FieldDelta, Linked, ReleasedLink, Task, TaskField};
 use super::resolve::resolve_task_id;
@@ -301,12 +301,13 @@ pub async fn add_link_in_tx(
 }
 
 pub async fn link_report(
-    db: &Db,
+    mut sql: impl Sql,
     key: &TaskKey,
     field: TaskField,
     outcome: LinkOutcome,
     exclude_key: Option<&TaskKey>,
 ) -> Result<Linked> {
+    let mut conn = sql.conn().await?;
     let changes = outcome
         .changes
         .into_iter()
@@ -317,7 +318,7 @@ pub async fn link_report(
         .into_iter()
         .filter(|link| exclude_key.is_none_or(|excluded| link.task_id != *excluded))
         .collect();
-    let task = get_task(db, key.as_str()).await?;
+    let task = get_task(&mut *conn, key.as_str()).await?;
     Ok(Linked {
         task,
         changes,
@@ -326,29 +327,28 @@ pub async fn link_report(
 }
 
 pub async fn add_link_outcome(
-    db: &Db,
+    mut sql: impl Sql,
     link: LinkType,
     source_key: &TaskKey,
     target_key: &TaskKey,
     report_key: &TaskKey,
 ) -> Result<LinkOutcome> {
-    let source = resolve_task_id(db, source_key).await?;
-    let target = resolve_task_id(db, target_key).await?;
-    let report = resolve_task_id(db, report_key).await?;
-    let mut tx = db.begin().await?;
-    let outcome = add_link_in_tx(&mut tx, link, &source, &target, &report).await?;
-    tx.commit().await?;
-    Ok(outcome)
+    let mut conn = sql.conn().await?;
+    let source = resolve_task_id(&mut *conn, source_key).await?;
+    let target = resolve_task_id(&mut *conn, target_key).await?;
+    let report = resolve_task_id(&mut *conn, report_key).await?;
+    add_link_in_tx(&mut conn, link, &source, &target, &report).await
 }
 
 pub async fn add_link(
-    db: &Db,
+    mut sql: impl Sql,
     link: LinkType,
     source_key: &TaskKey,
     target_key: &TaskKey,
 ) -> Result<Vec<ReleasedLink>> {
+    let mut conn = sql.conn().await?;
     Ok(
-        add_link_outcome(db, link, source_key, target_key, source_key)
+        add_link_outcome(&mut *conn, link, source_key, target_key, source_key)
             .await?
             .released,
     )
@@ -412,50 +412,52 @@ pub async fn remove_link_in_tx(
 }
 
 pub async fn remove_link_outcome(
-    db: &Db,
+    mut sql: impl Sql,
     link: LinkType,
     source_key: &TaskKey,
     target_key: &TaskKey,
     report_key: &TaskKey,
 ) -> Result<LinkOutcome> {
-    let source = resolve_task_id(db, source_key).await?;
-    let target = resolve_task_id(db, target_key).await?;
-    let report = resolve_task_id(db, report_key).await?;
-    let mut tx = db.begin().await?;
-    let outcome = remove_link_in_tx(&mut tx, link, &source, &target, &report).await?;
-    tx.commit().await?;
-    Ok(outcome)
+    let mut conn = sql.conn().await?;
+    let source = resolve_task_id(&mut *conn, source_key).await?;
+    let target = resolve_task_id(&mut *conn, target_key).await?;
+    let report = resolve_task_id(&mut *conn, report_key).await?;
+    remove_link_in_tx(&mut conn, link, &source, &target, &report).await
 }
 
 pub async fn remove_link(
-    db: &Db,
+    mut sql: impl Sql,
     link: LinkType,
     source_key: &TaskKey,
     target_key: &TaskKey,
 ) -> Result<Vec<ReleasedLink>> {
+    let mut conn = sql.conn().await?;
     Ok(
-        remove_link_outcome(db, link, source_key, target_key, source_key)
+        remove_link_outcome(&mut *conn, link, source_key, target_key, source_key)
             .await?
             .released,
     )
 }
 
 pub async fn add_blocker(
-    db: &Db,
+    mut sql: impl Sql,
     blocked_key: &TaskKey,
     blocker_key: &TaskKey,
 ) -> Result<Vec<ReleasedLink>> {
-    add_link(db, LinkType::Blocks, blocker_key, blocked_key).await
+    let mut conn = sql.conn().await?;
+    add_link(&mut *conn, LinkType::Blocks, blocker_key, blocked_key).await
 }
 
 pub async fn remove_blocker(
-    db: &Db,
+    mut sql: impl Sql,
     blocked_key: &TaskKey,
     blocker_key: &TaskKey,
 ) -> Result<Vec<ReleasedLink>> {
-    remove_link(db, LinkType::Blocks, blocker_key, blocked_key).await
+    let mut conn = sql.conn().await?;
+    remove_link(&mut *conn, LinkType::Blocks, blocker_key, blocked_key).await
 }
 
-pub async fn link_task(db: &Db, key: &TaskKey) -> Result<Task> {
-    get_task(db, key.as_str()).await
+pub async fn link_task(mut sql: impl Sql, key: &TaskKey) -> Result<Task> {
+    let mut conn = sql.conn().await?;
+    get_task(&mut *conn, key.as_str()).await
 }

@@ -7,7 +7,7 @@ use xboct_log_core::{
 };
 
 use crate::entities::tasks::{BatchSummary, batch_error, summary, update_item, validate_items};
-use crate::{Ctx, Kind, Op};
+use crate::{Kind, Op};
 
 pub struct HookClose;
 
@@ -42,12 +42,15 @@ impl Op for HookClose {
     type Input = HookCloseInput;
     type Output = BatchSummary;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
                 validate_items(input.tasks.len())?;
                 let remote = require_repo(&input.remote)?;
-                let project = project_by_repo(&ctx.db, &remote).await?.ok_or_else(|| {
+                let project = project_by_repo(&mut *ctx, &remote).await?.ok_or_else(|| {
                     AppError::not_found(format!(
                         "no project with repository '{remote}'; set repo on the target project with projects_update"
                     ))
@@ -78,12 +81,18 @@ impl Op for HookClose {
                 let mut items = Vec::with_capacity(keys.len());
                 for (index, key) in keys.into_iter().enumerate() {
                     let id = key.to_string();
-                    match close_task_detailed(&ctx.db, &key, input.reason).await {
+                    ctx.tx()?.savepoint().await?;
+                    match close_task_detailed(&mut *ctx, &key, input.reason).await {
                         Ok(outcome) => {
-                            let warnings = warnings_for(&ctx.db, &outcome.task).await?;
+                            ctx.tx()?.release_savepoint().await?;
+                            let warnings = warnings_for(&mut *ctx, &outcome.task).await?;
                             items.push(update_item(index, &id, outcome, warnings));
                         }
-                        Err(error) => items.push(batch_error(index, Some(&id), &error))}
+                        Err(error) => {
+                            ctx.tx()?.rollback_savepoint().await?;
+                            items.push(batch_error(index, Some(&id), &error));
+                        }
+                    }
                 }
                 Ok(summary(items))
             },

@@ -1,24 +1,27 @@
 use super::*;
 
 pub async fn list_attachments(
-    db: &Db,
+    mut sql: impl Sql,
     media_dir: &Path,
     task_id: &TaskKey,
 ) -> Result<Vec<Attachment>> {
-    with_missing(media_dir, rows_of(db, Some(task_id)).await?).await
+    let mut conn = sql.conn().await?;
+    with_missing(media_dir, rows_of(&mut *conn, Some(task_id)).await?).await
 }
 
-pub async fn list_all_attachments(db: &Db, media_dir: &Path) -> Result<Vec<Attachment>> {
-    with_missing(media_dir, rows_of(db, None).await?).await
+pub async fn list_all_attachments(mut sql: impl Sql, media_dir: &Path) -> Result<Vec<Attachment>> {
+    let mut conn = sql.conn().await?;
+    with_missing(media_dir, rows_of(&mut *conn, None).await?).await
 }
 
 pub async fn list_deleted_attachments(
-    db: &Db,
+    mut sql: impl Sql,
     media_dir: &Path,
     task_id: Option<&TaskKey>,
 ) -> Result<Vec<DeletedAttachment>> {
+    let mut conn = sql.conn().await?;
     let mut items = Vec::new();
-    for (row, task_title) in deleted_rows_of(db, task_id).await? {
+    for (row, task_title) in deleted_rows_of(&mut *conn, task_id).await? {
         let missing = is_missing(media_dir, &row).await;
         items.push(DeletedAttachment {
             attachment: to_attachment(&row, missing)?,
@@ -29,11 +32,12 @@ pub async fn list_deleted_attachments(
 }
 
 pub async fn attachment_by_id(
-    db: &Db,
+    mut sql: impl Sql,
     media_dir: &Path,
     id: &AttachmentId,
 ) -> Result<Option<Attachment>> {
-    let Some(row) = row_by_id(db, id).await? else {
+    let mut conn = sql.conn().await?;
+    let Some(row) = row_by_id(&mut *conn, id).await? else {
         return Ok(None);
     };
     let missing = is_missing(media_dir, &row).await;
@@ -41,12 +45,13 @@ pub async fn attachment_by_id(
 }
 
 pub async fn verify_attachments(
-    db: &Db,
+    mut sql: impl Sql,
     media_dir: &Path,
     task_id: Option<&TaskKey>,
 ) -> Result<AttachmentCheck> {
+    let mut conn = sql.conn().await?;
     let mut check = AttachmentCheck::default();
-    for item in with_missing(media_dir, rows_of(db, task_id).await?).await? {
+    for item in with_missing(media_dir, rows_of(&mut *conn, task_id).await?).await? {
         if item.missing {
             check.missing.push(item);
         } else {

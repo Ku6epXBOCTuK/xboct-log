@@ -8,7 +8,7 @@ use xboct_log_core::{
     set_tag_archived,
 };
 
-use crate::{Ctx, EmptyInput, Kind, Op};
+use crate::{EmptyInput, Kind, Op};
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -41,7 +41,10 @@ impl Op for TagsList {
     type Input = ListInput;
     type Output = TagListOutput;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let query = TagQuery {
                 project_ids: input
@@ -50,7 +53,7 @@ impl Op for TagsList {
                     .unwrap_or_default(),
                 statuses: input.status.map(OneOrList::into_vec).unwrap_or_default(),
             };
-            let items = list_tags(&ctx.db, &query).await?;
+            let items = list_tags(&mut *ctx, &query).await?;
             Ok(TagListOutput {
                 total: items.len(),
                 items,
@@ -78,9 +81,12 @@ impl Op for TagsDictionary {
     type Input = EmptyInput;
     type Output = DictionaryOutput;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        _input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let items = list_dictionary(&ctx.db)
+            let items = list_dictionary(&mut *ctx)
                 .await?
                 .into_iter()
                 .map(|tag| tag.tag)
@@ -109,9 +115,12 @@ impl Op for TagsInventory {
     type Input = EmptyInput;
     type Output = InventoryOutput;
 
-    async fn run(ctx: &Ctx, _input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        _input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let items = list_tag_inventory(&ctx.db).await?;
+            let items = list_tag_inventory(&mut *ctx).await?;
             Ok(InventoryOutput {
                 total: items.len(),
                 items,
@@ -139,9 +148,12 @@ impl Op for TagsCreate {
     type Input = CreateInput;
     type Output = TagRecord;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async { ensure_tag(&ctx.db, &input.name).await },
+            async { ensure_tag(&mut *ctx, &input.name).await },
             move |output| {
                 let __entries = vec![crate::effects::tag(
                     &output.name,
@@ -181,9 +193,12 @@ impl Op for TagsUpdate {
     type Input = UpdateInput;
     type Output = TagRecord;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async { set_tag_archived(&ctx.db, &input.name, input.patch.archived).await },
+            async { set_tag_archived(&mut *ctx, &input.name, input.patch.archived).await },
             move |output| {
                 let __entries = vec![crate::effects::tag(
                     &output.name,
@@ -218,10 +233,13 @@ impl Op for TagsRename {
     type Input = RenameInput;
     type Output = TagRecord;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let from = input.name.as_str().to_string();
         crate::change_with(
-            async { rename_tag(&ctx.db, &input.name, &input.new_name).await },
+            async { rename_tag(&mut *ctx, &input.name, &input.new_name).await },
             move |output| {
                 let activity = vec![crate::effects::tag(
                     &output.name,

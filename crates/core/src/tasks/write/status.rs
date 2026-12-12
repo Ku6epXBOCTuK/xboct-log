@@ -1,20 +1,25 @@
 use super::*;
 
-pub(crate) async fn auto_close_epic(db: &Db, child: &TaskKey, now: &str) -> Result<Option<Task>> {
+pub(crate) async fn auto_close_epic(
+    mut sql: impl Sql,
+    child: &TaskKey,
+    now: &str,
+) -> Result<Option<Task>> {
+    let mut conn = sql.conn().await?;
     let row: Option<(String,)> = sqlx::query_as(
         "SELECT (SELECT key FROM task_keys WHERE task_id = epic.id) FROM tasks child JOIN tasks epic ON epic.id = child.epic_id WHERE child.id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
     .bind(child.as_str())
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *conn)
     .await?;
     let Some((epic_key,)) = row else {
         return Ok(None);
     };
-    let epic = read_task(db, &TaskKey::from(epic_key)).await?;
+    let epic = read_task(&mut *conn, &TaskKey::from(epic_key)).await?;
     if epic.status == Status::Blocked || epic.status.is_closed() {
         return Ok(None);
     }
-    let counts = count_epic_children_by_status(db, &epic.id).await?;
+    let counts = count_epic_children_by_status(&mut *conn, &epic.id).await?;
     let total = counts.total();
     if total == 0 || total > counts.closed() {
         return Ok(None);
@@ -27,21 +32,22 @@ pub(crate) async fn auto_close_epic(db: &Db, child: &TaskKey, now: &str) -> Resu
     .bind(ClosedReason::Fixed.as_str())
     .bind(now)
     .bind(epic.id.as_str())
-    .execute(db.pool())
+    .execute(&mut *conn)
     .await?;
-    Ok(Some(read_task(db, &epic.id).await?))
+    Ok(Some(read_task(&mut *conn, &epic.id).await?))
 }
 
 pub(crate) async fn reopen_auto_closed_epic(
-    db: &Db,
+    mut sql: impl Sql,
     child: &TaskKey,
     now: &str,
 ) -> Result<Option<Task>> {
+    let mut conn = sql.conn().await?;
     let row: Option<(String,)> = sqlx::query_as(
         "SELECT (SELECT key FROM task_keys WHERE task_id = epic.id) FROM tasks child JOIN tasks epic ON epic.id = child.epic_id WHERE child.id = (SELECT task_id FROM task_keys WHERE key = ?) AND epic.auto_closed = 1",
     )
     .bind(child.as_str())
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *conn)
     .await?;
     let Some((epic_key,)) = row else {
         return Ok(None);
@@ -52,9 +58,9 @@ pub(crate) async fn reopen_auto_closed_epic(
     .bind(Status::Open.as_str())
     .bind(now)
     .bind(&epic_key)
-    .execute(db.pool())
+    .execute(&mut *conn)
     .await?;
-    Ok(Some(read_task(db, &TaskKey::from(epic_key)).await?))
+    Ok(Some(read_task(&mut *conn, &TaskKey::from(epic_key)).await?))
 }
 
 pub(crate) fn is_restorable_status(status: Status) -> bool {

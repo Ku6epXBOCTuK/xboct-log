@@ -23,8 +23,11 @@ impl Op for DocumentsList {
     type Input = DocumentQuery;
     type Output = DocumentList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async { query_documents(&ctx.db, None, &input).await }).await
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
+        crate::plain(async { query_documents(&mut *ctx, None, &input).await }).await
     }
 }
 
@@ -45,10 +48,13 @@ impl Op for DocumentsGet {
     type Input = DocumentIdInput;
     type Output = Document;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-            require_document(&ctx.db, &document_id).await
+            let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
+            require_document(&mut *ctx, &document_id).await
         })
         .await
     }
@@ -93,7 +99,10 @@ impl Op for DocumentsCreate {
     type Input = CreateInput;
     type Output = Document;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let mut fields = crate::effects::strings(&["project_id", "kind", "title"]);
         if input.source_file.is_some() {
             fields.push("source_file".to_string());
@@ -101,7 +110,7 @@ impl Op for DocumentsCreate {
         crate::change_with(
             async {
                 create_document(
-                    &ctx.db,
+                    &mut *ctx,
                     &input.project_id,
                     input.kind,
                     &input.title,
@@ -142,7 +151,10 @@ impl Op for DocumentsUpdate {
     type Input = UpdateInput;
     type Output = Document;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let (document_id, patch, expected_updated_at) = input.into_parts();
         let mut fields = Vec::new();
         if patch.kind.is_some() {
@@ -162,9 +174,9 @@ impl Op for DocumentsUpdate {
         }
         crate::change_with(
             async {
-                let document_id = resolve_document_id(&ctx.db, &document_id).await?;
+                let document_id = resolve_document_id(&mut *ctx, &document_id).await?;
                 update_document(
-                    &ctx.db,
+                    &mut *ctx,
                     &document_id,
                     &patch,
                     expected_updated_at.as_deref(),
@@ -197,11 +209,14 @@ impl Op for DocumentsDelete {
     type Input = DocumentIdInput;
     type Output = Document;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-                delete_document(&ctx.db, &document_id).await
+                let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
+                delete_document(&mut *ctx, &document_id).await
             },
             move |output| {
                 let __entries = vec![crate::effects::document(
@@ -229,11 +244,14 @@ impl Op for DocumentsRestore {
     type Input = DocumentIdInput;
     type Output = Document;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-                restore_document(&ctx.db, &document_id).await
+                let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
+                restore_document(&mut *ctx, &document_id).await
             },
             move |output| {
                 let __entries = vec![crate::effects::document(
@@ -261,11 +279,14 @@ impl Op for DocumentsRevisionsList {
     type Input = DocumentIdInput;
     type Output = Items<TextRevision>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
+            let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
             Ok(Items {
-                items: list_document_revisions(&ctx.db, &document_id).await?,
+                items: list_document_revisions(&mut *ctx, &document_id).await?,
             })
         })
         .await
@@ -292,10 +313,13 @@ impl Op for PlansDocumentsList {
     type Input = PlanDocumentsListInput;
     type Output = DocumentList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-            query_documents(&ctx.db, Some(&plan_id), &input.query).await
+            let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
+            query_documents(&mut *ctx, Some(&plan_id), &input.query).await
         })
         .await
     }
@@ -321,14 +345,17 @@ impl Op for PlansDocumentsLink {
     type Input = PlanDocumentInput;
     type Output = Document;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let plan_id = input.plan_id.clone();
         crate::change_with(
             async {
-                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-                let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-                link_document_to_plan(&ctx.db, &plan_id, &document_id).await?;
-                require_document(&ctx.db, &document_id).await
+                let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
+                let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
+                link_document_to_plan(&mut *ctx, &plan_id, &document_id).await?;
+                require_document(&mut *ctx, &document_id).await
             },
             move |_output| {
                 (
@@ -357,14 +384,17 @@ impl Op for PlansDocumentsUnlink {
     type Input = PlanDocumentInput;
     type Output = Document;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let plan_id = input.plan_id.clone();
         crate::change_with(
             async {
-                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-                let document_id = resolve_document_id(&ctx.db, &input.document_id).await?;
-                unlink_document_from_plan(&ctx.db, &plan_id, &document_id).await?;
-                require_document(&ctx.db, &document_id).await
+                let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
+                let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
+                unlink_document_from_plan(&mut *ctx, &plan_id, &document_id).await?;
+                require_document(&mut *ctx, &document_id).await
             },
             move |_output| {
                 (

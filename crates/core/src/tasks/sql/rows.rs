@@ -49,9 +49,10 @@ pub(crate) fn row_to_task(
 }
 
 pub(crate) async fn tags_for_tasks(
-    db: &Db,
+    mut sql: impl Sql,
     keys: &[String],
 ) -> Result<HashMap<String, Vec<TagName>>> {
+    let mut conn = sql.conn().await?;
     let mut tags: HashMap<String, Vec<TagName>> = HashMap::new();
     if keys.is_empty() {
         return Ok(tags);
@@ -65,7 +66,7 @@ pub(crate) async fn tags_for_tasks(
          ORDER BY task_tags.tag",
     )
     .bind(keys)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     for (key, tag) in rows {
         tags.entry(key).or_default().push(TagName::from(tag));
@@ -73,7 +74,11 @@ pub(crate) async fn tags_for_tasks(
     Ok(tags)
 }
 
-pub(crate) async fn plan_ids_for(db: &Db, keys: &[String]) -> Result<HashMap<String, Vec<PlanId>>> {
+pub(crate) async fn plan_ids_for(
+    mut sql: impl Sql,
+    keys: &[String],
+) -> Result<HashMap<String, Vec<PlanId>>> {
+    let mut conn = sql.conn().await?;
     let mut plans: HashMap<String, Vec<PlanId>> = HashMap::new();
     if keys.is_empty() {
         return Ok(plans);
@@ -89,7 +94,7 @@ pub(crate) async fn plan_ids_for(db: &Db, keys: &[String]) -> Result<HashMap<Str
          ORDER BY pi.plan_id",
     )
     .bind(&keys)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     for (key, plan_id) in rows {
         plans.entry(key).or_default().push(PlanId::parse(&plan_id)?);
@@ -98,9 +103,10 @@ pub(crate) async fn plan_ids_for(db: &Db, keys: &[String]) -> Result<HashMap<Str
 }
 
 pub(crate) async fn plan_names_for(
-    db: &Db,
+    mut sql: impl Sql,
     keys: &[String],
 ) -> Result<HashMap<String, Vec<PlanRef>>> {
+    let mut conn = sql.conn().await?;
     let mut plans: HashMap<String, Vec<PlanRef>> = HashMap::new();
     if keys.is_empty() {
         return Ok(plans);
@@ -116,7 +122,7 @@ pub(crate) async fn plan_names_for(
          ORDER BY plans.name, plans.id",
     )
     .bind(&keys)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     for (key, id, name) in rows {
         plans.entry(key).or_default().push(PlanRef {
@@ -128,9 +134,10 @@ pub(crate) async fn plan_names_for(
 }
 
 pub(crate) async fn blocking_info_for(
-    db: &Db,
+    mut sql: impl Sql,
     keys: &[String],
 ) -> Result<HashMap<String, BlockingInfo>> {
+    let mut conn = sql.conn().await?;
     let mut info: HashMap<String, BlockingInfo> = keys
         .iter()
         .map(|key| (key.clone(), BlockingInfo::default()))
@@ -150,7 +157,7 @@ pub(crate) async fn blocking_info_for(
     )
     .bind(&keys)
     .bind(&keys)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     for (link_type, source, target) in rows {
         match link_type.as_str() {

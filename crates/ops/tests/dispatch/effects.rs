@@ -81,6 +81,114 @@ async fn records_activity_and_publishes_a_change_for_commands() {
 }
 
 #[tokio::test]
+async fn a_failed_activity_write_rolls_back_the_change() {
+    let ctx = context().await;
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("CREATE TRIGGER reject_activity BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT, 'activity denied'); END")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+
+    assert!(
+        dispatch(
+            &ctx,
+            "tasks_create",
+            json!({"project_id": "log", "title": "Rolled back"})
+        )
+        .await
+        .is_err()
+    );
+
+    let tasks: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks")
+        .fetch_one(ctx.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(tasks, 0);
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM idempotency_receipt")
+        .fetch_one(ctx.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(receipts, 0);
+}
+
+#[tokio::test]
+async fn a_failed_receipt_write_rolls_back_the_change() {
+    let ctx = context().await;
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("CREATE TRIGGER reject_receipt BEFORE INSERT ON idempotency_receipt BEGIN SELECT RAISE(ABORT, 'receipt denied'); END")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+
+    assert!(
+        dispatch(
+            &ctx,
+            "tasks_create",
+            json!({"project_id": "log", "title": "Rolled back"})
+        )
+        .await
+        .is_err()
+    );
+
+    let tasks: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks")
+        .fetch_one(ctx.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(tasks, 0);
+    let activity: i64 = sqlx::query_scalar("SELECT count(*) FROM activity")
+        .fetch_one(ctx.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(activity, 0);
+}
+
+#[tokio::test]
+async fn a_batch_commits_all_of_its_items_in_one_transaction() {
+    let ctx = context().await;
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("CREATE TABLE activity_guards (id INTEGER PRIMARY KEY, written INTEGER NOT NULL)")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO activity_guards (id, written) VALUES (1, 0)")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("CREATE TRIGGER reject_second_activity BEFORE INSERT ON activity BEGIN UPDATE activity_guards SET written = written + 1 WHERE id = 1; SELECT CASE WHEN (SELECT written FROM activity_guards WHERE id = 1) > 1 THEN RAISE(ABORT, 'second activity') END; END")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+
+    assert!(
+        dispatch(
+            &ctx,
+            "tasks_create_many",
+            json!({"items": [
+                {"project_id": "log", "title": "First"},
+                {"project_id": "log", "title": "Second"}
+            ]})
+        )
+        .await
+        .is_err()
+    );
+
+    let tasks: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks")
+        .fetch_one(ctx.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(tasks, 0);
+}
+
+#[tokio::test]
 async fn tasks_update_applies_links_and_records_them_in_one_change() {
     let ctx = context().await;
     sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")

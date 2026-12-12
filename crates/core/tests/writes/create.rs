@@ -685,8 +685,9 @@ async fn a_bad_link_rolls_back_the_task_and_the_file() {
     let db = open().await;
     let media = xboct_log_test_support::scratch_dir("create-rollback");
 
+    let mut tx = db.begin().await.expect("transaction");
     let error = create_task(
-        &db,
+        &mut tx,
         &media,
         new_task(json!({
             "project_id": "log",
@@ -697,6 +698,7 @@ async fn a_bad_link_rolls_back_the_task_and_the_file() {
     )
     .await
     .expect_err("target");
+    tx.rollback().await.expect("rollback");
 
     assert!(error.message().contains("LOG-999"));
     assert!(get_task(&db, "LOG-1").await.is_err());

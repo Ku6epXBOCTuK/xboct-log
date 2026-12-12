@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 
 use crate::ids::{AssigneeName, CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
-use crate::{AppError, Db, Overlay, PatchField, Result};
+use crate::{AppError, Overlay, PatchField, Result, Sql};
 
 use super::links::{LinkType, add_link_in_tx, remove_link_in_tx};
 use super::model::{
@@ -451,10 +451,11 @@ fn change(field: TaskField, from: Value, to: Value) -> FieldDelta {
     FieldDelta { field, from, to }
 }
 
-async fn project_prefix(db: &Db, project_id: &str) -> Result<Option<String>> {
+async fn project_prefix(mut sql: impl Sql, project_id: &str) -> Result<Option<String>> {
+    let mut conn = sql.conn().await?;
     let row: Option<(String,)> = sqlx::query_as("SELECT prefix FROM projects WHERE id = ?")
         .bind(project_id)
-        .fetch_optional(db.pool())
+        .fetch_optional(&mut *conn)
         .await?;
     Ok(row.map(|(prefix,)| prefix))
 }
@@ -496,7 +497,8 @@ pub async fn record_revision(
     Ok(())
 }
 
-pub async fn warnings_for(db: &Db, task: &Task) -> Result<Vec<String>> {
+pub async fn warnings_for(mut sql: impl Sql, task: &Task) -> Result<Vec<String>> {
+    let mut conn = sql.conn().await?;
     let mut warnings = Vec::new();
     if task.status == Status::Blocked && task.blocked_by.is_empty() && task.blocked_reason.is_none()
     {
@@ -506,7 +508,7 @@ pub async fn warnings_for(db: &Db, task: &Task) -> Result<Vec<String>> {
         );
     }
     if task.is_epic && task.status.is_closed() {
-        let counts = count_epic_children_by_status(db, &task.id).await?;
+        let counts = count_epic_children_by_status(&mut *conn, &task.id).await?;
         let total = counts.total();
         let open = total - counts.closed();
         if open > 0 {
@@ -519,8 +521,9 @@ pub async fn warnings_for(db: &Db, task: &Task) -> Result<Vec<String>> {
     Ok(warnings)
 }
 
-async fn read_task(db: &Db, key: &TaskKey) -> Result<Task> {
-    task_by_key(db, key.as_str())
+async fn read_task(mut sql: impl Sql, key: &TaskKey) -> Result<Task> {
+    let mut conn = sql.conn().await?;
+    task_by_key(&mut *conn, key.as_str())
         .await?
         .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while writing")))
 }

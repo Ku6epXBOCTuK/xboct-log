@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
 use super::{now_iso, record_revision, resolve_task_id};
-use crate::{AppError, CommentId, Db, Result, TaskKey, fetch::fetch_by_id};
+use crate::{AppError, CommentId, Result, Sql, TaskKey, fetch::fetch_by_id};
 
 pub const MAX_COMMENT_BODY_LENGTH: usize = 20_000;
 
@@ -52,14 +52,16 @@ const SELECT_OF_TASK: &str = concat!(
      AND c.deleted_at IS NULL ORDER BY c.created_at ASC, c.rowid ASC"
 );
 
-pub async fn get_comment(db: &Db, id: &CommentId) -> Result<Option<Comment>> {
-    fetch_by_id(sqlx::query(SELECT_BY_ID).bind(id.as_str()), db.pool()).await
+pub async fn get_comment(mut sql: impl Sql, id: &CommentId) -> Result<Option<Comment>> {
+    let mut conn = sql.conn().await?;
+    fetch_by_id(sqlx::query(SELECT_BY_ID).bind(id.as_str()), &mut *conn).await
 }
 
-pub async fn list_comments(db: &Db, task_id: &TaskKey) -> Result<Vec<Comment>> {
+pub async fn list_comments(mut sql: impl Sql, task_id: &TaskKey) -> Result<Vec<Comment>> {
+    let mut conn = sql.conn().await?;
     let rows = sqlx::query_as::<_, Comment>(SELECT_OF_TASK)
         .bind(task_id.as_str())
-        .fetch_all(db.pool())
+        .fetch_all(&mut *conn)
         .await?;
     Ok(rows)
 }
@@ -77,8 +79,9 @@ fn normalize_body(body: &str) -> Result<String> {
     Ok(trimmed.to_owned())
 }
 
-pub async fn add_comment(db: &Db, task_id: &TaskKey, body: &str) -> Result<Comment> {
-    let task_id = resolve_task_id(db, task_id).await?;
+pub async fn add_comment(mut sql: impl Sql, task_id: &TaskKey, body: &str) -> Result<Comment> {
+    let mut conn = sql.conn().await?;
+    let task_id = resolve_task_id(&mut *conn, task_id).await?;
     let body = normalize_body(body)?;
     let id = CommentId::generate();
     let now = now_iso();
@@ -90,16 +93,17 @@ pub async fn add_comment(db: &Db, task_id: &TaskKey, body: &str) -> Result<Comme
     .bind(task_id.as_str())
     .bind(&body)
     .bind(&now)
-    .execute(db.pool())
+    .execute(&mut *conn)
     .await?;
 
-    get_comment(db, &id)
+    get_comment(&mut *conn, &id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
 }
 
-pub async fn edit_comment(db: &Db, id: &CommentId, body: &str) -> Result<Comment> {
-    let current = get_comment(db, id)
+pub async fn edit_comment(mut sql: impl Sql, id: &CommentId, body: &str) -> Result<Comment> {
+    let mut conn = sql.conn().await?;
+    let current = get_comment(&mut *conn, id)
         .await?
         .filter(|comment| comment.deleted_at.is_none())
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))?;
@@ -109,9 +113,8 @@ pub async fn edit_comment(db: &Db, id: &CommentId, body: &str) -> Result<Comment
     }
 
     let now = now_iso();
-    let mut tx = db.begin().await?;
     record_revision(
-        &mut tx,
+        &mut conn,
         &current.task_id,
         "comment",
         Some(&current.id),
@@ -123,17 +126,17 @@ pub async fn edit_comment(db: &Db, id: &CommentId, body: &str) -> Result<Comment
         .bind(&next)
         .bind(&now)
         .bind(id.as_str())
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-    tx.commit().await?;
 
-    get_comment(db, id)
+    get_comment(&mut *conn, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
 }
 
-pub async fn delete_comment(db: &Db, id: &CommentId) -> Result<Comment> {
-    get_comment(db, id)
+pub async fn delete_comment(mut sql: impl Sql, id: &CommentId) -> Result<Comment> {
+    let mut conn = sql.conn().await?;
+    get_comment(&mut *conn, id)
         .await?
         .filter(|comment| comment.deleted_at.is_none())
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))?;
@@ -141,10 +144,10 @@ pub async fn delete_comment(db: &Db, id: &CommentId) -> Result<Comment> {
     sqlx::query("UPDATE task_comments SET deleted_at = ? WHERE id = ?")
         .bind(now_iso())
         .bind(id.as_str())
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await?;
 
-    get_comment(db, id)
+    get_comment(&mut *conn, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
 }

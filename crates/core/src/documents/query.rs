@@ -175,10 +175,11 @@ fn push_document_order(qb: &mut QueryBuilder<sqlx::Sqlite>, query: &DocumentQuer
 }
 
 pub async fn query_documents(
-    db: &Db,
+    mut sql: impl Sql,
     plan_id: Option<&PlanId>,
     query: &DocumentQuery,
 ) -> Result<DocumentList> {
+    let mut conn = sql.conn().await?;
     let (limit, offset) = query.pagination()?;
     let fields = parse_document_fields(query.fields.as_ref());
     let include_body = query.include_body == Some(true)
@@ -193,7 +194,7 @@ pub async fn query_documents(
         count.push(" JOIN plan_documents pd ON pd.document_id = d.id");
     }
     push_document_where(&mut count, plan_id, query);
-    let total: i64 = count.build_query_scalar().fetch_one(db.pool()).await?;
+    let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
     let mut select = QueryBuilder::new(
         "SELECT d.*, (SELECT key FROM document_keys WHERE document_id = d.id) AS key
@@ -209,7 +210,7 @@ pub async fn query_documents(
         .push_bind(limit.get())
         .push(" OFFSET ")
         .push_bind(offset.get());
-    let rows: Vec<DocumentRow> = select.build_query_as().fetch_all(db.pool()).await?;
+    let rows: Vec<DocumentRow> = select.build_query_as().fetch_all(&mut *conn).await?;
     let documents = rows
         .into_iter()
         .map(Document::try_from)
@@ -234,14 +235,15 @@ pub async fn query_documents(
 }
 
 pub async fn create_document(
-    db: &Db,
+    mut sql: impl Sql,
     project_id: &str,
     kind: DocumentKind,
     title: &str,
     body: &str,
     source_file: Option<&str>,
 ) -> Result<Document> {
-    let project = crate::projects::get_project(db, project_id)
+    let mut conn = sql.conn().await?;
+    let project = crate::projects::get_project(&mut *conn, project_id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("project {project_id} not found")))?;
     let title = title.trim();
@@ -250,8 +252,8 @@ pub async fn create_document(
     }
     let id = DocumentId::generate();
     let now = crate::common::now_iso();
-    let mut tx = db.begin().await?;
-    let number = allocate_number_tx(&mut tx, NumberSequence::Document(project.id.as_str())).await?;
+    let number =
+        allocate_number_tx(&mut *conn, NumberSequence::Document(project.id.as_str())).await?;
     sqlx::query(
         "INSERT INTO documents (id, project_id, number, kind, title, body, status,
                                 source_file, created_at, updated_at)
@@ -266,26 +268,25 @@ pub async fn create_document(
     .bind(source_file)
     .bind(&now)
     .bind(&now)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
-    tx.commit().await?;
-    require_document(db, &id).await
+    require_document(&mut *conn, &id).await
 }
 
 pub async fn update_document(
-    db: &Db,
+    mut sql: impl Sql,
     id: &DocumentId,
     patch: &DocumentPatch,
     expected_updated_at: Option<&str>,
 ) -> Result<Document> {
-    let mut tx = db.begin().await?;
+    let mut conn = sql.conn().await?;
     let current = fetch_by_id::<DocumentRow, _>(
         sqlx::query(
             "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
              FROM documents WHERE id = ?",
         )
         .bind(id.as_str()),
-        &mut *tx,
+        &mut *conn,
     )
     .await?
     .ok_or_else(|| AppError::not_found(format!("document {id} not found")))?;
@@ -336,7 +337,7 @@ pub async fn update_document(
         .bind(id.as_str())
         .bind(&current.body)
         .bind(&now)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
     }
     sqlx::query(
@@ -352,14 +353,14 @@ pub async fn update_document(
     .bind(closed_at)
     .bind(&now)
     .bind(id.as_str())
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
-    tx.commit().await?;
-    require_document(db, id).await
+    require_document(&mut *conn, id).await
 }
 
-pub async fn delete_document(db: &Db, id: &DocumentId) -> Result<Document> {
-    let current = require_document(db, id).await?;
+pub async fn delete_document(mut sql: impl Sql, id: &DocumentId) -> Result<Document> {
+    let mut conn = sql.conn().await?;
+    let current = require_document(&mut *conn, id).await?;
     if current.deleted_at.is_some() {
         return Ok(current);
     }
@@ -369,66 +370,74 @@ pub async fn delete_document(db: &Db, id: &DocumentId) -> Result<Document> {
         .bind(&now)
         .bind(&now)
         .bind(id.as_str())
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await?;
-    require_document(db, &id).await
+    require_document(&mut *conn, &id).await
 }
 
-pub async fn restore_document(db: &Db, id: &DocumentId) -> Result<Document> {
-    let current = require_document(db, id).await?;
+pub async fn restore_document(mut sql: impl Sql, id: &DocumentId) -> Result<Document> {
+    let mut conn = sql.conn().await?;
+    let current = require_document(&mut *conn, id).await?;
     if current.deleted_at.is_none() {
         return Ok(current);
     }
     let id = current.id;
     sqlx::query("UPDATE documents SET deleted_at = NULL WHERE id = ?")
         .bind(id.as_str())
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await?;
-    require_document(db, &id).await
+    require_document(&mut *conn, &id).await
 }
 
-pub async fn list_document_revisions(db: &Db, id: &DocumentId) -> Result<Vec<TextRevision>> {
-    let document = require_document(db, id).await?;
+pub async fn list_document_revisions(
+    mut sql: impl Sql,
+    id: &DocumentId,
+) -> Result<Vec<TextRevision>> {
+    let mut conn = sql.conn().await?;
+    let document = require_document(&mut *conn, id).await?;
     let rows = sqlx::query_as::<_, TextRevision>(
         "SELECT id, entity, entity_id, field, body, created_at FROM text_revisions
          WHERE entity = 'document' AND entity_id = ? ORDER BY id DESC",
     )
     .bind(document.id.as_str())
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     Ok(rows)
 }
 
 pub async fn link_document_to_plan(
-    db: &Db,
+    mut sql: impl Sql,
     plan_id: &PlanId,
     document_id: &DocumentId,
 ) -> Result<()> {
-    crate::require_plan(db, plan_id).await?;
-    require_document(db, document_id).await?;
+    let mut conn = sql.conn().await?;
+    crate::require_plan(&mut *conn, plan_id).await?;
+    require_document(&mut *conn, document_id).await?;
     sqlx::query("INSERT OR IGNORE INTO plan_documents (plan_id, document_id) VALUES (?, ?)")
         .bind(plan_id.as_str())
         .bind(document_id.as_str())
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await?;
     Ok(())
 }
 
 pub async fn unlink_document_from_plan(
-    db: &Db,
+    mut sql: impl Sql,
     plan_id: &PlanId,
     document_id: &DocumentId,
 ) -> Result<()> {
-    require_document(db, document_id).await?;
+    let mut conn = sql.conn().await?;
+    require_document(&mut *conn, document_id).await?;
     sqlx::query("DELETE FROM plan_documents WHERE plan_id = ? AND document_id = ?")
         .bind(plan_id.as_str())
         .bind(document_id.as_str())
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await?;
     Ok(())
 }
 
-pub async fn documents_for_plan(db: &Db, plan_id: &PlanId) -> Result<Vec<Document>> {
+pub async fn documents_for_plan(mut sql: impl Sql, plan_id: &PlanId) -> Result<Vec<Document>> {
+    let mut conn = sql.conn().await?;
     let rows = sqlx::query_as::<_, DocumentRow>(
         "SELECT d.*, (SELECT key FROM document_keys WHERE document_id = d.id) AS key
          FROM plan_documents pd
@@ -437,7 +446,7 @@ pub async fn documents_for_plan(db: &Db, plan_id: &PlanId) -> Result<Vec<Documen
          ORDER BY d.project_id, d.number",
     )
     .bind(plan_id.as_str())
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     let documents = rows
         .into_iter()

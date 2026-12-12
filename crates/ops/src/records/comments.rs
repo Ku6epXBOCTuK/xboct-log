@@ -30,10 +30,13 @@ impl Op for CommentsList {
     type Input = ListInput;
     type Output = CommentList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let task_id = xboct_log_core::resolve_task_id(&ctx.db, &input.task_id).await?;
-            let items = xboct_log_core::list_comments(&ctx.db, &task_id).await?;
+            let task_id = xboct_log_core::resolve_task_id(&mut *ctx, &input.task_id).await?;
+            let items = xboct_log_core::list_comments(&mut *ctx, &task_id).await?;
             Ok(CommentList {
                 total: items.len(),
                 items,
@@ -79,9 +82,12 @@ impl Op for CommentsAdd {
     type Input = AddInput;
     type Output = Comment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async { xboct_log_core::add_comment(&ctx.db, &input.task_id, &input.body).await },
+            async { xboct_log_core::add_comment(&mut *ctx, &input.task_id, &input.body).await },
             move |output| {
                 let __entries = vec![crate::effects::task(
                     output.task_id.clone(),
@@ -119,9 +125,12 @@ impl Op for CommentsEdit {
     type Input = EditInput;
     type Output = Comment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async { xboct_log_core::edit_comment(&ctx.db, &input.comment_id, &input.body).await },
+            async { xboct_log_core::edit_comment(&mut *ctx, &input.comment_id, &input.body).await },
             move |output| {
                 let __entries = vec![crate::effects::task(
                     output.task_id.clone(),
@@ -156,9 +165,12 @@ impl Op for CommentsDelete {
     type Input = DeleteInput;
     type Output = Comment;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
-            async { xboct_log_core::delete_comment(&ctx.db, &input.comment_id).await },
+            async { xboct_log_core::delete_comment(&mut *ctx, &input.comment_id).await },
             move |output| {
                 let __entries = vec![crate::effects::task(
                     output.task_id.clone(),

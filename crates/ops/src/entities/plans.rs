@@ -24,10 +24,13 @@ impl Op for PlansList {
     type Input = xboct_log_core::PlanQuery;
     type Output = Items<PlanWithCounts>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             Ok(Items {
-                items: query_plans(&ctx.db, &input).await?,
+                items: query_plans(&mut *ctx, &input).await?,
             })
         })
         .await
@@ -52,11 +55,14 @@ impl Op for PlansGet {
     type Input = PlanIdInput;
     type Output = PlanWithCounts;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-            let plan = require_plan(&ctx.db, &plan_id).await?;
-            let counts = plan_counts(&ctx.db, &plan.id).await?;
+            let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
+            let plan = require_plan(&mut *ctx, &plan_id).await?;
+            let counts = plan_counts(&mut *ctx, &plan.id).await?;
             Ok(PlanWithCounts::new(plan, counts))
         })
         .await
@@ -98,7 +104,10 @@ impl Op for PlansCreate {
     type Input = CreateInput;
     type Output = Plan;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let mut fields = crate::effects::strings(&["name"]);
         if input.description.is_some() {
             fields.push("description".to_string());
@@ -109,7 +118,7 @@ impl Op for PlansCreate {
         crate::change_with(
             async {
                 create_plan(
-                    &ctx.db,
+                    &mut *ctx,
                     &input.name,
                     input.description.as_deref().unwrap_or(""),
                     input.status.unwrap_or(PlanStatus::Backlog),
@@ -148,7 +157,10 @@ impl Op for PlansUpdate {
     type Input = UpdateInput;
     type Output = Plan;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let (plan_id, patch, expected_updated_at) = input.into_parts();
         let mut fields = Vec::new();
         if patch.name.is_some() {
@@ -162,8 +174,8 @@ impl Op for PlansUpdate {
         }
         crate::change_with(
             async {
-                let plan_id = resolve_plan_id(&ctx.db, &plan_id).await?;
-                update_plan(&ctx.db, &plan_id, &patch, expected_updated_at.as_deref()).await
+                let plan_id = resolve_plan_id(&mut *ctx, &plan_id).await?;
+                update_plan(&mut *ctx, &plan_id, &patch, expected_updated_at.as_deref()).await
             },
             move |output| {
                 let activity = vec![crate::effects::plan(
@@ -190,11 +202,14 @@ impl Op for PlansDelete {
     type Input = PlanIdInput;
     type Output = Plan;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-                delete_plan(&ctx.db, &plan_id).await
+                let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
+                delete_plan(&mut *ctx, &plan_id).await
             },
             move |output| {
                 let __entries = vec![crate::effects::plan(
@@ -222,11 +237,14 @@ impl Op for PlansRestore {
     type Input = PlanIdInput;
     type Output = Plan;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-                restore_plan(&ctx.db, &plan_id).await
+                let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
+                restore_plan(&mut *ctx, &plan_id).await
             },
             move |output| {
                 let __entries = vec![crate::effects::plan(
@@ -272,13 +290,16 @@ impl Op for PlansItemsAdd {
     type Input = ItemsInput;
     type Output = Items<PlanItem>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let plan_id = input.plan_id.clone();
         crate::change_with(
             async {
-                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+                let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
                 Ok(Items {
-                    items: add_plan_items(&ctx.db, &plan_id, &input.task_ids).await?,
+                    items: add_plan_items(&mut *ctx, &plan_id, &input.task_ids).await?,
                 })
             },
             move |_output| {
@@ -308,8 +329,11 @@ impl Op for PlansItemsList {
     type Input = xboct_log_core::PlanItemsQuery;
     type Output = TaskList;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async { query_plan_items(&ctx.db, &input).await }).await
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
+        crate::plain(async { query_plan_items(&mut *ctx, &input).await }).await
     }
 }
 
@@ -324,12 +348,15 @@ impl Op for PlansItemsRemove {
     type Input = ItemInput;
     type Output = Option<PlanItem>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let plan_id = input.plan_id.clone();
         crate::change_with(
             async {
-                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
-                remove_plan_item(&ctx.db, &plan_id, &input.task_id).await
+                let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
+                remove_plan_item(&mut *ctx, &plan_id, &input.task_id).await
             },
             move |output| {
                 if output.is_none() {
@@ -372,13 +399,16 @@ impl Op for PlansReorder {
     type Input = ReorderInput;
     type Output = Items<PlanItem>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         let plan_id = input.plan_id.clone();
         crate::change_with(
             async {
-                let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+                let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
                 Ok(Items {
-                    items: reorder_plan_items(&ctx.db, &plan_id, &input.task_ids).await?,
+                    items: reorder_plan_items(&mut *ctx, &plan_id, &input.task_ids).await?,
                 })
             },
             move |_output| {
@@ -408,11 +438,14 @@ impl Op for PlansNotesList {
     type Input = PlanIdInput;
     type Output = Items<PlanNote>;
 
-    async fn run(ctx: &Ctx, input: Self::Input) -> Result<CommandOutcome<Self::Output>> {
+    async fn run(
+        ctx: &mut crate::Call<'_>,
+        input: Self::Input,
+    ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let plan_id = resolve_plan_id(&ctx.db, &input.plan_id).await?;
+            let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
             Ok(Items {
-                items: list_plan_notes(&ctx.db, &plan_id).await?,
+                items: list_plan_notes(&mut *ctx, &plan_id).await?,
             })
         })
         .await

@@ -1,9 +1,14 @@
 use super::*;
 use crate::common::{NumberSequence, allocate_number_tx};
 
-pub async fn update_task(db: &Db, id: &TaskKey, command: impl Into<TaskUpdate>) -> Result<Updated> {
-    let outcome = update_task_detailed(db, id, command.into()).await?;
-    let warnings = warnings_for(db, &outcome.task).await?;
+pub async fn update_task(
+    mut sql: impl Sql,
+    id: &TaskKey,
+    command: impl Into<TaskUpdate>,
+) -> Result<Updated> {
+    let mut conn = sql.conn().await?;
+    let outcome = update_task_detailed(&mut *conn, id, command.into()).await?;
+    let warnings = warnings_for(&mut *conn, &outcome.task).await?;
     Ok(Updated {
         task: outcome.task,
         changes: outcome.changes,
@@ -15,12 +20,13 @@ pub async fn update_task(db: &Db, id: &TaskKey, command: impl Into<TaskUpdate>) 
 }
 
 pub async fn close_task_detailed(
-    db: &Db,
+    mut sql: impl Sql,
     id: &TaskKey,
     reason: ClosedReason,
 ) -> Result<UpdateOutcome> {
+    let mut conn = sql.conn().await?;
     update_task_detailed(
-        db,
+        &mut *conn,
         id,
         TaskUpdate::patch(TaskPatch {
             status: Some(reason.status()),
@@ -31,9 +37,10 @@ pub async fn close_task_detailed(
     .await
 }
 
-pub async fn close_task(db: &Db, id: &TaskKey, reason: ClosedReason) -> Result<Closed> {
-    let outcome = close_task_detailed(db, id, reason).await?;
-    let warnings = warnings_for(db, &outcome.task).await?;
+pub async fn close_task(mut sql: impl Sql, id: &TaskKey, reason: ClosedReason) -> Result<Closed> {
+    let mut conn = sql.conn().await?;
+    let outcome = close_task_detailed(&mut *conn, id, reason).await?;
+    let warnings = warnings_for(&mut *conn, &outcome.task).await?;
     Ok(Closed {
         task: outcome.task,
         changes: outcome.changes,
@@ -43,21 +50,23 @@ pub async fn close_task(db: &Db, id: &TaskKey, reason: ClosedReason) -> Result<C
     })
 }
 
-pub(crate) async fn list_blocked_by(db: &Db, key: &str) -> Result<Vec<TaskKey>> {
+pub(crate) async fn list_blocked_by(mut sql: impl Sql, key: &str) -> Result<Vec<TaskKey>> {
+    let mut conn = sql.conn().await?;
     let rows: Vec<(String,)> = sqlx::query_as(
         "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) FROM task_links l JOIN tasks ON tasks.id = l.source_task_id WHERE l.link_type = 'blocks' AND l.target_task_id = (SELECT task_id FROM task_keys WHERE key = ?) AND tasks.deleted_at IS NULL",
     )
     .bind(key)
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
     let mut keys: Vec<TaskKey> = rows.into_iter().map(|(key,)| TaskKey::from(key)).collect();
     keys.sort();
     Ok(keys)
 }
 
-pub async fn delete_task(db: &Db, id: &TaskKey) -> Result<Deleted> {
-    let target = crate::tasks::resolve::resolve_task_id(db, id).await?;
-    let info = crate::tasks::sql::blocking_info_for(db, &[target.to_string()])
+pub async fn delete_task(mut sql: impl Sql, id: &TaskKey) -> Result<Deleted> {
+    let mut conn = sql.conn().await?;
+    let target = crate::tasks::resolve::resolve_task_id(&mut *conn, id).await?;
+    let info = crate::tasks::sql::blocking_info_for(&mut *conn, &[target.to_string()])
         .await?
         .remove(target.as_str())
         .unwrap_or_default();
@@ -67,41 +76,39 @@ pub async fn delete_task(db: &Db, id: &TaskKey) -> Result<Deleted> {
     for blocked in &blocked_ids {
         blocked_before.push((
             blocked.clone(),
-            list_blocked_by(db, blocked.as_str()).await?,
+            list_blocked_by(&mut *conn, blocked.as_str()).await?,
         ));
     }
     let children: Vec<(String,)> = sqlx::query_as(
         "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) FROM tasks WHERE epic_id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL",
     )
     .bind(target.as_str())
-    .fetch_all(db.pool())
+    .fetch_all(&mut *conn)
     .await?;
 
     let now = now_iso();
-    let mut tx = db.begin().await?;
-    let affected = blocking_downstream(&mut tx, std::slice::from_ref(&target)).await?;
+    let affected = blocking_downstream(&mut conn, std::slice::from_ref(&target)).await?;
     sqlx::query(
         "UPDATE tasks SET epic_id = NULL, updated_at = ? WHERE epic_id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
     .bind(&now)
     .bind(target.as_str())
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
     sqlx::query("UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)")
         .bind(&now)
         .bind(&now)
         .bind(target.as_str())
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
     sqlx::query(
         "DELETE FROM task_links WHERE source_task_id = (SELECT task_id FROM task_keys WHERE key = ?) OR target_task_id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
     .bind(target.as_str())
     .bind(target.as_str())
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
-    let shifts = sync_blocking_status(&mut tx, &affected[1..]).await?;
-    tx.commit().await?;
+    let shifts = sync_blocking_status(&mut conn, &affected[1..]).await?;
 
     let mut released: Vec<ReleasedLink> = shifts_to_released(shifts);
     for (blocked, before) in &blocked_before {
@@ -138,9 +145,10 @@ pub async fn delete_task(db: &Db, id: &TaskKey) -> Result<Deleted> {
     })
 }
 
-pub async fn restore_task(db: &Db, id: &TaskKey) -> Result<Task> {
-    let target = crate::tasks::resolve::resolve_task_id_any(db, id).await?;
-    let task = task_by_key(db, target.as_str())
+pub async fn restore_task(mut sql: impl Sql, id: &TaskKey) -> Result<Task> {
+    let mut conn = sql.conn().await?;
+    let target = crate::tasks::resolve::resolve_task_id_any(&mut *conn, id).await?;
+    let task = task_by_key(&mut *conn, target.as_str())
         .await?
         .ok_or_else(|| AppError::not_found(format!("task {target} not found")))?;
     if task.deleted_at.is_none() {
@@ -150,12 +158,13 @@ pub async fn restore_task(db: &Db, id: &TaskKey) -> Result<Task> {
     sqlx::query("UPDATE tasks SET deleted_at = NULL, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)")
         .bind(&now)
         .bind(target.as_str())
-        .execute(db.pool())
+        .execute(&mut *conn)
         .await?;
-    read_task(db, &target).await
+    read_task(&mut *conn, &target).await
 }
 
-pub(crate) async fn collect_subtree(db: &Db, root: &str) -> Result<Vec<String>> {
+pub(crate) async fn collect_subtree(mut sql: impl Sql, root: &str) -> Result<Vec<String>> {
+    let mut conn = sql.conn().await?;
     let mut keys = vec![root.to_string()];
     let mut index = 0;
     while index < keys.len() {
@@ -165,7 +174,7 @@ pub(crate) async fn collect_subtree(db: &Db, root: &str) -> Result<Vec<String>> 
             "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) FROM tasks WHERE tasks.epic_id = (SELECT task_id FROM task_keys WHERE key = ?) ORDER BY tasks.number",
         )
         .bind(&current)
-        .fetch_all(db.pool())
+        .fetch_all(&mut *conn)
         .await?;
         for (key,) in children {
             keys.push(key);
@@ -174,13 +183,14 @@ pub(crate) async fn collect_subtree(db: &Db, root: &str) -> Result<Vec<String>> 
     Ok(keys)
 }
 
-pub async fn move_task(db: &Db, id: &TaskKey, project_id: &str) -> Result<Task> {
-    let source_key = crate::tasks::resolve::resolve_task_id(db, id).await?;
-    let task = read_task(db, &source_key).await?;
+pub async fn move_task(mut sql: impl Sql, id: &TaskKey, project_id: &str) -> Result<Task> {
+    let mut conn = sql.conn().await?;
+    let source_key = crate::tasks::resolve::resolve_task_id(&mut *conn, id).await?;
+    let task = read_task(&mut *conn, &source_key).await?;
     let target: Option<(String, String)> =
         sqlx::query_as("SELECT id, prefix FROM projects WHERE id = ?")
             .bind(project_id)
-            .fetch_optional(db.pool())
+            .fetch_optional(&mut *conn)
             .await?;
     let Some((target_id, target_prefix)) = target else {
         return Err(AppError::not_found(format!(
@@ -192,8 +202,7 @@ pub async fn move_task(db: &Db, id: &TaskKey, project_id: &str) -> Result<Task> 
     }
 
     let now = now_iso();
-    let subtree = collect_subtree(db, source_key.as_str()).await?;
-    let mut tx = db.begin().await?;
+    let subtree = collect_subtree(&mut *conn, source_key.as_str()).await?;
     let mut moved_key = String::new();
     for key in subtree {
         sqlx::query(
@@ -204,9 +213,9 @@ pub async fn move_task(db: &Db, id: &TaskKey, project_id: &str) -> Result<Task> 
         .bind(&key)
         .bind(&now)
         .bind(&key)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-        let number = allocate_number_tx(&mut tx, NumberSequence::Task(&target_id)).await?;
+        let number = allocate_number_tx(&mut *conn, NumberSequence::Task(&target_id)).await?;
         if key == source_key.as_str() {
             sqlx::query(
                 "UPDATE tasks SET project_id = ?, number = ?, epic_id = NULL, scope_id = NULL, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
@@ -215,7 +224,7 @@ pub async fn move_task(db: &Db, id: &TaskKey, project_id: &str) -> Result<Task> 
             .bind(number)
             .bind(&now)
             .bind(&key)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await?;
             moved_key = format!("{target_prefix}-{number}");
         } else {
@@ -226,10 +235,9 @@ pub async fn move_task(db: &Db, id: &TaskKey, project_id: &str) -> Result<Task> 
             .bind(number)
             .bind(&now)
             .bind(&key)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await?;
         }
     }
-    tx.commit().await?;
-    read_task(db, &TaskKey::from(moved_key)).await
+    read_task(&mut *conn, &TaskKey::from(moved_key)).await
 }
