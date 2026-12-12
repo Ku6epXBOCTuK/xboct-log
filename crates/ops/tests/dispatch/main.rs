@@ -26,6 +26,7 @@ async fn media_context(media: &std::path::Path) -> Ctx {
     Ctx::new(Arc::new(db), Arc::new(Events::new()), Arc::new(config))
 }
 
+mod batch;
 mod catalog;
 mod effects;
 mod idempotency;

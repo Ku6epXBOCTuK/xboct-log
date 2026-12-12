@@ -1,9 +1,9 @@
 use schemars::JsonSchema;
 use serde::Serialize;
-use sqlx::{QueryBuilder, SqlitePool};
+use sqlx::{QueryBuilder, SqliteConnection};
 
 use crate::{
-    ClosedReason, Db, DocumentKind, DocumentStatus, Estimate, PlanStatus, Priority, Result, Status,
+    ClosedReason, DocumentKind, DocumentStatus, Estimate, PlanStatus, Priority, Result, Sql, Status,
 };
 
 pub const MIN_GROUP: i64 = 5;
@@ -384,30 +384,35 @@ fn push_where(query: &mut QueryBuilder<sqlx::Sqlite>, deleted: bool) {
     }
 }
 
-async fn count_rows(pool: &SqlitePool, table: &str) -> Result<i64> {
+async fn count_rows(conn: &mut SqliteConnection, table: &str) -> Result<i64> {
     let mut query = QueryBuilder::new("SELECT COUNT(*) FROM ");
     push_name(&mut query, table);
-    Ok(query.build_query_scalar().fetch_one(pool).await?)
+    Ok(query.build_query_scalar().fetch_one(&mut *conn).await?)
 }
 
-async fn count_deleted(pool: &SqlitePool, table: &str) -> Result<i64> {
+async fn count_deleted(conn: &mut SqliteConnection, table: &str) -> Result<i64> {
     let mut query = QueryBuilder::new("SELECT COUNT(*) FROM ");
     push_name(&mut query, table);
     query.push(" WHERE deleted_at IS NOT NULL");
-    Ok(query.build_query_scalar().fetch_one(pool).await?)
+    Ok(query.build_query_scalar().fetch_one(&mut *conn).await?)
 }
 
-async fn count_nulls(pool: &SqlitePool, table: &str, column: &str, deleted: bool) -> Result<i64> {
+async fn count_nulls(
+    conn: &mut SqliteConnection,
+    table: &str,
+    column: &str,
+    deleted: bool,
+) -> Result<i64> {
     let mut query = QueryBuilder::new("SELECT COUNT(*) FROM ");
     push_name(&mut query, table);
     push_where(&mut query, deleted);
     push_name(&mut query, column);
     query.push(" IS NULL");
-    Ok(query.build_query_scalar().fetch_one(pool).await?)
+    Ok(query.build_query_scalar().fetch_one(&mut *conn).await?)
 }
 
 async fn count_value(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     table: &str,
     column: &str,
     value: &str,
@@ -418,11 +423,11 @@ async fn count_value(
     push_where(&mut query, deleted);
     push_name(&mut query, column);
     query.push(" = ").push_bind(value);
-    Ok(query.build_query_scalar().fetch_one(pool).await?)
+    Ok(query.build_query_scalar().fetch_one(&mut *conn).await?)
 }
 
 async fn count_length(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     table: &str,
     column: &str,
     lower: i64,
@@ -441,11 +446,11 @@ async fn count_length(
         push_name(&mut query, column);
         query.push(") <= ").push_bind(upper);
     }
-    Ok(query.build_query_scalar().fetch_one(pool).await?)
+    Ok(query.build_query_scalar().fetch_one(&mut *conn).await?)
 }
 
 async fn count_relation(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     table: &str,
     column: Option<&'static str>,
     flag: Option<&'static str>,
@@ -457,7 +462,7 @@ async fn count_relation(
             query.push(" WHERE ");
             push_name(&mut query, column);
             query.push(" IS NOT NULL");
-            Ok(query.build_query_scalar().fetch_one(pool).await?)
+            Ok(query.build_query_scalar().fetch_one(&mut *conn).await?)
         }
         (None, Some(flag)) => {
             let mut query = QueryBuilder::new("SELECT COUNT(*) FROM ");
@@ -465,18 +470,18 @@ async fn count_relation(
             query.push(" WHERE ");
             push_name(&mut query, flag);
             query.push(" = ").push_bind(1_i64);
-            Ok(query.build_query_scalar().fetch_one(pool).await?)
+            Ok(query.build_query_scalar().fetch_one(&mut *conn).await?)
         }
-        _ => count_rows(pool, table).await,
+        _ => count_rows(conn, table).await,
     }
 }
 
-pub async fn data_shape(db: &Db) -> Result<DataShape> {
-    let pool = db.pool();
+pub async fn data_shape(mut sql: impl Sql) -> Result<DataShape> {
+    let mut conn = sql.conn().await?;
     let (tables, relations) = spec();
     let mut facts = Vec::new();
     for table in &tables {
-        let rows = count_rows(pool, table.name).await?;
+        let rows = count_rows(&mut conn, table.name).await?;
         if rows > 0 {
             facts.push(ShapeFact::Rows {
                 table: table.name.to_string(),
@@ -484,7 +489,7 @@ pub async fn data_shape(db: &Db) -> Result<DataShape> {
             });
         }
         if table.deleted {
-            let deleted = count_deleted(pool, table.name).await?;
+            let deleted = count_deleted(&mut conn, table.name).await?;
             if deleted > 0 {
                 facts.push(ShapeFact::Deleted {
                     table: table.name.to_string(),
@@ -495,7 +500,7 @@ pub async fn data_shape(db: &Db) -> Result<DataShape> {
         for column in &table.columns {
             match column {
                 ColumnSpec::Nulls(name) => {
-                    let count = count_nulls(pool, table.name, name, table.deleted).await?;
+                    let count = count_nulls(&mut conn, table.name, name, table.deleted).await?;
                     if count >= MIN_GROUP {
                         facts.push(ShapeFact::Nulls {
                             table: table.name.to_string(),
@@ -516,9 +521,15 @@ pub async fn data_shape(db: &Db) -> Result<DataShape> {
                         } else {
                             buckets[index - 1].expect("earlier bucket is bounded")
                         };
-                        let count =
-                            count_length(pool, table.name, column, lower, *upper, table.deleted)
-                                .await?;
+                        let count = count_length(
+                            &mut conn,
+                            table.name,
+                            column,
+                            lower,
+                            *upper,
+                            table.deleted,
+                        )
+                        .await?;
                         if count >= MIN_GROUP {
                             facts.push(ShapeFact::Length {
                                 table: table.name.to_string(),
@@ -537,7 +548,8 @@ pub async fn data_shape(db: &Db) -> Result<DataShape> {
                     });
                     for value in values {
                         let count =
-                            count_value(pool, table.name, column, value, table.deleted).await?;
+                            count_value(&mut conn, table.name, column, value, table.deleted)
+                                .await?;
                         if count >= MIN_GROUP {
                             facts.push(ShapeFact::Value {
                                 table: table.name.to_string(),
@@ -552,7 +564,8 @@ pub async fn data_shape(db: &Db) -> Result<DataShape> {
         }
     }
     for relation in &relations {
-        let count = count_relation(pool, relation.table, relation.column, relation.flag).await?;
+        let count =
+            count_relation(&mut conn, relation.table, relation.column, relation.flag).await?;
         if count > 0 {
             facts.push(ShapeFact::Relation {
                 name: relation.name.to_string(),
@@ -574,6 +587,7 @@ pub async fn data_shape(db: &Db) -> Result<DataShape> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Db;
     use sqlx::query;
 
     async fn database() -> Db {

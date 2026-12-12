@@ -2,7 +2,7 @@ use chrono::{DateTime, Local, SecondsFormat, Utc};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{AppError, Db, Result, Tx};
+use crate::{AppError, Result, Sql, Tx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdempotencyKey {
@@ -16,13 +16,17 @@ pub fn fingerprint(op: &str, canonical: &Value) -> String {
 }
 
 pub async fn find_fresh(
-    db: &Db,
+    mut sql: impl Sql,
     op: &str,
     key: &IdempotencyKey,
     window_secs: i64,
     now: DateTime<Local>,
 ) -> Result<Option<Value>> {
-    if key.force || !db.table_exists("idempotency_receipt").await? {
+    if key.force {
+        return Ok(None);
+    }
+    let mut conn = sql.conn().await?;
+    if !crate::sql::table_exists(&mut *conn, "idempotency_receipt").await? {
         return Ok(None);
     }
     let row: Option<(String, String)> = sqlx::query_as(
@@ -30,7 +34,7 @@ pub async fn find_fresh(
     )
     .bind(op)
     .bind(&key.fingerprint)
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *conn)
     .await?;
     let Some((created_at, response)) = row else {
         return Ok(None);

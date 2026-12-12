@@ -9,6 +9,14 @@ If the name is missing from the catalog shown to you, run
 listed here. Use `xboct_log_tool_description {query: 'tool_name'}` only for a
 rare tool, then call it with `xboct_log_call {tool, args}`.
 
+For writes that must succeed or fail together, use
+`xboct_log_batch {calls: [{tool, args}]}` once. Steps share one server-side
+transaction; refer to an earlier result with `{"$ref": "0.id"}` in a later
+step's args, using the step index and a field path. References only point
+backwards. The first failing step rolls back all steps and reports its index,
+tool, kind and message. Read first with a normal tool when you need to branch on
+the result before writing.
+
 `tasks_*`, `projects_*`, `scopes_*` and `tags_list` tools list, create, update
 and delete tasks, projects and scopes. `tags_dictionary` lists every assignable
 tag name; `tags_list` lists tags in use with counts. The Active tags list below

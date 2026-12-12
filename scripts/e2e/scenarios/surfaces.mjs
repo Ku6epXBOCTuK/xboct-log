@@ -129,4 +129,18 @@ export async function run({ client, data, check }) {
 		);
 		assert.ok(items(result, "xboct_log_call").length <= 1);
 	});
+	await check("xboct_log_batch runs its steps in one call", async () => {
+		const result = ok(
+			await client.callTool("xboct_log_batch", {
+				calls: [
+					{ tool: "projects_get", args: { project_id: e2eId } },
+					{ tool: "tasks_get", args: { task_id: idOf(root) } },
+				],
+			}),
+			"xboct_log_batch",
+		);
+		const steps = items(result, "xboct_log_batch");
+		assert.equal(steps.length, 2);
+		assert.equal(steps[1].id, idOf(root));
+	});
 }

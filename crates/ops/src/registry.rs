@@ -4,7 +4,7 @@ use serde_json::Value;
 use xboct_log_core::{ActivitySource, AppError, Result, ToolDoc};
 
 use crate::{
-    Ctx, Op, OpInfo, entities, middleware, pipeline, records, schema_of, system, validation,
+    Call, Ctx, Op, OpInfo, entities, middleware, pipeline, records, schema_of, system, validation,
 };
 
 mod generated_docs {
@@ -21,6 +21,7 @@ pub struct Operation {
     pub input_schema: fn() -> Value,
     pub output_schema: fn() -> Value,
     pub invoke: for<'a> fn(&'a Ctx, Value) -> Invoke<'a>,
+    pub invoke_in: for<'a, 'b> fn(&'a mut Call<'b>, Value) -> Invoke<'a>,
 }
 
 impl Operation {
@@ -30,6 +31,7 @@ impl Operation {
             info: OpInfo {
                 name: O::NAME,
                 kind: O::KIND,
+                scope: O::SCOPE,
                 mcp: O::MCP,
                 webhook: O::WEBHOOK,
                 lazy: O::LAZY,
@@ -41,6 +43,7 @@ impl Operation {
             input_schema: schema_of::<O::Input>,
             output_schema: schema_of::<O::Output>,
             invoke: invoke::<O>,
+            invoke_in: invoke_in::<O>,
         }
     }
 }
@@ -50,6 +53,17 @@ fn invoke<O: Op + 'static>(ctx: &Ctx, input: Value) -> Invoke<'_> {
         let parsed = validation::parse_input::<O>(O::NAME, input)?;
         let mut value = pipeline::execute::<O>(ctx, parsed).await?;
         if ctx.source == ActivitySource::Mcp {
+            middleware::mcp_response(&mut value);
+        }
+        Ok(value)
+    })
+}
+
+fn invoke_in<'a, 'b, O: Op + 'static>(call: &'a mut Call<'b>, input: Value) -> Invoke<'a> {
+    Box::pin(async move {
+        let parsed = validation::parse_input::<O>(O::NAME, input)?;
+        let mut value = pipeline::execute_in::<O>(call, parsed).await?;
+        if call.source == ActivitySource::Mcp {
             middleware::mcp_response(&mut value);
         }
         Ok(value)
@@ -72,6 +86,7 @@ pub static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
         Operation::of::<records::attachments::AttachmentsPurge>(),
         Operation::of::<records::attachments::AttachmentsVerify>(),
         Operation::of::<entities::backups::BackupCreate>(),
+        Operation::of::<entities::batch::XboctLogBatch>(),
         Operation::of::<entities::backups::BackupListOp>(),
         Operation::of::<entities::backups::BackupsInspect>(),
         Operation::of::<entities::backups::BackupsRestore>(),
@@ -170,8 +185,12 @@ pub fn tool_schema(name: &str) -> Option<(Value, Value)> {
         .map(|op| ((op.input_schema)(), (op.output_schema)()))
 }
 
+pub fn operation(name: &str) -> Option<&'static Operation> {
+    OPERATIONS.iter().find(|op| op.name == name)
+}
+
 pub fn has_operation(name: &str) -> bool {
-    OPERATIONS.iter().any(|op| op.name == name)
+    operation(name).is_some()
 }
 
 pub async fn dispatch(ctx: &Ctx, name: &str, input: Value) -> Result<Value> {

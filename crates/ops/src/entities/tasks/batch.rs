@@ -28,11 +28,11 @@ impl Op for TasksCreateMany {
     type Input = CreateManyInput;
     type Output = BatchSummary;
 
-    fn idempotency(
-        ctx: &Ctx,
+    fn idempotency_in(
+        ctx: &mut crate::Call<'_>,
         input: &Self::Input,
     ) -> impl Future<Output = Result<Option<IdempotencyKey>>> + Send {
-        key_for_prepared::<Self>(ctx, &input.items, input.force)
+        key_for_prepared::<Self>(&mut *ctx, &input.items, input.force)
     }
 
     async fn run(

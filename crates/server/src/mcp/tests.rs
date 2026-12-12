@@ -3,7 +3,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use serde_json::Map;
 use tower::ServiceExt;
-use xboct_log_core::{Config, Events};
+use xboct_log_core::{AppErrorKind, Config, Events};
 
 async fn backlog() -> Backlog {
     let db = Db::open(":memory:").await.unwrap();
@@ -315,6 +315,43 @@ fn reads_the_error_kind_and_message_from_a_failed_call() {
         Some(("validation".to_string(), "bad input".to_string()))
     );
     assert_eq!(failure_details(&success(json!({"ok": true}))), None);
+}
+
+#[test]
+fn a_contextual_error_carries_its_step_in_structured_content() {
+    let result = failure(&AppError::with_context(
+        AppErrorKind::NotFound,
+        "batch step failed",
+        vec![
+            ("index".to_string(), "1".to_string()),
+            ("tool".to_string(), "tasks_close".to_string()),
+            ("kind".to_string(), "not_found".to_string()),
+        ],
+    ));
+    let payload = result.structured_content.unwrap();
+    assert_eq!(payload["error"]["index"], "1");
+    assert_eq!(payload["error"]["tool"], "tasks_close");
+    assert_eq!(payload["error"]["kind"], "not_found");
+    assert_eq!(payload["error"]["message"], "batch step failed");
+}
+
+#[tokio::test]
+async fn a_failed_batch_reports_the_step_through_mcp() {
+    let backlog = backlog().await;
+    let (_, _, result) = backlog
+        .call_named(
+            "xboct_log_batch",
+            json!({"calls": [
+                {"tool": "tasks_close", "args": {"task_id": "LOG-999", "reason": "fixed"}}
+            ]}),
+            None,
+        )
+        .await;
+    assert_eq!(result.is_error, Some(true));
+    let payload = result.structured_content.unwrap();
+    assert_eq!(payload["error"]["index"], "0");
+    assert_eq!(payload["error"]["tool"], "tasks_close");
+    assert_eq!(payload["error"]["kind"], "not_found");
 }
 
 #[test]

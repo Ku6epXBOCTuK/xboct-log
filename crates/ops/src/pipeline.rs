@@ -8,20 +8,6 @@ use xboct_log_core::{
 use crate::{Call, Ctx, Kind, Op, OpScope};
 
 pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> {
-    let idempotency = O::idempotency(ctx, &input).await?;
-    if O::KIND == Kind::Command
-        && let Some(key) = &idempotency
-        && let Some(response) = find_fresh(
-            &ctx.db,
-            O::NAME,
-            key,
-            ctx.config.idempotency_window_secs,
-            Local::now(),
-        )
-        .await?
-    {
-        return Ok(response);
-    }
     if O::KIND == Kind::Command && ctx.source == ActivitySource::Mcp {
         maybe_auto_backup(
             &ctx.db,
@@ -39,34 +25,58 @@ pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> 
         None
     };
     let mut call = Call::new(ctx, tx);
-    let change = O::run(&mut call, input).await?;
+    let value = execute_in::<O>(&mut call, input).await?;
+    let pending = if O::KIND == Kind::Command && O::SCOPE == OpScope::State {
+        call.commit().await?
+    } else {
+        Vec::new()
+    };
+    for change in pending {
+        ctx.events
+            .publish_change(change.entity, change.op, change.source, change.client);
+    }
+    Ok(value)
+}
+
+pub(crate) async fn execute_in<O: Op>(call: &mut Call<'_>, input: O::Input) -> Result<Value> {
+    let idempotency = O::idempotency_in(call, &input).await?;
+    if O::KIND == Kind::Command
+        && let Some(key) = &idempotency
+    {
+        let window = call.config.idempotency_window_secs;
+        if let Some(response) = find_fresh(&mut *call, O::NAME, key, window, Local::now()).await? {
+            return Ok(response);
+        }
+    }
+
+    let change = O::run(call, input).await?;
     let value = serde_json::to_value(change.value())
         .map_err(|error| AppError::unexpected(error.to_string()))?;
 
-    if O::KIND == Kind::Command && O::SCOPE == OpScope::State {
-        if let CommandOutcome::Change { effects, .. } = &change {
-            let tx = call.tx()?;
-            if !effects.is_empty() {
-                record_activity(
-                    tx,
-                    ctx.source,
-                    O::NAME,
-                    effects,
-                    ctx.client.as_deref(),
-                    Local::now(),
-                )
-                .await?;
-            }
-            if let Some(key) = &idempotency {
-                store(tx, O::NAME, key, Local::now(), &value).await?;
-            }
+    if O::KIND == Kind::Command
+        && O::SCOPE == OpScope::State
+        && let CommandOutcome::Change { effects, .. } = &change
+    {
+        let source = call.source;
+        let client = call.client.clone();
+        if !effects.is_empty() {
+            record_activity(
+                call.tx()?,
+                source,
+                O::NAME,
+                effects,
+                client.as_deref(),
+                Local::now(),
+            )
+            .await?;
         }
-        call.commit().await?;
+        if let Some(key) = &idempotency {
+            store(call.tx()?, O::NAME, key, Local::now(), &value).await?;
+        }
     }
     if let CommandOutcome::Change { entities, .. } = change {
         for entity in entities {
-            ctx.events
-                .publish_change(entity, O::NAME, ctx.source, ctx.client.clone());
+            call.stage_change(entity, O::NAME);
         }
     }
     Ok(value)

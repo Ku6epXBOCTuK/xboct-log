@@ -22,7 +22,7 @@ use xboct_log_core::{
     attachment_format, list_all_attachments, list_documents, read_attachment_file, record_request,
     require_document, resolve_document_id,
 };
-use xboct_log_ops::{Ctx, Kind, OpInfo, dispatch, metadata, schema_of, tool_schema};
+use xboct_log_ops::{Ctx, Kind, OpInfo, OpScope, dispatch, metadata, schema_of, tool_schema};
 
 use crate::mcp_text;
 
@@ -365,7 +365,14 @@ fn success(payload: Value) -> CallToolResult {
 
 fn failure(error: &AppError) -> CallToolResult {
     let message = error.message().to_string();
-    let payload = json!({ "error": { "kind": error.kind(), "message": message } });
+    let mut payload = json!({ "error": { "kind": error.kind(), "message": message } });
+    if let AppError::Context { context, .. } = error
+        && let Some(object) = payload["error"].as_object_mut()
+    {
+        for (key, value) in context {
+            object.insert(key.clone(), json!(value));
+        }
+    }
     let mut result = CallToolResult::error(vec![ContentBlock::text(message)]);
     result.structured_content = Some(payload);
     result

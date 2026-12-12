@@ -35,13 +35,13 @@ where
 }
 
 pub async fn key_for_prepared<O: Op + ?Sized>(
-    ctx: &Ctx,
+    mut sql: impl Sql + Send,
     items: &[NewTask],
     force: bool,
 ) -> Result<Option<IdempotencyKey>> {
     let mut prepared = Vec::with_capacity(items.len());
     for item in items {
-        let Ok(task) = prepare_task(&*ctx.db, item).await else {
+        let Ok(task) = prepare_task(&mut sql, item).await else {
             return Ok(None);
         };
         prepared.push(task);
@@ -79,6 +79,7 @@ pub enum Kind {
 pub struct OpInfo {
     pub name: &'static str,
     pub kind: Kind,
+    pub scope: OpScope,
     pub mcp: bool,
     pub webhook: bool,
     pub lazy: bool,
@@ -130,14 +131,27 @@ pub enum OpScope {
     External,
 }
 
+#[derive(Debug)]
+pub(crate) struct PendingChange {
+    pub(crate) entity: Entity,
+    pub(crate) op: &'static str,
+    pub(crate) source: ActivitySource,
+    pub(crate) client: Option<String>,
+}
+
 pub struct Call<'a> {
     base: &'a Ctx,
     tx: Option<Tx>,
+    pending: Vec<PendingChange>,
 }
 
 impl<'a> Call<'a> {
     pub fn new(base: &'a Ctx, tx: Option<Tx>) -> Self {
-        Self { base, tx }
+        Self {
+            base,
+            tx,
+            pending: Vec::new(),
+        }
     }
 
     pub fn tx(&mut self) -> Result<&mut Tx> {
@@ -146,11 +160,29 @@ impl<'a> Call<'a> {
             .ok_or_else(|| AppError::unexpected("the operation has no transaction"))
     }
 
-    pub async fn commit(mut self) -> Result<()> {
+    pub(crate) fn stage_change(&mut self, entity: Entity, op: &'static str) {
+        self.pending.push(PendingChange {
+            entity,
+            op,
+            source: self.base.source,
+            client: self.base.client.clone(),
+        });
+    }
+
+    pub(crate) async fn commit(mut self) -> Result<Vec<PendingChange>> {
         self.tx
             .take()
             .ok_or_else(|| AppError::unexpected("the operation has no transaction"))?
             .commit()
+            .await?;
+        Ok(self.pending)
+    }
+
+    pub(crate) async fn rollback(&mut self) -> Result<()> {
+        self.tx
+            .take()
+            .ok_or_else(|| AppError::unexpected("the operation has no transaction"))?
+            .rollback()
             .await
     }
 }
@@ -260,6 +292,13 @@ pub trait Op {
     ) -> impl Future<Output = Result<Option<IdempotencyKey>>> + Send {
         let _ = (ctx, input);
         no_idempotency()
+    }
+
+    fn idempotency_in(
+        call: &mut Call<'_>,
+        input: &Self::Input,
+    ) -> impl Future<Output = Result<Option<IdempotencyKey>>> + Send {
+        Self::idempotency(call, input)
     }
 
     fn run(

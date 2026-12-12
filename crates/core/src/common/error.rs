@@ -38,6 +38,12 @@ pub enum AppError {
     },
     #[error("{0}")]
     Unexpected(String),
+    #[error("{message}")]
+    Context {
+        kind: AppErrorKind,
+        message: String,
+        context: Vec<(String, String)>,
+    },
 }
 
 impl AppError {
@@ -47,6 +53,7 @@ impl AppError {
             Self::NotFound(_) => AppErrorKind::NotFound,
             Self::Conflict { .. } => AppErrorKind::Conflict,
             Self::Unexpected(_) => AppErrorKind::Unexpected,
+            Self::Context { kind, .. } => *kind,
         }
     }
 
@@ -64,7 +71,8 @@ impl AppError {
             Self::Validation(message)
             | Self::NotFound(message)
             | Self::Unexpected(message)
-            | Self::Conflict { message, .. } => message,
+            | Self::Conflict { message, .. }
+            | Self::Context { message, .. } => message,
         }
     }
 
@@ -72,6 +80,18 @@ impl AppError {
         match self {
             Self::Conflict { reason, .. } => *reason,
             _ => None,
+        }
+    }
+
+    pub fn with_context(
+        kind: AppErrorKind,
+        message: impl Into<String>,
+        context: Vec<(String, String)>,
+    ) -> Self {
+        Self::Context {
+            kind,
+            message: message.into(),
+            context,
         }
     }
 
@@ -196,6 +216,15 @@ impl AppErrorKind {
         Self::Conflict,
         Self::Unexpected,
     ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Validation => "validation",
+            Self::NotFound => "not_found",
+            Self::Conflict => "conflict",
+            Self::Unexpected => "unexpected",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
