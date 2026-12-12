@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    AppError, IdempotencyKey, OpName, ProjectId, Result, Scope, ScopeDeleteReport, ScopeId,
+    AppError, IdempotencyKey, ProjectId, Result, Scope, ScopeDeleteReport, ScopeId,
     ScopeWithCounts, count_tasks_by_scope, create_scope, delete_scope_detailed, get_scope,
     list_scopes, preview_scope_delete, scoped_project_ids, update_scope,
 };
@@ -26,7 +26,8 @@ pub struct ListInput {
 pub struct ScopesList;
 
 impl Op for ScopesList {
-    const NAME: OpName = OpName::ScopesList;
+    const NAME: &'static str = "scopes_list";
+    const SUMMARY: &'static str = "List scopes with their task and epic counts.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -66,7 +67,8 @@ pub struct GetInput {
 pub struct ScopesGet;
 
 impl Op for ScopesGet {
-    const NAME: OpName = OpName::ScopesGet;
+    const NAME: &'static str = "scopes_get";
+    const SUMMARY: &'static str = "Get a scope by id with its task and epic counts.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -90,7 +92,8 @@ impl Op for ScopesGet {
 pub struct ScopesProjectIds;
 
 impl Op for ScopesProjectIds {
-    const NAME: OpName = OpName::ScopesProjectIds;
+    const NAME: &'static str = "scopes_project_ids";
+    const SUMMARY: &'static str = "List ids of all projects that have at least one scope.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -113,7 +116,7 @@ pub struct CreateInput {
     pub project_id: String,
     pub name: String,
     #[schemars(
-        description = crate::IDEMPOTENT_DESCRIPTION
+        description = xboct_log_core::IDEMPOTENT_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,
@@ -130,7 +133,9 @@ impl Op for ScopesCreate {
         crate::key_for_input::<Self, _>(input, input.force)
     }
 
-    const NAME: OpName = OpName::ScopesCreate;
+    const NAME: &'static str = "scopes_create";
+
+    const SUMMARY: &'static str = "Create a scope in a project.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -174,7 +179,8 @@ pub struct UpdateInput {
 pub struct ScopesUpdate;
 
 impl Op for ScopesUpdate {
-    const NAME: OpName = OpName::ScopesUpdate;
+    const NAME: &'static str = "scopes_update";
+    const SUMMARY: &'static str = "Rename a scope by scope_id: pass the new name in patch next to scope_id (e.g. {scope_id: 3, patch: {name: 'Design'}}).";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -216,7 +222,9 @@ pub struct DeleteInput {
 pub struct ScopesDelete;
 
 impl Op for ScopesDelete {
-    const NAME: OpName = OpName::ScopesDelete;
+    const NAME: &'static str = "scopes_delete";
+    const SUMMARY: &'static str =
+        "Delete a scope by scope_id; its tasks lose the scope assignment.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -250,8 +258,7 @@ impl Op for ScopesDelete {
                             vec![serde_json::json!({
                                 "field": "scope_id",
                                 "from": output.scope.id.get(),
-                                "to": null,
-                            })],
+                                "to": null})],
                         ));
                     }
                 }

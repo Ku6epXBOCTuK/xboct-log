@@ -2,9 +2,9 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    AppError, IdempotencyKey, NewProject, OpName, PatchField, Project, ProjectDetails,
-    ProjectPatch, ProjectWithCounts, Result, create_project, get_project, list_projects,
-    project_details, project_with_counts, require_repo, update_project,
+    AppError, IdempotencyKey, NewProject, PatchField, Project, ProjectDetails, ProjectPatch,
+    ProjectWithCounts, Result, create_project, get_project, list_projects, project_details,
+    project_with_counts, require_repo, update_project,
 };
 
 use crate::{Ctx, Items, Kind, Op};
@@ -26,7 +26,9 @@ pub struct ListInput {
 pub struct ProjectsList;
 
 impl Op for ProjectsList {
-    const NAME: OpName = OpName::ProjectsList;
+    const NAME: &'static str = "projects_list";
+    const SUMMARY: &'static str =
+        "List projects; set includeArchived to also return archived ones.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -91,7 +93,8 @@ pub struct GetInput {
 pub struct ProjectsGet;
 
 impl Op for ProjectsGet {
-    const NAME: OpName = OpName::ProjectsGet;
+    const NAME: &'static str = "projects_get";
+    const SUMMARY: &'static str = "Get a project by id with task and epic counts.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -124,7 +127,7 @@ pub struct CreateInput {
     )]
     pub repo: Option<Option<String>>,
     #[schemars(
-        description = crate::IDEMPOTENT_DESCRIPTION
+        description = xboct_log_core::IDEMPOTENT_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,
@@ -151,7 +154,9 @@ impl Op for ProjectsCreate {
         crate::key_for_input::<Self, _>(input, input.force)
     }
 
-    const NAME: OpName = OpName::ProjectsCreate;
+    const NAME: &'static str = "projects_create";
+
+    const SUMMARY: &'static str = "Create a project.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -210,7 +215,9 @@ pub struct UpdateInput {
 pub struct ProjectsUpdate;
 
 impl Op for ProjectsUpdate {
-    const NAME: OpName = OpName::ProjectsUpdate;
+    const NAME: &'static str = "projects_update";
+    const SUMMARY: &'static str =
+        "Rename a project, change its archived flag or set its repository.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;

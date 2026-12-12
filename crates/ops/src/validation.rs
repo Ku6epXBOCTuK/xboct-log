@@ -132,7 +132,7 @@ fn edit_distance(left: &str, right: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{TasksCreate, TasksGet, TasksUpdateMany};
+    use crate::entities::tasks::{TasksCreate, TasksGet, TasksUpdateMany};
     use proptest::prelude::*;
 
     #[test]

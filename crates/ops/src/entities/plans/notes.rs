@@ -9,7 +9,7 @@ pub struct NoteInput {
     pub task_id: TaskKey,
     pub body: String,
     #[schemars(
-        description = crate::IDEMPOTENT_DESCRIPTION
+        description = xboct_log_core::IDEMPOTENT_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,
@@ -26,7 +26,9 @@ impl Op for PlansNotesAdd {
         crate::key_for_input::<Self, _>(input, input.force)
     }
 
-    const NAME: OpName = OpName::PlansNotesAdd;
+    const NAME: &'static str = "plans_notes_add";
+
+    const SUMMARY: &'static str = "Add a Markdown note to an item of a plan.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 
@@ -70,7 +72,8 @@ pub struct EditNoteInput {
 pub struct PlansNotesEdit;
 
 impl Op for PlansNotesEdit {
-    const NAME: OpName = OpName::PlansNotesEdit;
+    const NAME: &'static str = "plans_notes_edit";
+    const SUMMARY: &'static str = "Replace the body of a plan note by note_id.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 
@@ -111,7 +114,8 @@ pub struct DeleteNoteInput {
 pub struct PlansNotesDelete;
 
 impl Op for PlansNotesDelete {
-    const NAME: OpName = OpName::PlansNotesDelete;
+    const NAME: &'static str = "plans_notes_delete";
+    const SUMMARY: &'static str = "Soft-delete a plan note by id.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -139,7 +143,9 @@ impl Op for PlansNotesDelete {
 pub struct PlansNotesRestore;
 
 impl Op for PlansNotesRestore {
-    const NAME: OpName = OpName::PlansNotesRestore;
+    const NAME: &'static str = "plans_notes_restore";
+    const SUMMARY: &'static str =
+        "Restore a soft-deleted plan note by note_id with its body and revisions.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -167,7 +173,8 @@ impl Op for PlansNotesRestore {
 pub struct PlansNotesDeletedList;
 
 impl Op for PlansNotesDeletedList {
-    const NAME: OpName = OpName::PlansNotesDeletedList;
+    const NAME: &'static str = "plans_notes_deleted_list";
+    const SUMMARY: &'static str = "List the soft-deleted notes of one plan, newest first.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -189,7 +196,8 @@ impl Op for PlansNotesDeletedList {
 pub struct PlansNotesRevisionsList;
 
 impl Op for PlansNotesRevisionsList {
-    const NAME: OpName = OpName::PlansNotesRevisionsList;
+    const NAME: &'static str = "plans_notes_revisions_list";
+    const SUMMARY: &'static str = "List the earlier bodies of a plan note, newest first.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;

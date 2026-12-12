@@ -44,7 +44,7 @@ async fn rejects_unknown_operations_and_fields() {
         .unwrap_err();
     assert_eq!(op.kind(), AppErrorKind::Validation);
     assert!(
-        op.message().contains("unknown variant `tasks_missing`"),
+        op.message().contains("unknown operation tasks_missing"),
         "{}",
         op.message()
     );

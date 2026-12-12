@@ -3,7 +3,8 @@ use super::*;
 pub struct TasksList;
 
 impl Op for TasksList {
-    const NAME: OpName = OpName::TasksList;
+    const NAME: &'static str = "tasks_list";
+    const SUMMARY: &'static str = "List tasks with filters, sorting and pagination.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 
@@ -24,7 +25,8 @@ pub struct GetInput {
 }
 
 impl Op for TasksGet {
-    const NAME: OpName = OpName::TasksGet;
+    const NAME: &'static str = "tasks_get";
+    const SUMMARY: &'static str = "Get a single task by task_id.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 
@@ -55,7 +57,9 @@ impl Op for TasksCreate {
         crate::key_for_input::<Self, _>(input, false)
     }
 
-    const NAME: OpName = OpName::TasksCreate;
+    const NAME: &'static str = "tasks_create";
+
+    const SUMMARY: &'static str = "Create a task.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 
@@ -104,7 +108,8 @@ impl UpdateInput {
 }
 
 impl Op for TasksUpdate {
-    const NAME: OpName = OpName::TasksUpdate;
+    const NAME: &'static str = "tasks_update";
+    const SUMMARY: &'static str = "Update fields of an existing task by task_id.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 

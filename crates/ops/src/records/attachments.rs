@@ -3,18 +3,18 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
     Attachment, AttachmentCheck, AttachmentId, DeletedAttachment, IdempotencyKey, MovedAttachment,
-    OpName, PurgedAttachment, TaskKey, add_attachment_from_base64, add_attachment_from_path,
+    PurgedAttachment, Result, TaskKey, add_attachment_from_base64, add_attachment_from_path,
     copy_attachment, delete_attachment, list_attachments, list_deleted_attachments,
     move_attachment, purge_attachment, resolve_task_id, restore_attachment, verify_attachments,
 };
 
-use crate::{Ctx, Items, Kind, Op, Result};
+use crate::{Ctx, Items, Kind, Op};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListInput {
     #[schemars(
-        description = crate::ATTACHMENT_TASK_ID
+        description = xboct_log_core::ATTACHMENT_TASK_ID
     )]
     pub task_id: TaskKey,
 }
@@ -23,7 +23,7 @@ pub struct ListInput {
 #[serde(deny_unknown_fields)]
 pub struct OptionalTaskInput {
     #[schemars(
-        description = crate::ATTACHMENT_TASK_ID
+        description = xboct_log_core::ATTACHMENT_TASK_ID
     )]
     #[serde(default)]
     pub task_id: Option<TaskKey>,
@@ -33,7 +33,7 @@ pub struct OptionalTaskInput {
 #[serde(deny_unknown_fields)]
 pub struct AddInput {
     #[schemars(
-        description = crate::ATTACHMENT_TASK_ID
+        description = xboct_log_core::ATTACHMENT_TASK_ID
     )]
     pub task_id: TaskKey,
     #[schemars(description = "The name of the file as it should be shown, with its extension.")]
@@ -47,7 +47,7 @@ pub struct AddInput {
     #[serde(default)]
     pub content_base64: Option<String>,
     #[schemars(
-        description = crate::IDEMPOTENT_DESCRIPTION
+        description = xboct_log_core::IDEMPOTENT_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,
@@ -75,7 +75,7 @@ pub struct MoveInput {
     )]
     pub attachment_id: AttachmentId,
     #[schemars(
-        description = crate::ATTACHMENT_TASK_ID
+        description = xboct_log_core::ATTACHMENT_TASK_ID
     )]
     pub task_id: TaskKey,
 }
@@ -88,7 +88,8 @@ pub struct Created<Item> {
 pub struct AttachmentsList;
 
 impl Op for AttachmentsList {
-    const NAME: OpName = OpName::AttachmentsList;
+    const NAME: &'static str = "attachments_list";
+    const SUMMARY: &'static str = "List the files attached to one task, without the ones deleted.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -109,7 +110,8 @@ impl Op for AttachmentsList {
 pub struct AttachmentsDeletedList;
 
 impl Op for AttachmentsDeletedList {
-    const NAME: OpName = OpName::AttachmentsDeletedList;
+    const NAME: &'static str = "attachments_deleted_list";
+    const SUMMARY: &'static str = "List the soft-deleted attachments, newest deletion first.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -141,7 +143,9 @@ impl Op for AttachmentsAdd {
         crate::key_for_input::<Self, _>(input, input.force)
     }
 
-    const NAME: OpName = OpName::AttachmentsAdd;
+    const NAME: &'static str = "attachments_add";
+
+    const SUMMARY: &'static str = "Attach a file to a task.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -193,7 +197,9 @@ impl Op for AttachmentsAdd {
 pub struct AttachmentsDelete;
 
 impl Op for AttachmentsDelete {
-    const NAME: OpName = OpName::AttachmentsDelete;
+    const NAME: &'static str = "attachments_delete";
+    const SUMMARY: &'static str =
+        "Soft-delete one attachment of a task; it can be restored for 30 days.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -221,7 +227,8 @@ impl Op for AttachmentsDelete {
 pub struct AttachmentsRestore;
 
 impl Op for AttachmentsRestore {
-    const NAME: OpName = OpName::AttachmentsRestore;
+    const NAME: &'static str = "attachments_restore";
+    const SUMMARY: &'static str = "Restore a soft-deleted attachment: it goes back to the task it was attached to, nothing is copied or moved.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -252,7 +259,8 @@ impl Op for AttachmentsRestore {
 pub struct AttachmentsMove;
 
 impl Op for AttachmentsMove {
-    const NAME: OpName = OpName::AttachmentsMove;
+    const NAME: &'static str = "attachments_move";
+    const SUMMARY: &'static str = "Move an attachment to another task.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -304,7 +312,8 @@ impl Op for AttachmentsMove {
 pub struct AttachmentsCopy;
 
 impl Op for AttachmentsCopy {
-    const NAME: OpName = OpName::AttachmentsCopy;
+    const NAME: &'static str = "attachments_copy";
+    const SUMMARY: &'static str = "Copy an attachment to another task.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -337,7 +346,8 @@ impl Op for AttachmentsCopy {
 pub struct AttachmentsPurge;
 
 impl Op for AttachmentsPurge {
-    const NAME: OpName = OpName::AttachmentsPurge;
+    const NAME: &'static str = "attachments_purge";
+    const SUMMARY: &'static str = "Remove a soft-deleted attachment for good.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -368,7 +378,8 @@ impl Op for AttachmentsPurge {
 pub struct AttachmentsVerify;
 
 impl Op for AttachmentsVerify {
-    const NAME: OpName = OpName::AttachmentsVerify;
+    const NAME: &'static str = "attachments_verify";
+    const SUMMARY: &'static str = "Check the files of the attachments: which ones are still in the media folder and which ones are gone.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;

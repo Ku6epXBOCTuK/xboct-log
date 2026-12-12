@@ -173,20 +173,16 @@ mod tests {
     }
 
     #[test]
-    fn publishes_the_operation_names_in_the_activity_filter() {
+    fn publishes_the_operation_name_filter_as_a_string() {
         let document = document();
-        assert_eq!(
-            document["paths"]["/api/activity_list"]["post"]["requestBody"]["content"]["application/json"]
-                ["schema"]["properties"]["op"]["anyOf"][0]["$ref"],
-            json!("#/components/schemas/OpName")
-        );
-        let names: Vec<&str> = xboct_log_core::OpName::ALL
-            .iter()
-            .map(|name| name.as_str())
-            .collect();
-        assert_eq!(
-            document["components"]["schemas"]["OpName"]["enum"],
-            json!(names)
+        let request = &document["paths"]["/api/activity_list"]["post"]["requestBody"]["content"]["application/json"]
+            ["schema"];
+        let op = schema::deref(&request["properties"]["op"], request);
+        assert_eq!(op["type"], json!(["string", "null"]));
+        assert!(
+            op["description"]
+                .as_str()
+                .is_some_and(|text| text.contains("tasks_update"))
         );
     }
 

@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    OneOrList, OpName, ProjectId, Result, Status, TagCount, TagInventoryEntry, TagName, TagQuery,
+    OneOrList, ProjectId, Result, Status, TagCount, TagInventoryEntry, TagName, TagQuery,
     TagRecord, ensure_tag, list_dictionary, list_tag_inventory, list_tags, rename_tag,
     set_tag_archived,
 };
@@ -31,7 +31,8 @@ pub struct TagListOutput {
 pub struct TagsList;
 
 impl Op for TagsList {
-    const NAME: OpName = OpName::TagsList;
+    const NAME: &'static str = "tags_list";
+    const SUMMARY: &'static str = "Read the tags in use: every tag with the number of tasks that carry it and the number of open ones.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -66,7 +67,9 @@ pub struct DictionaryOutput {
 pub struct TagsDictionary;
 
 impl Op for TagsDictionary {
-    const NAME: OpName = OpName::TagsDictionary;
+    const NAME: &'static str = "tags_dictionary";
+    const SUMMARY: &'static str =
+        "List every tag name in the dictionary, including the tags that no task carries yet.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -97,7 +100,8 @@ pub struct InventoryOutput {
 pub struct TagsInventory;
 
 impl Op for TagsInventory {
-    const NAME: OpName = OpName::TagsInventory;
+    const NAME: &'static str = "tags_inventory";
+    const SUMMARY: &'static str = "The whole tag dictionary including the archived tags and the tags no task carries, with usage counts.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = false;
     const LAZY: bool = true;
@@ -126,7 +130,8 @@ pub struct CreateInput {
 pub struct TagsCreate;
 
 impl Op for TagsCreate {
-    const NAME: OpName = OpName::TagsCreate;
+    const NAME: &'static str = "tags_create";
+    const SUMMARY: &'static str = "Add a tag to the dictionary.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -167,7 +172,8 @@ pub struct UpdateInput {
 pub struct TagsUpdate;
 
 impl Op for TagsUpdate {
-    const NAME: OpName = OpName::TagsUpdate;
+    const NAME: &'static str = "tags_update";
+    const SUMMARY: &'static str = "Archive or restore a tag by name: pass archived in patch next to name (e.g. {name: 'design', patch: {archived: true}}).";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -202,7 +208,9 @@ pub struct RenameInput {
 pub struct TagsRename;
 
 impl Op for TagsRename {
-    const NAME: OpName = OpName::TagsRename;
+    const NAME: &'static str = "tags_rename";
+    const SUMMARY: &'static str =
+        "Rename a tag everywhere: the dictionary entry and every task that carries it.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -221,8 +229,7 @@ impl Op for TagsRename {
                     vec![serde_json::json!({
                         "field": "name",
                         "from": from,
-                        "to": output.name.as_str(),
-                    })],
+                        "to": output.name.as_str()})],
                 )];
                 Ok(crate::Change::changed(
                     output,

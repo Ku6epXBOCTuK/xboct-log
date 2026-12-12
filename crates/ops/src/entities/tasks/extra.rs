@@ -19,7 +19,8 @@ pub struct OptionsInput {
 pub struct TasksOptions;
 
 impl Op for TasksOptions {
-    const NAME: OpName = OpName::TasksOptions;
+    const NAME: &'static str = "tasks_options";
+    const SUMMARY: &'static str = "List tasks as a compact picker source: used to fill the epic, blocker and related-task lists of the forms.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -48,7 +49,8 @@ pub struct StatsInput {}
 pub struct TasksStats;
 
 impl Op for TasksStats {
-    const NAME: OpName = OpName::TasksStats;
+    const NAME: &'static str = "tasks_stats";
+    const SUMMARY: &'static str = "Read aggregate task counts per status and per epic.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -77,7 +79,8 @@ pub struct RevisionsInput {
 pub struct TasksRevisionsList;
 
 impl Op for TasksRevisionsList {
-    const NAME: OpName = OpName::TasksRevisionsList;
+    const NAME: &'static str = "tasks_revisions_list";
+    const SUMMARY: &'static str = "Read the previous texts of one task: the description and the comment bodies that were replaced by an edit.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -130,7 +133,8 @@ pub struct DeletedListInput {
 pub struct TasksDeletedList;
 
 impl Op for TasksDeletedList {
-    const NAME: OpName = OpName::TasksDeletedList;
+    const NAME: &'static str = "tasks_deleted_list";
+    const SUMMARY: &'static str = "List the soft-deleted tasks of the backlog: the ones that were deleted and are still recoverable.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -175,7 +179,8 @@ pub struct GetManyInput {
 pub struct TasksGetMany;
 
 impl Op for TasksGetMany {
-    const NAME: OpName = OpName::TasksGetMany;
+    const NAME: &'static str = "tasks_get_many";
+    const SUMMARY: &'static str = "Get multiple tasks by their IDs in a single call.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;

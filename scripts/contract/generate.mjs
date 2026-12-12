@@ -61,10 +61,6 @@ if (
 	);
 }
 
-const opNames = schemas.OpName?.enum;
-if (!Array.isArray(opNames)) {
-	throw new Error("openapi.json: components.schemas.OpName.enum is missing");
-}
 const opKind = {};
 for (const [path, item] of Object.entries(document.paths)) {
 	const name = path.startsWith("/api/") ? path.slice("/api/".length) : null;
@@ -73,14 +69,6 @@ for (const [path, item] of Object.entries(document.paths)) {
 		throw new Error(`openapi.json: ${path} has no valid x-xboct-kind`);
 	}
 	opKind[name] = kind;
-}
-for (const name of opNames) {
-	if (!(name in opKind)) {
-		throw new Error(`openapi.json: ${name} has no operation kind`);
-	}
-}
-if (Object.keys(opKind).length !== opNames.length) {
-	throw new Error("openapi.json: operation kinds disagree with OpName");
 }
 
 const names = {

@@ -15,47 +15,11 @@ mod sql;
 pub mod tasks;
 pub mod workspace;
 
-pub(crate) const ASSIGNEES_CREATE_DESCRIPTION: &str = concat!(
-    "Name of an existing assignee. ",
-    include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/docs/rules/assignees.md"
-    )),
-    " Pass null to leave the task unassigned."
-);
-pub(crate) const ASSIGNEES_UPDATE_DESCRIPTION: &str = concat!(
-    "Name of an existing assignee. ",
-    include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/docs/rules/assignees.md"
-    )),
-    " Pass null to clear the assignee."
-);
+mod generated_descriptions {
+    include!(concat!(env!("OUT_DIR"), "/descriptions.rs"));
+}
 
-pub(crate) const RULE_CODE_REF: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/docs/rules/code-ref.md"
-));
-
-pub(crate) const RULE_PAGINATION: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/docs/rules/pagination.md"
-));
-
-pub(crate) const BLOCKED_REASON_DESCRIPTION: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/docs/rules/blocked-reason.md"
-));
-
-pub(crate) const TAGS_CREATE_DESCRIPTION: &str = concat!(
-    "Tags of the task, optional. ",
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/rules/tags.md"))
-);
-
-pub(crate) const TAGS_UPDATE_DESCRIPTION: &str = concat!(
-    "Tags of the task, optional; an empty array clears them. ",
-    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/rules/tags.md"))
-);
+pub use generated_descriptions::*;
 
 pub use activity::activity_read;
 pub use activity::events;
@@ -93,7 +57,6 @@ pub use common::constants::{
 pub use common::error;
 pub use common::fetch;
 pub use common::ids;
-pub use common::op_name;
 pub use common::pagination;
 pub use common::patch::{Overlay, PatchField};
 pub use common::query;
@@ -119,7 +82,6 @@ pub use media::{
     AttachmentContents, AttachmentFormat, AttachmentKind, attachment_format, read_attachment_file,
     read_deleted_attachment_file,
 };
-pub use op_name::OpName;
 pub use pagination::{DEFAULT_LIMIT, Limit, MAX_LIMIT, Offset, validate_limit, validate_offset};
 pub use plans::items::{
     PlanItem, PlanNote, add_plan_items, add_plan_note, delete_plan_note, edit_plan_note,

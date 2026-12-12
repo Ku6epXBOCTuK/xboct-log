@@ -22,7 +22,10 @@ pub fn tool_doc(name: &str) -> ToolDoc {
             summary: "Run a rare tool by name with its arguments.",
             body: generated_docs::body(name),
         },
-        _ => panic!("no documentation for server tool {name}"),
+        _ => panic!(
+            "no documentation for server tool {name}: {:?}",
+            generated_docs::NAMES
+        ),
     }
 }
 

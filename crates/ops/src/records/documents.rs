@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
     Document, DocumentIdRef, DocumentKind, DocumentList, DocumentPatch, DocumentQuery,
-    IdempotencyKey, OpName, PlanIdRef, Result, TextRevision, create_document, delete_document,
+    IdempotencyKey, PlanIdRef, Result, TextRevision, create_document, delete_document,
     link_document_to_plan, list_document_revisions, query_documents, require_document,
     resolve_document_id, resolve_plan_id, restore_document, unlink_document_from_plan,
     update_document,
@@ -13,7 +13,8 @@ use crate::{Ctx, Items, Kind, Op};
 pub struct DocumentsList;
 
 impl Op for DocumentsList {
-    const NAME: OpName = OpName::DocumentsList;
+    const NAME: &'static str = "documents_list";
+    const SUMMARY: &'static str = "List working documents (ADRs, PRDs, architecture, research, workflow notes, guides, specs) across every project.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 
@@ -34,7 +35,8 @@ pub struct DocumentIdInput {
 pub struct DocumentsGet;
 
 impl Op for DocumentsGet {
-    const NAME: OpName = OpName::DocumentsGet;
+    const NAME: &'static str = "documents_get";
+    const SUMMARY: &'static str = "Get one document by document_id: either the internal id or its project key 'PREFIX-DOC-NNN' (e.g. 'BRUL-DOC-1').";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 
@@ -62,7 +64,7 @@ pub struct CreateInput {
     #[serde(default)]
     pub source_file: Option<String>,
     #[schemars(
-        description = crate::IDEMPOTENT_DESCRIPTION
+        description = xboct_log_core::IDEMPOTENT_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,
@@ -79,7 +81,9 @@ impl Op for DocumentsCreate {
         crate::key_for_input::<Self, _>(input, input.force)
     }
 
-    const NAME: OpName = OpName::DocumentsCreate;
+    const NAME: &'static str = "documents_create";
+
+    const SUMMARY: &'static str = "Create a document in a project with a kind and a Markdown body.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -136,7 +140,8 @@ pub struct UpdateInput {
 pub struct DocumentsUpdate;
 
 impl Op for DocumentsUpdate {
-    const NAME: OpName = OpName::DocumentsUpdate;
+    const NAME: &'static str = "documents_update";
+    const SUMMARY: &'static str = "Patch a document's kind, title, body, status or source_file.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -199,7 +204,9 @@ impl Op for DocumentsUpdate {
 pub struct DocumentsDelete;
 
 impl Op for DocumentsDelete {
-    const NAME: OpName = OpName::DocumentsDelete;
+    const NAME: &'static str = "documents_delete";
+    const SUMMARY: &'static str =
+        "Soft-delete a document by document_id (internal id or 'PREFIX-DOC-NNN' key).";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -230,7 +237,8 @@ impl Op for DocumentsDelete {
 pub struct DocumentsRestore;
 
 impl Op for DocumentsRestore {
-    const NAME: OpName = OpName::DocumentsRestore;
+    const NAME: &'static str = "documents_restore";
+    const SUMMARY: &'static str = "Restore a soft-deleted document by document_id (internal id or 'PREFIX-DOC-NNN' key) with its links and revisions.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -261,7 +269,8 @@ impl Op for DocumentsRestore {
 pub struct DocumentsRevisionsList;
 
 impl Op for DocumentsRevisionsList {
-    const NAME: OpName = OpName::DocumentsRevisionsList;
+    const NAME: &'static str = "documents_revisions_list";
+    const SUMMARY: &'static str = "List the earlier body texts of a document, newest first.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -291,7 +300,8 @@ pub struct PlanDocumentsListInput {
 pub struct PlansDocumentsList;
 
 impl Op for PlansDocumentsList {
-    const NAME: OpName = OpName::PlansDocumentsList;
+    const NAME: &'static str = "plans_documents_list";
+    const SUMMARY: &'static str = "List the documents linked to a plan.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 
@@ -318,7 +328,8 @@ pub struct PlanDocumentInput {
 pub struct PlansDocumentsLink;
 
 impl Op for PlansDocumentsLink {
-    const NAME: OpName = OpName::PlansDocumentsLink;
+    const NAME: &'static str = "plans_documents_link";
+    const SUMMARY: &'static str = "Link a document to a plan.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -354,7 +365,8 @@ impl Op for PlansDocumentsLink {
 pub struct PlansDocumentsUnlink;
 
 impl Op for PlansDocumentsUnlink {
-    const NAME: OpName = OpName::PlansDocumentsUnlink;
+    const NAME: &'static str = "plans_documents_unlink";
+    const SUMMARY: &'static str = "Remove a document link from a plan; the document stays.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;

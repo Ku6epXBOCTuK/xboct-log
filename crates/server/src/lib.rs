@@ -22,7 +22,7 @@ use rmcp::transport::streamable_http_server::{
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    APP_NAME, AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db, Events, OpName,
+    APP_NAME, AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db, Events,
     attachment_format, media::AttachmentKind as Kind, read_attachment_file,
     read_deleted_attachment_file, run_backup,
 };
@@ -139,7 +139,7 @@ async fn hook_endpoint(
         Err(error) => return error_response(&error),
     };
     let ctx = request_ctx(state, headers);
-    match dispatch(&ctx, OpName::Hook.as_str(), input).await {
+    match dispatch(&ctx, "hook", input).await {
         Ok(value) => ok_response(value),
         Err(error) => error_response(&error),
     }

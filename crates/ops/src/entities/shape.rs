@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
-use xboct_log_core::{DataShape, OpName, Result, data_shape};
+use xboct_log_core::{DataShape, Result, data_shape};
 
 use crate::{Ctx, Kind, Op};
 
@@ -11,7 +11,8 @@ pub struct ShapeInput {}
 pub struct DataShapeOp;
 
 impl Op for DataShapeOp {
-    const NAME: OpName = OpName::DataShape;
+    const NAME: &'static str = "data_shape";
+    const SUMMARY: &'static str = "Read the anonymized data shape: row counts, nulls, length buckets, code-defined values and relations.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = false;

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.cwd();
-const toolsDir = join(root, "crates/core/docs/tools");
+const toolsDir = join(root, "crates/ops/docs/tools");
 const rulesDir = join(root, "crates/core/docs/rules");
 const dirs = [toolsDir, rulesDir, join(root, "crates/server/docs")];
 const failed = [];
@@ -13,28 +13,11 @@ const files = dirs.flatMap((dir) =>
 		.map((entry) => join(dir, entry)),
 );
 
-const operations = [
-	...readFileSync(
-		join(root, "crates/core/src/common/op_name.rs"),
-		"utf8",
-	).matchAll(/^\s+\w+ => "([a-z0-9_]+)",/gm),
-].map((match) => match[1]);
-
 const documented = new Set(
 	files
 		.filter((file) => file.startsWith(toolsDir))
 		.map((file) => file.split(/[\\/]/).pop().replace(/\.md$/, "")),
 );
-
-for (const name of operations) {
-	if (!documented.has(name))
-		failed.push(`crates/core/docs/tools/${name}.md: missing`);
-}
-
-for (const name of documented) {
-	if (!operations.includes(name))
-		failed.push(`crates/core/docs/tools/${name}.md: no operation`);
-}
 
 const rules = new Set(
 	files
@@ -80,6 +63,21 @@ for (const dir of ["crates/core/src", "crates/ops/src", "crates/server/src"]) {
 				text: readFileSync(join(root, dir, entry), "utf8"),
 			});
 	}
+}
+
+for (const build of [
+	"crates/core/build.rs",
+	"crates/ops/build.rs",
+	"crates/server/build.rs",
+]) {
+	rust.push({
+		name: "build.rs",
+		text: readFileSync(join(root, build), "utf8"),
+	});
+}
+for (const file of rust) {
+	for (const match of file.text.matchAll(/rule\("([a-z0-9-]+)"\)/g))
+		record(match[1], file.name);
 }
 
 const rustText = rust.map((file) => file.text).join("\n");

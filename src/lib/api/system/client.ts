@@ -46,7 +46,7 @@ export const client = createClient<paths>({
 });
 
 type PathName<P> = P extends `/api/${infer Name}` ? Name : never;
-type ApiOp = PathName<keyof paths> & components["schemas"]["OpName"];
+type ApiOp = PathName<keyof paths>;
 
 export function apiPath<K extends ApiOp>(op: K): `/api/${K}` {
 	return `/api/${op}`;

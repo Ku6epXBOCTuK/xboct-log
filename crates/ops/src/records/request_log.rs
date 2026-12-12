@@ -6,7 +6,7 @@ use xboct_log_core::{
     validate_offset,
 };
 
-use crate::{Ctx, Kind, Op, OpName};
+use crate::{Ctx, Kind, Op};
 
 const EXPORT_DEFAULT_LIMIT: i64 = 10_000;
 const EXPORT_MAX_LIMIT: i64 = 10_000;
@@ -125,7 +125,9 @@ impl RequestLogExportInput {
 pub struct RequestLogList;
 
 impl Op for RequestLogList {
-    const NAME: OpName = OpName::RequestLogList;
+    const NAME: &'static str = "request_log_list";
+    const SUMMARY: &'static str =
+        "Read the log of MCP tool calls, kept for analysing how agents use the tracker.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -144,7 +146,9 @@ impl Op for RequestLogList {
 pub struct RequestLogExport;
 
 impl Op for RequestLogExport {
-    const NAME: OpName = OpName::RequestLogExport;
+    const NAME: &'static str = "request_log_export";
+    const SUMMARY: &'static str =
+        "Export the MCP tool-call log as newline-delimited JSON, one call per line, oldest first.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;

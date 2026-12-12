@@ -243,7 +243,12 @@ async fn searches_activity_by_source_op_entity_and_project() {
     assert_eq!(page["items"].as_array().map(Vec::len), Some(1));
     assert_eq!(
         page["ops"],
-        json!(["projects_update", "tasks_create", "tasks_update"])
+        json!([
+            "projects_update",
+            "tasks_create",
+            "tasks_update",
+            "tasks_update_legacy"
+        ])
     );
 
     let unfiltered = jsonv(search_activity(&db, &search(json!({}))).await.expect("all"));

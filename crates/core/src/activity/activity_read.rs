@@ -5,7 +5,7 @@ use serde_json::Value;
 use sqlx::{QueryBuilder, Sqlite};
 
 use crate::{
-    ActivitySource, DEFAULT_LIMIT, Db, MAX_LIMIT, OpName, ProjectId, Result, validate_limit,
+    ActivitySource, DEFAULT_LIMIT, Db, MAX_LIMIT, ProjectId, Result, validate_limit,
     validate_offset,
 };
 
@@ -41,7 +41,7 @@ pub struct ActivitySearch {
     pub source: Option<ActivitySource>,
     #[schemars(description = "Operation name, for example tasks_update.")]
     #[serde(default)]
-    pub op: Option<OpName>,
+    pub op: Option<String>,
     #[schemars(description = "Entity type of the changed object.")]
     #[serde(default)]
     pub entity: Option<ActivityEntity>,
@@ -241,16 +241,9 @@ pub async fn search_activity(db: &Db, search: &ActivitySearch) -> Result<Activit
         })
         .collect();
 
-    let mut ops_query =
-        QueryBuilder::<Sqlite>::new("SELECT DISTINCT op FROM activity WHERE op IN (");
-    {
-        let mut names = ops_query.separated(", ");
-        for name in OpName::ALL {
-            names.push_bind(name.as_str());
-        }
-        names.push_unseparated(") ORDER BY op");
-    }
-    let ops: Vec<String> = ops_query.build_query_scalar().fetch_all(db.pool()).await?;
+    let ops: Vec<String> = sqlx::query_scalar("SELECT DISTINCT op FROM activity ORDER BY op")
+        .fetch_all(db.pool())
+        .await?;
     Ok(ActivityPage { items, total, ops })
 }
 

@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 
 use serde::Deserialize;
 use xboct_log_core::{
-    ActivityPage, ActivitySearch, HistoryPage, OpName, Result, TaskKey, list_activity,
+    ActivityPage, ActivitySearch, AppError, HistoryPage, Result, TaskKey, list_activity,
     resolve_task_id, search_activity, validate_activity_search,
 };
 
@@ -19,7 +19,9 @@ pub struct HistoryInput {
 pub struct TasksHistory;
 
 impl Op for TasksHistory {
-    const NAME: OpName = OpName::TasksHistory;
+    const NAME: &'static str = "tasks_history";
+    const SUMMARY: &'static str =
+        "Show the change log of one task: time, source, client and touched fields.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -38,7 +40,9 @@ impl Op for TasksHistory {
 pub struct ActivitiesList;
 
 impl Op for ActivitiesList {
-    const NAME: OpName = OpName::ActivityList;
+    const NAME: &'static str = "activity_list";
+    const SUMMARY: &'static str =
+        "Read the interaction log of the whole backlog with filters and pagination.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -46,9 +50,16 @@ impl Op for ActivitiesList {
     type Output = ActivityPage;
 
     async fn run(ctx: &Ctx, input: Self::Input) -> Result<crate::Change<Self::Output>> {
+        if let Some(name) = &input.op
+            && !crate::registry::has_operation(name)
+        {
+            return Err(AppError::validation(format!("unknown operation {name}")));
+        }
         crate::plain(async {
             validate_activity_search(&input)?;
-            search_activity(&ctx.db, &input).await
+            let mut page = search_activity(&ctx.db, &input).await?;
+            page.ops.retain(|name| crate::registry::has_operation(name));
+            Ok(page)
         })
         .await
     }

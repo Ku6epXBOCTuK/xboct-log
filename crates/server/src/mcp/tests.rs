@@ -3,7 +3,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use serde_json::Map;
 use tower::ServiceExt;
-use xboct_log_core::{Config, Events, OpName};
+use xboct_log_core::{Config, Events};
 
 async fn backlog() -> Backlog {
     let db = Db::open(":memory:").await.unwrap();
@@ -289,14 +289,15 @@ async fn tool_description_and_call_reach_rare_tools() {
 }
 
 #[test]
-fn lists_the_operation_names_in_the_activity_filter() {
+fn publishes_the_operation_filter_as_a_string() {
     let (input, _) = tool_schema("activity_list").expect("activity_list schema");
     let op = xboct_log_ops::schema::deref(&input["properties"]["op"], &input);
-    let names: Vec<String> = OpName::ALL
-        .iter()
-        .map(|name| name.as_str().to_string())
-        .collect();
-    assert_eq!(op["enum"], json!(names));
+    assert_eq!(op["type"], json!(["string", "null"]));
+    assert!(
+        op["description"]
+            .as_str()
+            .is_some_and(|text| text.contains("tasks_update"))
+    );
 }
 
 #[test]

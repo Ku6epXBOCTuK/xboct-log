@@ -11,14 +11,15 @@ pub struct CreateManyInput {
     )]
     pub items: Vec<NewTask>,
     #[schemars(
-        description = crate::IDEMPOTENT_TASK_DESCRIPTION
+        description = xboct_log_core::IDEMPOTENT_TASK_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,
 }
 
 impl Op for TasksCreateMany {
-    const NAME: OpName = OpName::TasksCreateMany;
+    const NAME: &'static str = "tasks_create_many";
+    const SUMMARY: &'static str = "Create several tasks in one call.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -79,7 +80,8 @@ pub struct UpdateManyInput {
 }
 
 impl Op for TasksUpdateMany {
-    const NAME: OpName = OpName::TasksUpdateMany;
+    const NAME: &'static str = "tasks_update_many";
+    const SUMMARY: &'static str = "Update several tasks in one call.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -129,7 +131,8 @@ pub struct CloseManyInput {
 }
 
 impl Op for TasksCloseMany {
-    const NAME: OpName = OpName::TasksCloseMany;
+    const NAME: &'static str = "tasks_close_many";
+    const SUMMARY: &'static str = "Close several tasks in one call.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;

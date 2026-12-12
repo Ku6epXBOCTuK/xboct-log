@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    AssigneeName, AssigneeRecord, OpName, Result, create_assignee, delete_assignee, list_assignees,
+    AssigneeName, AssigneeRecord, Result, create_assignee, delete_assignee, list_assignees,
     rename_assignee,
 };
 
@@ -10,7 +10,9 @@ use crate::{Ctx, EmptyInput, Items, Kind, Op};
 pub struct AssigneesList;
 
 impl Op for AssigneesList {
-    const NAME: OpName = OpName::AssigneesList;
+    const NAME: &'static str = "assignees_list";
+    const SUMMARY: &'static str =
+        "List every assignee in the dictionary with the number of tasks assigned to each.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -36,7 +38,8 @@ pub struct CreateInput {
 pub struct AssigneesCreate;
 
 impl Op for AssigneesCreate {
-    const NAME: OpName = OpName::AssigneesCreate;
+    const NAME: &'static str = "assignees_create";
+    const SUMMARY: &'static str = "Add a person to the assignees dictionary. Name matching is case-insensitive; the original case is kept.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -59,7 +62,9 @@ pub struct RenameInput {
 pub struct AssigneesRename;
 
 impl Op for AssigneesRename {
-    const NAME: OpName = OpName::AssigneesRename;
+    const NAME: &'static str = "assignees_rename";
+    const SUMMARY: &'static str =
+        "Rename an assignee everywhere: assigned tasks follow the new name.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -86,7 +91,9 @@ pub struct DeleteOutput {
 pub struct AssigneesDelete;
 
 impl Op for AssigneesDelete {
-    const NAME: OpName = OpName::AssigneesDelete;
+    const NAME: &'static str = "assignees_delete";
+    const SUMMARY: &'static str =
+        "Delete an assignee from the dictionary; tasks that carry it become unassigned.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;

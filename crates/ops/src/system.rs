@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::Serialize;
-use xboct_log_core::{APP_NAME, OpName, Result};
+use xboct_log_core::{APP_NAME, Result};
 
 use crate::{Ctx, EmptyInput, Kind};
 
@@ -16,7 +16,8 @@ pub struct Health {
 pub struct HealthOp;
 
 impl crate::Op for HealthOp {
-    const NAME: OpName = OpName::Health;
+    const NAME: &'static str = "health";
+    const SUMMARY: &'static str = "Report the app name, version and instance id.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = false;
 

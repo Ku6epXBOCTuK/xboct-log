@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    BackupKind, OpName, RestoreOutcome, Result, SnapshotInfo, inspect_snapshot, list_backups,
+    BackupKind, RestoreOutcome, Result, SnapshotInfo, inspect_snapshot, list_backups,
     resolve_backup, restore_backup, run_backup,
 };
 
@@ -31,7 +31,8 @@ pub struct BackupList {
 pub struct BackupCreate;
 
 impl crate::Op for BackupCreate {
-    const NAME: OpName = OpName::BackupCreate;
+    const NAME: &'static str = "backup_create";
+    const SUMMARY: &'static str = "Create a manual backup of the database.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -58,7 +59,8 @@ impl crate::Op for BackupCreate {
 pub struct BackupListOp;
 
 impl crate::Op for BackupListOp {
-    const NAME: OpName = OpName::BackupList;
+    const NAME: &'static str = "backup_list";
+    const SUMMARY: &'static str = "List the existing database backups: the auto snapshots taken before MCP writes, the daily and weekly copies and the manual ones.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -79,7 +81,9 @@ impl crate::Op for BackupListOp {
 pub struct BackupsInspect;
 
 impl crate::Op for BackupsInspect {
-    const NAME: OpName = OpName::BackupsInspect;
+    const NAME: &'static str = "backups_inspect";
+    const SUMMARY: &'static str =
+        "Check a backup before restoring it: header, integrity and contents.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = false;
     const LAZY: bool = true;
@@ -99,7 +103,8 @@ impl crate::Op for BackupsInspect {
 pub struct BackupsRestore;
 
 impl crate::Op for BackupsRestore {
-    const NAME: OpName = OpName::BackupsRestore;
+    const NAME: &'static str = "backups_restore";
+    const SUMMARY: &'static str = "Replace the whole database with the chosen backup.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = false;
     const LAZY: bool = true;

@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 use xboct_log_core::{
-    AppError, ClosedReason, Entity, OpName, Result, TaskKey, close_task_detailed, project_by_repo,
+    AppError, ClosedReason, Entity, Result, TaskKey, close_task_detailed, project_by_repo,
     require_repo, warnings_for,
 };
 
@@ -32,7 +32,8 @@ pub struct HookCloseInput {
 }
 
 impl Op for HookClose {
-    const NAME: OpName = OpName::Hook;
+    const NAME: &'static str = "hook";
+    const SUMMARY: &'static str = "Close tasks found by repository from a hook payload.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = false;
     const WEBHOOK: bool = true;
@@ -81,8 +82,7 @@ impl Op for HookClose {
                             let warnings = warnings_for(&ctx.db, &outcome.task).await?;
                             items.push(update_item(index, &id, outcome, warnings));
                         }
-                        Err(error) => items.push(batch_error(index, Some(&id), &error)),
-                    }
+                        Err(error) => items.push(batch_error(index, Some(&id), &error))}
                 }
                 Ok(summary(items))
             },

@@ -78,10 +78,17 @@ pub fn write_docs(path: &Path, bodies: &[(&str, String)], consts: &[(&str, Strin
     for (name, text) in consts {
         writeln!(code, "pub const {name}: &str = {:?};", text.as_str()).unwrap();
     }
-    code.push_str("pub fn body(name: &str) -> &'static str {\n    match name {\n");
-    for (name, text) in bodies {
-        writeln!(code, "        {:?} => {:?},", name, text.as_str()).unwrap();
+    code.push_str("pub const NAMES: &[&str] = &[\n");
+    for (name, _) in bodies {
+        writeln!(code, "    {:?},", name).unwrap();
     }
-    code.push_str("        _ => panic!(\"unknown tool documentation\"),\n    }\n}\n");
+    code.push_str("];\n");
+    if !bodies.is_empty() {
+        code.push_str("pub fn body(name: &str) -> &'static str {\n    match name {\n");
+        for (name, text) in bodies {
+            writeln!(code, "        {:?} => {:?},", name, text.as_str()).unwrap();
+        }
+        code.push_str("        _ => panic!(\"unknown tool documentation\"),\n    }\n}\n");
+    }
     fs::write(path, code).unwrap_or_else(|error| panic!("cannot write {}: {error}", path.display()));
 }

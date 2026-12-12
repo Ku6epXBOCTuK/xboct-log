@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use xboct_log_core::{ActivitySource, AppErrorKind, Config, Db, Entity, Events, OpName};
-use xboct_log_ops::{Ctx, Kind, dispatch, metadata};
+use xboct_log_core::{ActivitySource, AppErrorKind, Config, Db, Entity, Events};
+use xboct_log_ops::{Ctx, dispatch, metadata};
 
 async fn context() -> Ctx {
     let db = Db::open(":memory:").await.unwrap();

@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    IdempotencyKey, OneOrList, OpName, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId, PlanOrder,
+    IdempotencyKey, OneOrList, Plan, PlanIdRef, PlanItem, PlanNote, PlanNoteId, PlanOrder,
     PlanPatch, PlanStatus, PlanWithCounts, Result, TaskKey, TaskList, TaskListEntry, TextRevision,
     add_plan_items, add_plan_note, create_plan, delete_plan, delete_plan_note, edit_plan_note,
     get_task, list_deleted_plan_notes, list_deleted_plans, list_plan_note_revisions,
@@ -33,7 +33,8 @@ pub struct PlansListInput {
 pub struct PlansList;
 
 impl Op for PlansList {
-    const NAME: OpName = OpName::PlansList;
+    const NAME: &'static str = "plans_list";
+    const SUMMARY: &'static str = "List all plans across every project: a plan has no project_id and its items may come from any project.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 
@@ -90,7 +91,8 @@ pub struct PlanIdInput {
 pub struct PlansGet;
 
 impl Op for PlansGet {
-    const NAME: OpName = OpName::PlansGet;
+    const NAME: &'static str = "plans_get";
+    const SUMMARY: &'static str = "Get one plan by plan_id (short key 'PL-1' or UUID) with tasks_count and closed_tasks_count.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 
@@ -117,7 +119,7 @@ pub struct CreateInput {
     #[serde(default)]
     pub status: Option<PlanStatus>,
     #[schemars(
-        description = crate::IDEMPOTENT_DESCRIPTION
+        description = xboct_log_core::IDEMPOTENT_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,
@@ -134,7 +136,9 @@ impl Op for PlansCreate {
         crate::key_for_input::<Self, _>(input, input.force)
     }
 
-    const NAME: OpName = OpName::PlansCreate;
+    const NAME: &'static str = "plans_create";
+
+    const SUMMARY: &'static str = "Create a global plan.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 
@@ -192,7 +196,8 @@ pub struct UpdateInput {
 pub struct PlansUpdate;
 
 impl Op for PlansUpdate {
-    const NAME: OpName = OpName::PlansUpdate;
+    const NAME: &'static str = "plans_update";
+    const SUMMARY: &'static str = "Patch a plan's key, name, description or status.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 
@@ -242,7 +247,8 @@ impl Op for PlansUpdate {
 pub struct PlansDelete;
 
 impl Op for PlansDelete {
-    const NAME: OpName = OpName::PlansDelete;
+    const NAME: &'static str = "plans_delete";
+    const SUMMARY: &'static str = "Soft-delete a plan by plan_id (short key 'PL-1' or UUID).";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -273,7 +279,8 @@ impl Op for PlansDelete {
 pub struct PlansRestore;
 
 impl Op for PlansRestore {
-    const NAME: OpName = OpName::PlansRestore;
+    const NAME: &'static str = "plans_restore";
+    const SUMMARY: &'static str = "Restore a soft-deleted plan by plan_id (short key 'PL-1' or UUID) with all its items, positions, notes and document links.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -322,7 +329,9 @@ pub struct ItemsInput {
 pub struct PlansItemsAdd;
 
 impl Op for PlansItemsAdd {
-    const NAME: OpName = OpName::PlansItemsAdd;
+    const NAME: &'static str = "plans_items_add";
+    const SUMMARY: &'static str =
+        "Add tasks or epics as plan roots in one call; returns all plan members.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 
@@ -376,7 +385,9 @@ pub struct PlanItemsListInput {
 pub struct PlansItemsList;
 
 impl Op for PlansItemsList {
-    const NAME: OpName = OpName::PlansItemsList;
+    const NAME: &'static str = "plans_items_list";
+    const SUMMARY: &'static str =
+        "List plan members in execution order, with epics and closed tasks hidden by default.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 
@@ -428,7 +439,8 @@ impl Op for PlansItemsList {
 pub struct PlansItemsRemove;
 
 impl Op for PlansItemsRemove {
-    const NAME: OpName = OpName::PlansItemsRemove;
+    const NAME: &'static str = "plans_items_remove";
+    const SUMMARY: &'static str = "Remove one root task or epic from a plan by plan_id (short key 'PL-1' or UUID) and task_id.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 
@@ -475,7 +487,9 @@ pub struct ReorderInput {
 pub struct PlansReorder;
 
 impl Op for PlansReorder {
-    const NAME: OpName = OpName::PlansReorder;
+    const NAME: &'static str = "plans_reorder";
+    const SUMMARY: &'static str =
+        "Set the order of all plan members; task_ids lists every member once.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 
@@ -510,7 +524,9 @@ impl Op for PlansReorder {
 pub struct PlansNotesList;
 
 impl Op for PlansNotesList {
-    const NAME: OpName = OpName::PlansNotesList;
+    const NAME: &'static str = "plans_notes_list";
+    const SUMMARY: &'static str =
+        "List the notes of one plan, oldest first; deleted notes are hidden.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
 

@@ -11,7 +11,8 @@ pub struct CloseInput {
 }
 
 impl Op for TasksClose {
-    const NAME: OpName = OpName::TasksClose;
+    const NAME: &'static str = "tasks_close";
+    const SUMMARY: &'static str = "Close a task by task_id with a reason: 'fixed' -> done, 'wontfix' | 'obsolete' | 'duplicate' | 'not-reproduced' -> cancelled.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
 
@@ -51,7 +52,8 @@ pub struct DeleteInput {
 }
 
 impl Op for TasksDelete {
-    const NAME: OpName = OpName::TasksDelete;
+    const NAME: &'static str = "tasks_delete";
+    const SUMMARY: &'static str = "Soft-delete a task by task_id.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -83,7 +85,8 @@ impl Op for TasksDelete {
 pub struct TasksRestore;
 
 impl Op for TasksRestore {
-    const NAME: OpName = OpName::TasksRestore;
+    const NAME: &'static str = "tasks_restore";
+    const SUMMARY: &'static str = "Restore a soft-deleted task by task_id: clears deleted_at and the task is back on the board.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -119,7 +122,9 @@ pub struct MoveInput {
 }
 
 impl Op for TasksMove {
-    const NAME: OpName = OpName::TasksMove;
+    const NAME: &'static str = "tasks_move";
+    const SUMMARY: &'static str =
+        "Move a task to another project: project_id is the destination project.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;

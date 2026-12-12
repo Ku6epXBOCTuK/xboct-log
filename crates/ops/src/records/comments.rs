@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
-use xboct_log_core::{Comment, CommentId, IdempotencyKey, OpName, Result, TaskKey};
+use xboct_log_core::{Comment, CommentId, IdempotencyKey, Result, TaskKey};
 
 use crate::{Ctx, Kind, Op};
 
@@ -20,7 +20,8 @@ pub struct CommentList {
 pub struct CommentsList;
 
 impl Op for CommentsList {
-    const NAME: OpName = OpName::TasksCommentsList;
+    const NAME: &'static str = "tasks_comments_list";
+    const SUMMARY: &'static str = "List the comments of a task, oldest first.";
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -46,11 +47,11 @@ impl Op for CommentsList {
 pub struct AddInput {
     pub task_id: TaskKey,
     #[schemars(
-        description = crate::COMMENT_BODY_DESCRIPTION
+        description = xboct_log_core::COMMENT_BODY_DESCRIPTION
     )]
     pub body: String,
     #[schemars(
-        description = crate::IDEMPOTENT_DESCRIPTION
+        description = xboct_log_core::IDEMPOTENT_DESCRIPTION
     )]
     #[serde(default)]
     pub force: bool,
@@ -67,7 +68,9 @@ impl Op for CommentsAdd {
         crate::key_for_input::<Self, _>(input, input.force)
     }
 
-    const NAME: OpName = OpName::TasksCommentsAdd;
+    const NAME: &'static str = "tasks_comments_add";
+
+    const SUMMARY: &'static str = "Add a comment to a task.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -98,7 +101,7 @@ pub struct EditInput {
     #[schemars(description = "The `id` of a comment from tasks_comments_list.")]
     pub comment_id: CommentId,
     #[schemars(
-        description = crate::COMMENT_BODY_DESCRIPTION
+        description = xboct_log_core::COMMENT_BODY_DESCRIPTION
     )]
     pub body: String,
 }
@@ -106,7 +109,8 @@ pub struct EditInput {
 pub struct CommentsEdit;
 
 impl Op for CommentsEdit {
-    const NAME: OpName = OpName::TasksCommentsEdit;
+    const NAME: &'static str = "tasks_comments_edit";
+    const SUMMARY: &'static str = "Edit the text of a comment by comment_id, the `id` field of an item from tasks_comments_list.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -141,7 +145,9 @@ pub struct DeleteInput {
 pub struct CommentsDelete;
 
 impl Op for CommentsDelete {
-    const NAME: OpName = OpName::TasksCommentsDelete;
+    const NAME: &'static str = "tasks_comments_delete";
+    const SUMMARY: &'static str =
+        "Soft-delete a comment by comment_id, the `id` field of an item from tasks_comments_list.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;

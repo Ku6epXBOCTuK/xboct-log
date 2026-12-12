@@ -4,7 +4,7 @@ use super::*;
 #[serde(deny_unknown_fields)]
 pub struct LinkInput {
     #[schemars(
-        description = crate::TASK_ID_SOURCE
+        description = xboct_log_core::TASK_ID_SOURCE
     )]
     pub task_id: TaskKey,
     #[schemars(
@@ -12,7 +12,7 @@ pub struct LinkInput {
     )]
     pub link_type: LinkKindInput,
     #[schemars(
-        description = crate::TASK_ID_TARGET
+        description = xboct_log_core::TASK_ID_TARGET
     )]
     pub target: TaskKey,
 }
@@ -21,11 +21,11 @@ pub struct LinkInput {
 #[serde(deny_unknown_fields)]
 pub struct BlockerInput {
     #[schemars(
-        description = crate::TASK_ID_BLOCKED
+        description = xboct_log_core::TASK_ID_BLOCKED
     )]
     pub task_id: TaskKey,
     #[schemars(
-        description = crate::TASK_ID_BLOCKING
+        description = xboct_log_core::TASK_ID_BLOCKING
     )]
     pub blocked_by: TaskKey,
 }
@@ -41,7 +41,8 @@ fn linked_output(task: Task, changes: Vec<Change>, released: Vec<ReleasedLink>) 
 pub struct TasksAddLink;
 
 impl Op for TasksAddLink {
-    const NAME: OpName = OpName::TasksAddLink;
+    const NAME: &'static str = "tasks_add_link";
+    const SUMMARY: &'static str = "Add a typed link between two tasks.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -96,7 +97,8 @@ impl Op for TasksAddLink {
 pub struct TasksRemoveLink;
 
 impl Op for TasksRemoveLink {
-    const NAME: OpName = OpName::TasksRemoveLink;
+    const NAME: &'static str = "tasks_remove_link";
+    const SUMMARY: &'static str = "Remove a relates_to or duplicates link between two tasks.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -151,7 +153,8 @@ impl Op for TasksRemoveLink {
 pub struct TasksAddBlocker;
 
 impl Op for TasksAddBlocker {
-    const NAME: OpName = OpName::TasksAddBlocker;
+    const NAME: &'static str = "tasks_add_blocker";
+    const SUMMARY: &'static str = "Link two tasks: the task `task_id` becomes blocked by the task `blocked_by` (that is the blocker).";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
@@ -198,7 +201,8 @@ impl Op for TasksAddBlocker {
 pub struct TasksRemoveBlocker;
 
 impl Op for TasksRemoveBlocker {
-    const NAME: OpName = OpName::TasksRemoveBlocker;
+    const NAME: &'static str = "tasks_remove_blocker";
+    const SUMMARY: &'static str = "Remove a blocking link that was recorded by mistake: the task `task_id` is no longer blocked by the task `blocked_by`.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
