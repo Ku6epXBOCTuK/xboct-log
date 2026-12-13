@@ -41,6 +41,7 @@ export function createPlanStore(
 		creating: false,
 		createFailed: false,
 		openFailed: false,
+		hiddenPlan: null,
 		statusSaving: false,
 		statusWrite: null,
 		itemFailed: false,
@@ -235,6 +236,9 @@ export function createPlanStore(
 		get openFailed() {
 			return state.openFailed;
 		},
+		get hiddenPlan() {
+			return state.hiddenPlan;
+		},
 		get fieldSaving() {
 			return state.fieldSaving;
 		},
@@ -264,6 +268,9 @@ export function createPlanStore(
 			view.current.selectedId = id;
 		},
 		clearDetail: detailStore.clearDetail,
+		dismissHiddenPlan() {
+			state.hiddenPlan = null;
+		},
 		setDragKey(id: string | null) {
 			state.dragKey = id;
 		},

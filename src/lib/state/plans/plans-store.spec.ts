@@ -215,8 +215,13 @@ describe("plan store mutations", () => {
 		});
 		expect(store.detail?.status).toBe("done");
 		expect(store.detail?.updated_at).toBe("2026-02-02T00:00:00.000Z");
-		expect(store.plans[0]?.status).toBe("done");
-		expect(store.plans[0]?.tasks_count).toBe(2);
+		expect(store.plans).toHaveLength(0);
+		expect(store.activeId).toBe("PL-1");
+		expect(store.hiddenPlan).toEqual({
+			planId: "PL-1",
+			planName: "PL-1",
+			group: "closed",
+		});
 		expect(onMutate).toHaveBeenCalledTimes(1);
 		expect(getPlans).not.toHaveBeenCalled();
 	});
@@ -357,6 +362,42 @@ describe("plan store mutations", () => {
 		expect(onMutate).toHaveBeenCalledTimes(1);
 	});
 
+	it("returns a plan to the list when its status matches the filter again", async () => {
+		const store = await loaded();
+		updatePlan.mockResolvedValue(
+			plan("PL-1", {
+				status: "done",
+				updated_at: "2026-02-02T00:00:00.000Z",
+			}),
+		);
+
+		await store.changeStatus("done", DATE);
+
+		expect(store.plans).toHaveLength(0);
+
+		updatePlan.mockResolvedValue(
+			plan("PL-1", {
+				status: "active",
+				updated_at: "2026-03-03T00:00:00.000Z",
+			}),
+		);
+
+		await store.changeStatus("active", "2026-02-02T00:00:00.000Z");
+
+		expect(store.plans.map((item) => item.id)).toEqual(["PL-1"]);
+		expect(store.hiddenPlan).toBeNull();
+	});
+
+	it("restores a plan into the list only when its status matches the filter", async () => {
+		const store = await loaded();
+		restorePlan.mockResolvedValue(plan("PL-9", { status: "done" }));
+
+		await store.restore("PL-9");
+
+		expect(store.plans.map((item) => item.id)).toEqual(["PL-1"]);
+		expect(store.hiddenPlan?.group).toBe("closed");
+	});
+
 	it("a detail read that resolves after a save cannot overwrite the saved name", async () => {
 		const store = await loaded();
 		let resolvePlan!: (value: PlanWithCounts) => void;
@@ -376,7 +417,7 @@ describe("plan store mutations", () => {
 		expect(store.plans[0]?.name).toBe("Renamed");
 	});
 
-	it("creates a plan with zero counts in the chosen group", async () => {
+	it("keeps the filter and opens a created plan from another group", async () => {
 		const onMutate = vi.fn();
 		const store = await loaded(onMutate);
 		createPlan.mockResolvedValue(
@@ -386,14 +427,45 @@ describe("plan store mutations", () => {
 		await store.create("Alpha", "done");
 
 		expect(createPlan).toHaveBeenCalledWith({ name: "Alpha", status: "done" });
-		expect(store.statusFilter).toBe("closed");
-		expect(store.plans.find((item) => item.id === "PL-2")?.tasks_count).toBe(0);
+		expect(store.statusFilter).toBe("active");
+		expect(store.detail?.tasks_count).toBe(0);
+		expect(store.plans.map((item) => item.id)).toEqual(["PL-1"]);
 		expect(store.activeId).toBe("PL-2");
+		expect(store.hiddenPlan).toEqual({
+			planId: "PL-2",
+			planName: "Alpha",
+			group: "closed",
+		});
 		expect(onMutate).toHaveBeenCalledTimes(1);
 		expect(getPlans).not.toHaveBeenCalled();
 	});
 
-	it("opens a plan in the matching group without reloading the list", async () => {
+	it("adds a created plan to the list when its status matches the filter", async () => {
+		const store = await loaded();
+		createPlan.mockResolvedValue(plan("PL-2", { name: "Zulu" }));
+
+		await store.create("Zulu", "backlog");
+
+		expect(store.statusFilter).toBe("active");
+		expect(store.plans.map((item) => item.id)).toEqual(["PL-1", "PL-2"]);
+		expect(store.hiddenPlan).toBeNull();
+	});
+
+	it("keeps the All filter and shows a created plan in it", async () => {
+		const store = await loaded();
+		await store.setStatusFilter("all");
+		createPlan.mockResolvedValue(
+			plan("PL-2", { name: "Zulu", status: "done" }),
+		);
+
+		await store.create("Zulu", "done");
+
+		expect(store.statusFilter).toBe("all");
+		expect(store.plans.map((item) => item.id)).toContain("PL-2");
+		expect(store.hiddenPlan).toBeNull();
+	});
+
+	it("opens a plan from another group without switching the filter", async () => {
 		const onMutate = vi.fn();
 		const store = await loaded(onMutate);
 		getPlan.mockResolvedValue(
@@ -404,11 +476,35 @@ describe("plan store mutations", () => {
 
 		await store.open("PL-2");
 
-		expect(store.statusFilter).toBe("closed");
-		expect(store.plans.find((item) => item.id === "PL-2")?.tasks_count).toBe(3);
+		expect(store.statusFilter).toBe("active");
+		expect(store.detail?.tasks_count).toBe(3);
+		expect(store.plans.map((item) => item.id)).toEqual(["PL-1"]);
 		expect(store.activeId).toBe("PL-2");
+		expect(store.hiddenPlan).toEqual({
+			planId: "PL-2",
+			planName: "Beta",
+			group: "closed",
+		});
 		expect(onMutate).toHaveBeenCalledTimes(1);
 		expect(getPlans).not.toHaveBeenCalled();
+	});
+
+	it("clears the notice when its group is selected or it is dismissed", async () => {
+		const store = await loaded();
+		createPlan.mockResolvedValue(
+			plan("PL-2", { name: "Alpha", status: "done" }),
+		);
+
+		await store.create("Alpha", "done");
+		await store.setStatusFilter("closed");
+
+		expect(store.hiddenPlan).toBeNull();
+
+		await store.setStatusFilter("active");
+		await store.create("Alpha", "done");
+		expect(store.hiddenPlan).not.toBeNull();
+		store.dismissHiddenPlan();
+		expect(store.hiddenPlan).toBeNull();
 	});
 
 	it("applies note and document responses and reports both mutations", async () => {

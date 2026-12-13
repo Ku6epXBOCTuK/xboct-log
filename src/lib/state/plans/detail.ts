@@ -17,7 +17,13 @@ import {
 	versionedWrite,
 	type WriteResult,
 } from "#lib/state/versioned-write.ts";
-import { listedPlan, withCounts } from "./helpers.ts";
+import {
+	hiddenPlanFor,
+	listedPlan,
+	matchesStatusFilter,
+	sortPlanIds,
+	withCounts,
+} from "./helpers.ts";
 import type { PlanData, PlanField, PlansState } from "./types.ts";
 
 const ZERO_COUNTS = {
@@ -146,7 +152,18 @@ export function createPlanDetail(
 		try {
 			const result = await patchPlan(id, { status }, version);
 			if (result.kind === "ok") {
-				store.plans.put(withCounts(result.value, ZERO_COUNTS));
+				const updated = withCounts(result.value, ZERO_COUNTS);
+				store.plans.put(updated);
+				if (matchesStatusFilter(updated, view.current.statusFilter)) {
+					if (!store.listIds.value.includes(id))
+						store.listIds.set(
+							sortPlanIds([...store.listIds.value, id], store.plans),
+						);
+					if (state.hiddenPlan?.planId === id) state.hiddenPlan = null;
+				} else {
+					store.listIds.set(store.listIds.value.filter((item) => item !== id));
+					state.hiddenPlan = hiddenPlanFor(updated, view.current.statusFilter);
+				}
 				onMutate?.();
 			} else {
 				state.statusWrite = result.kind;
@@ -217,6 +234,7 @@ export function createPlanDetail(
 			if (result.kind === "ok") {
 				resetEdit();
 				store.plans.put(withCounts(result.value, ZERO_COUNTS));
+				store.listIds.set(sortPlanIds(store.listIds.value, store.plans));
 				onMutate?.();
 			} else if (result.kind === "stale") {
 				state.fieldEdit = { ...edit, version: result.value.updated_at };

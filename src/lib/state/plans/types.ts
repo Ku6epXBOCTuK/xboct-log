@@ -15,6 +15,14 @@ import type { Task } from "#lib/types.ts";
 
 export type PlanStatusFilter = "all" | "active" | "closed";
 
+export type PlanStatusGroup = Exclude<PlanStatusFilter, "all">;
+
+export interface HiddenPlanNotice {
+	planId: string;
+	planName: string;
+	group: PlanStatusGroup;
+}
+
 export type PlanField = "key" | "name" | "description";
 
 export interface PlanFieldEdit {
@@ -62,6 +70,7 @@ export interface PlansState {
 	creating: boolean;
 	createFailed: boolean;
 	openFailed: boolean;
+	hiddenPlan: HiddenPlanNotice | null;
 	statusSaving: boolean;
 	statusWrite: WriteFailure | null;
 	itemFailed: boolean;

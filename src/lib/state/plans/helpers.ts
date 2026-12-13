@@ -1,7 +1,9 @@
 import type { Plan, PlanStatus, PlanWithCounts } from "#lib/api/plans/plans.ts";
-import type { PlanStatusFilter } from "./types.ts";
-
-export type PlanStatusGroup = Exclude<PlanStatusFilter, "all">;
+import type {
+	HiddenPlanNotice,
+	PlanStatusFilter,
+	PlanStatusGroup,
+} from "./types.ts";
 
 export const FILTER_STATUSES: Record<
 	PlanStatusFilter,
@@ -19,6 +21,40 @@ export function filterOf(status: PlanStatus): PlanStatusGroup {
 		if (FILTER_STATUSES[group]?.includes(status) === true) return group;
 	}
 	throw new Error(`Unknown plan status: ${status}`);
+}
+
+export function matchesStatusFilter(
+	plan: Plan | PlanWithCounts,
+	filter: PlanStatusFilter,
+): boolean {
+	return (
+		filter === "all" ||
+		(FILTER_STATUSES[filter]?.includes(plan.status) ?? false)
+	);
+}
+
+export function hiddenPlanFor(
+	plan: Plan | PlanWithCounts,
+	filter: PlanStatusFilter,
+): HiddenPlanNotice | null {
+	if (matchesStatusFilter(plan, filter)) return null;
+	return {
+		planId: plan.id,
+		planName: plan.name,
+		group: filterOf(plan.status),
+	};
+}
+
+export function sortPlanIds(
+	ids: string[],
+	plans: { get(id: string): PlanWithCounts | undefined },
+): string[] {
+	return [...ids].sort((left, right) => {
+		const a = plans.get(left);
+		const b = plans.get(right);
+		if (a === undefined || b === undefined) return left.localeCompare(right);
+		return a.name.localeCompare(b.name);
+	});
 }
 
 export function withCounts(

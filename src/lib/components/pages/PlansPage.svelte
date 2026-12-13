@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
+	import Notice from "@ku6epxboctuk/ui-kit/components/Notice.svelte";
 	import { onMount } from "svelte";
 	import AppBar from "#lib/components/layout/AppBar.svelte";
 	import PlanDetail from "#lib/components/plans/detail/PlanDetail.svelte";
@@ -12,6 +14,14 @@
 	const { data, fresh, views } = useBoard();
 	const store = createPlanStore(data, views.plans, () => {
 		void fresh.invalidate(["plans"]);
+	});
+
+	const hidden = $derived(store.hiddenPlan);
+
+	$effect(() => {
+		if (hidden === null) return;
+		const timer = setTimeout(() => store.dismissHiddenPlan(), 5000);
+		return () => clearTimeout(timer);
 	});
 
 	onMount(() => {
@@ -60,6 +70,27 @@
 		{/snippet}
 	</AppBar>
 
+	{#if hidden !== null}
+		<div
+			class="notice-wrap"
+			data-state="hidden-plan"
+			data-testid="hidden-plan-notice"
+		>
+			<Notice tone="info" variant="box" size="sm" role="status">
+				Plan {hidden.planName} is in
+				{hidden.group === "closed" ? "Closed" : "Active"}
+				plans.
+				<Button
+					variant="secondary"
+					size="sm"
+					onclick={() => void store.setStatusFilter(hidden.group)}
+				>
+					Show {hidden.group === "closed" ? "closed" : "active"} plans
+				</Button>
+			</Notice>
+		</div>
+	{/if}
+
 	{#if store.failed}
 		<div class="error-wrap">
 			<ErrorNote message="Plans are unavailable" />
@@ -88,6 +119,10 @@
 		flex-direction: column;
 		height: 100%;
 		background: var(--ui-panel);
+	}
+
+	.notice-wrap {
+		margin: 0 var(--ui-space-4) var(--ui-space-3);
 	}
 
 	.error-wrap {

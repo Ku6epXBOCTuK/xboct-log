@@ -1,10 +1,17 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { createFixture, createPlanWithTask, openPlan } from "./support.ts";
 
 test.describe.configure({ mode: "serial" });
 
 const f = createFixture("plans");
 const { suffix, created, callTool } = f;
+
+async function createDonePlan(page: Page, name: string) {
+	await page.getByLabel("New plan name").fill(name);
+	await page.getByRole("button", { name: "New plan status" }).click();
+	await page.getByRole("option", { name: "Done" }).click();
+	await page.getByRole("button", { name: "Create", exact: true }).click();
+}
 
 test.beforeAll(async ({ request }) => {
 	await f.init(request);
@@ -49,6 +56,49 @@ test("a plan is created directly in a closed status", async ({
 	expect(key).toBeTruthy();
 	const stored = await callTool(request, "plans_get", { plan_id: key });
 	expect(stored.status).toBe("done");
+});
+
+test("a created plan in another group keeps the filter and offers a switch", async ({
+	page,
+}) => {
+	const name = `UI Hidden ${suffix}`;
+	await page.goto("/plans");
+	const filter = page.getByRole("radiogroup", { name: "Status filter" });
+	await expect(filter.getByRole("radio", { name: "Active" })).toBeChecked();
+
+	await createDonePlan(page, name);
+
+	const notice = page.getByTestId("hidden-plan-notice");
+	await expect(notice).toBeVisible();
+	await expect(notice).toContainText("Closed plans");
+	await expect(filter.getByRole("radio", { name: "Active" })).toBeChecked();
+	await expect(
+		page.getByTestId("plan-row").filter({ hasText: name }),
+	).toHaveCount(0);
+
+	await notice.getByRole("button", { name: "Show closed plans" }).click();
+
+	await expect(filter.getByRole("radio", { name: "Closed" })).toBeChecked();
+	await expect(
+		page.getByTestId("plan-row").filter({ hasText: name }),
+	).toBeVisible();
+});
+
+test("the hidden-plan notice disappears after five seconds", async ({
+	page,
+}) => {
+	const name = `UI Notice ${suffix}`;
+	await page.goto("/plans");
+	await createDonePlan(page, name);
+
+	const notice = page.getByTestId("hidden-plan-notice");
+	await expect(notice).toBeVisible();
+	await expect(notice).toBeHidden({ timeout: 7000 });
+	await expect(
+		page
+			.getByRole("radiogroup", { name: "Status filter" })
+			.getByRole("radio", { name: "Active" }),
+	).toBeChecked();
 });
 
 test("a plan item shows its blocker and asks before removal", async ({

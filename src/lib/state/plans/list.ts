@@ -10,8 +10,10 @@ import { dataKey } from "#lib/data/data.svelte.ts";
 import type { PlanView, ViewState } from "#lib/state/ui/view.svelte.ts";
 import {
 	FILTER_STATUSES,
-	filterOf,
+	hiddenPlanFor,
 	listedPlan,
+	matchesStatusFilter,
+	sortPlanIds,
 	withCounts,
 } from "./helpers.ts";
 import type { PlanData, PlanStatusFilter, PlansState } from "./types.ts";
@@ -35,25 +37,16 @@ export function createPlanList(
 	}
 
 	function keepSelectionVisible(): void {
-		const ids = store.listIds.value;
-		if (
-			view.current.selectedId !== null &&
-			ids.includes(view.current.selectedId)
-		)
-			return;
-		const next = ids[0] ?? null;
-		if (next === view.current.selectedId) return;
+		const selected = view.current.selectedId;
+		if (selected !== null && store.plans.get(selected) !== undefined) return;
+		const next = store.listIds.value[0] ?? null;
+		if (next === selected) return;
 		view.current.selectedId = next;
 		if (next === null) deps.clearDetail();
 	}
 
 	function sorted(ids: string[]): string[] {
-		return [...ids].sort((left, right) => {
-			const a = store.plans.get(left);
-			const b = store.plans.get(right);
-			if (a === undefined || b === undefined) return left.localeCompare(right);
-			return a.name.localeCompare(b.name);
-		});
+		return sortPlanIds(ids, store.plans);
 	}
 
 	function insert(id: string): void {
@@ -155,8 +148,14 @@ export function createPlanList(
 			store.deletedIds.set(
 				store.deletedIds.value.filter((item) => item !== restored.id),
 			);
-			store.plans.put(withCounts(restored, ZERO_COUNTS));
-			insert(restored.id);
+			const plan = withCounts(restored, ZERO_COUNTS);
+			store.plans.put(plan);
+			if (matchesStatusFilter(plan, view.current.statusFilter)) {
+				insert(plan.id);
+				if (state.hiddenPlan?.planId === plan.id) state.hiddenPlan = null;
+			} else {
+				state.hiddenPlan = hiddenPlanFor(plan, view.current.statusFilter);
+			}
 			deps.onMutate?.();
 		} catch {
 			state.restoreFailed = true;
@@ -167,6 +166,7 @@ export function createPlanList(
 
 	async function setStatusFilter(filter: PlanStatusFilter): Promise<void> {
 		view.current.statusFilter = filter;
+		if (state.hiddenPlan?.group === filter) state.hiddenPlan = null;
 		await reloadPlans(filter, view.current.query);
 	}
 
@@ -182,10 +182,14 @@ export function createPlanList(
 		try {
 			const plan = await createPlan({ name: trimmed, status });
 			state.createFailed = false;
-			view.current.statusFilter = filterOf(plan.status);
-			view.current.query = "";
-			store.plans.put(withCounts(plan, ZERO_COUNTS));
-			insert(plan.id);
+			const listed = withCounts(plan, ZERO_COUNTS);
+			store.plans.put(listed);
+			if (matchesStatusFilter(listed, view.current.statusFilter)) {
+				insert(listed.id);
+				state.hiddenPlan = null;
+			} else {
+				state.hiddenPlan = hiddenPlanFor(listed, view.current.statusFilter);
+			}
 			view.current.selectedId = plan.id;
 			deps.onMutate?.();
 			return true;
@@ -203,10 +207,14 @@ export function createPlanList(
 		try {
 			const plan = await getPlan({ plan_id: trimmed });
 			state.openFailed = false;
-			view.current.statusFilter = filterOf(plan.status);
-			view.current.query = "";
-			store.plans.put(listedPlan(plan));
-			insert(plan.id);
+			const listed = listedPlan(plan);
+			store.plans.put(listed);
+			if (matchesStatusFilter(listed, view.current.statusFilter)) {
+				insert(listed.id);
+				state.hiddenPlan = null;
+			} else {
+				state.hiddenPlan = hiddenPlanFor(listed, view.current.statusFilter);
+			}
 			view.current.selectedId = plan.id;
 			deps.onMutate?.();
 			return true;
