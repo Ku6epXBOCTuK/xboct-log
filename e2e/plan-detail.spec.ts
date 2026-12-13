@@ -137,7 +137,10 @@ test("a stale status change rereads the plan and accepts a retry", async ({
 	const plan = await callTool(request, "plans_create", { name });
 	await openPlan(page, name);
 
-	const status = page.getByRole("button", { name: "Plan status" });
+	const status = page.getByRole("button", {
+		name: "Plan status",
+		exact: true,
+	});
 	await expect(status).toContainText("Backlog");
 	await status.click();
 	await callTool(request, "plans_update", {

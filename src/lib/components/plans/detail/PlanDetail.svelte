@@ -18,6 +18,7 @@
 
 	let { store }: Props = $props();
 	let confirmingDelete = $state(false);
+	let statusVersion = $state("");
 </script>
 
 {#if store.detail !== null}
@@ -46,9 +47,9 @@
 		{/if}
 		<PlanStatusSelect
 			value={plan.status}
-			version={plan.updated_at}
 			saving={store.statusSaving}
-			onchange={(status, version) => void store.changeStatus(status, version)}
+			onopen={() => (statusVersion = plan.updated_at)}
+			onchange={(status) => void store.changeStatus(status, statusVersion)}
 		/>
 		<PlanKeyEditor {store} {plan} />
 		<Button

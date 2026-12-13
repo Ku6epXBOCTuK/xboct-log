@@ -1,6 +1,8 @@
 import type { Plan, PlanStatus, PlanWithCounts } from "#lib/api/plans/plans.ts";
 import type { PlanStatusFilter } from "./types.ts";
 
+export type PlanStatusGroup = Exclude<PlanStatusFilter, "all">;
+
 export const FILTER_STATUSES: Record<
 	PlanStatusFilter,
 	PlanStatus[] | undefined
@@ -9,6 +11,15 @@ export const FILTER_STATUSES: Record<
 	active: ["backlog", "active"],
 	closed: ["done", "cancelled"],
 };
+
+const STATUS_GROUPS: readonly PlanStatusGroup[] = ["active", "closed"];
+
+export function filterOf(status: PlanStatus): PlanStatusGroup {
+	for (const group of STATUS_GROUPS) {
+		if (FILTER_STATUSES[group]?.includes(status) === true) return group;
+	}
+	throw new Error(`Unknown plan status: ${status}`);
+}
 
 export function withCounts(
 	plan: Plan,

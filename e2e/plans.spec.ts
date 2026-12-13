@@ -27,6 +27,30 @@ test("a plan is created and filled from the plans page", async ({ page }) => {
 	await expect(panel.getByText(name, { exact: true })).toBeVisible();
 });
 
+test("a plan is created directly in a closed status", async ({
+	page,
+	request,
+}) => {
+	const name = `UI Closed ${suffix}`;
+	await page.goto("/plans");
+	await page
+		.getByRole("radiogroup", { name: "Status filter" })
+		.getByRole("radio", { name: "Closed" })
+		.click();
+	await page.getByLabel("New plan name").fill(name);
+	await page.getByRole("button", { name: "New plan status" }).click();
+	await page.getByRole("option", { name: "Done" }).click();
+	await page.getByRole("button", { name: "Create", exact: true }).click();
+
+	const row = page.getByTestId("plan-row").filter({ hasText: name });
+	await expect(row).toBeVisible();
+	await expect(row).toContainText("done");
+	const key = (await row.locator(".plan-key").textContent())?.trim();
+	expect(key).toBeTruthy();
+	const stored = await callTool(request, "plans_get", { plan_id: key });
+	expect(stored.status).toBe("done");
+});
+
 test("a plan item shows its blocker and asks before removal", async ({
 	page,
 }) => {
@@ -96,7 +120,10 @@ test("the plan status changes from the detail head", async ({
 	});
 	await openPlan(page, name);
 
-	const status = page.getByRole("button", { name: "Plan status" });
+	const status = page.getByRole("button", {
+		name: "Plan status",
+		exact: true,
+	});
 	await expect(status).toContainText("Backlog");
 	await status.click();
 	await page.getByRole("option", { name: "Done" }).click();
@@ -114,7 +141,7 @@ test("the plan status changes from the detail head", async ({
 		.filter({ hasText: name })
 		.locator(".plan-link")
 		.click();
-	await expect(page.getByRole("button", { name: "Plan status" })).toContainText(
-		"Done",
-	);
+	await expect(
+		page.getByRole("button", { name: "Plan status", exact: true }),
+	).toContainText("Done");
 });

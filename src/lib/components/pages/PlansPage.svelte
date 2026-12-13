@@ -53,7 +53,7 @@
 				count={store.plans.length}
 				creating={store.creating}
 				failed={store.createFailed}
-				oncreate={(name) => store.create(name)}
+				oncreate={(name, status) => store.create(name, status)}
 			/>
 			<PlanOpenForm failed={store.openFailed} onopen={(id) => store.open(id)} />
 		{/snippet}

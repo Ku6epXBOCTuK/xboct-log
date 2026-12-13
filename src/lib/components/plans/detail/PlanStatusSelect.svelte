@@ -7,13 +7,19 @@
 
 	interface Props {
 		value: PlanStatus;
-		version: string;
+		label?: string;
 		saving?: boolean;
-		onchange: (status: PlanStatus, version: string) => void;
+		onchange: (status: PlanStatus) => void;
+		onopen?: () => void;
 	}
 
-	let { value, version, saving = false, onchange }: Props = $props();
-	let openedVersion = $state("");
+	let {
+		value,
+		label = "Plan status",
+		saving = false,
+		onchange,
+		onopen,
+	}: Props = $props();
 
 	const options: { value: PlanStatus; label: string }[] = [
 		{ value: "backlog", label: "Backlog" },
@@ -25,10 +31,8 @@
 	const select = createSelect<(typeof options)[number]>({
 		items: () => options,
 		getLabel: (option) => option.label,
-		onOpen: () => {
-			openedVersion = version;
-		},
-		onPick: (option) => onchange(option.value, openedVersion),
+		onOpen: () => onopen?.(),
+		onPick: (option) => onchange(option.value),
 	});
 
 	const labelOf = (status: PlanStatus) =>
@@ -41,7 +45,7 @@
 		data-part="trigger"
 		aria-haspopup="listbox"
 		aria-expanded={select.open}
-		aria-label="Plan status"
+		aria-label={label}
 		disabled={saving}
 		onclick={() => select.toggle()}
 	>
@@ -66,5 +70,5 @@
 	isSelected={(item) => item.value === value}
 	size="sm"
 	variant="filter"
-	listLabel="Plan status"
+	listLabel={label}
 />

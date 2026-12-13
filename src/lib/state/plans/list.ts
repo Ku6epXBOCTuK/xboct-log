@@ -1,3 +1,4 @@
+import type { PlanStatus } from "#lib/api/plans/plans.ts";
 import {
 	createPlan,
 	deletePlan,
@@ -7,7 +8,12 @@ import {
 } from "#lib/api/plans/plans.ts";
 import { dataKey } from "#lib/data/data.svelte.ts";
 import type { PlanView, ViewState } from "#lib/state/ui/view.svelte.ts";
-import { FILTER_STATUSES, listedPlan, withCounts } from "./helpers.ts";
+import {
+	FILTER_STATUSES,
+	filterOf,
+	listedPlan,
+	withCounts,
+} from "./helpers.ts";
 import type { PlanData, PlanStatusFilter, PlansState } from "./types.ts";
 
 const ZERO_COUNTS = {
@@ -174,14 +180,14 @@ export function createPlanList(
 		await reloadPlans();
 	}
 
-	async function create(name: string): Promise<boolean> {
+	async function create(name: string, status: PlanStatus): Promise<boolean> {
 		const trimmed = name.trim();
 		if (trimmed === "") return false;
 		state.creating = true;
 		try {
-			const plan = await createPlan({ name: trimmed });
+			const plan = await createPlan({ name: trimmed, status });
 			state.createFailed = false;
-			view.current.statusFilter = "all";
+			view.current.statusFilter = filterOf(plan.status);
 			view.current.query = "";
 			store.plans.put(withCounts(plan, ZERO_COUNTS));
 			insert(plan.id);
@@ -202,7 +208,7 @@ export function createPlanList(
 		try {
 			const plan = await getPlan({ plan_id: trimmed });
 			state.openFailed = false;
-			view.current.statusFilter = "all";
+			view.current.statusFilter = filterOf(plan.status);
 			view.current.query = "";
 			store.plans.put(listedPlan(plan));
 			insert(plan.id);
