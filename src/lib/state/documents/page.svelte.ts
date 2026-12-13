@@ -62,12 +62,11 @@ export function createDocumentPage({
 		title: "",
 		kind: "adr",
 	});
-	const draft = $state({ body: "" });
+	const drafts = $state<Record<string, string>>({});
 	let loaded = $state(false);
 	let failed = $state(false);
 	let appliedInitialId = $state<string | null>(null);
 	let selectedId = $state<string | null>(null);
-	let draftId = $state<string | null>(null);
 	let activeProject = $state<ProjectFilter | undefined>(undefined);
 	let saving = $state(false);
 	let detailError = $state<DetailError | null>(null);
@@ -88,14 +87,18 @@ export function createDocumentPage({
 	const revisions = $derived(
 		selectedId === null ? [] : (revisionsById.value[selectedId] ?? []),
 	);
-	const dirty = $derived(detail !== null && draft.body !== detail.body);
+	const dirty = $derived(
+		detail !== null &&
+			selectedId !== null &&
+			drafts[selectedId] !== undefined &&
+			drafts[selectedId] !== detail.body,
+	);
 
 	async function reload(): Promise<void> {
 		const current = project();
 		const initial = initialDocumentId?.();
 		if (activeProject !== current) {
 			selectedId = null;
-			draftId = null;
 			appliedInitialId = null;
 			activeProject = current;
 		}
@@ -155,10 +158,6 @@ export function createDocumentPage({
 				() => getDocument({ document_id: id }),
 				(document) => {
 					entities.put(document);
-					if (selectedId === id && draftId !== id) {
-						draft.body = document.body;
-						draftId = id;
-					}
 					if (selectedId === id) detailError = null;
 				},
 				true,
@@ -171,7 +170,6 @@ export function createDocumentPage({
 
 	function clearDetail(): void {
 		selectedId = null;
-		draftId = null;
 		detailError = null;
 	}
 
@@ -200,13 +198,14 @@ export function createDocumentPage({
 	async function save(): Promise<void> {
 		if (detail === null || !dirty) return;
 		const current = detail;
+		const body = drafts[current.id] ?? current.body;
 		saving = true;
 		try {
 			const result = await versionedWrite(
 				() =>
 					updateDocument({
 						document_id: current.id,
-						patch: { body: draft.body },
+						patch: { body },
 						expected_updated_at: current.updated_at,
 					}),
 				() => getDocument({ document_id: current.id }),
@@ -250,7 +249,6 @@ export function createDocumentPage({
 				entities.remove(document.id);
 				if (selectedId === document.id) {
 					selectedId = null;
-					draftId = null;
 					detailError = null;
 				}
 			} else {
@@ -278,8 +276,13 @@ export function createDocumentPage({
 		get form() {
 			return form;
 		},
-		get draft() {
-			return draft;
+		get draftBody() {
+			return selectedId === null
+				? ""
+				: (drafts[selectedId] ?? detail?.body ?? "");
+		},
+		set draftBody(value: string) {
+			if (selectedId !== null) drafts[selectedId] = value;
 		},
 		get loaded() {
 			return loaded;

@@ -37,7 +37,7 @@
 			</button>
 		</header>
 		<MarkdownEditor
-			bind:value={store.draft.body}
+			bind:value={store.draftBody}
 			label="Document body"
 			placeholder="Document body"
 			repo={null}

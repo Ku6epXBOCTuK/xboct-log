@@ -49,7 +49,6 @@
 
 	let area: HTMLTextAreaElement | undefined = $state();
 	let mode = $state<EditorMode>(initialMode(value));
-	let previewText = $state(value);
 	let wrap = $state(true);
 	let shownTarget: string | undefined;
 
@@ -58,7 +57,6 @@
 		shownTarget = target;
 		untrack(() => {
 			mode = initialMode(value);
-			previewText = value;
 		});
 	});
 
@@ -80,7 +78,6 @@
 			mode = "edit";
 			return;
 		}
-		previewText = value;
 		mode = "preview";
 	}
 
@@ -126,10 +123,10 @@
 	>
 		{#if mode === "preview"}
 			<div class="md-preview">
-				{#if previewText.trim() === ""}
+				{#if value.trim() === ""}
 					<p class="md-empty">Nothing to preview</p>
 				{:else}
-					<MarkdownView text={previewText} {repo} />
+					<MarkdownView text={value} {repo} />
 				{/if}
 			</div>
 		{:else}

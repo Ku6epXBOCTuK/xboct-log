@@ -47,12 +47,10 @@ test("a document is created, edited, revised and opened from the global page", a
 		await expect(
 			page.getByRole("heading", { name: /UI race document/ }),
 		).toBeVisible();
-		await page
-			.locator(".detail")
-			.getByRole("button", { name: "Edit", exact: true })
-			.click();
 
 		const raceEditor = page.getByPlaceholder("Document body");
+		await expect(raceEditor).toBeVisible();
+		await expect(raceEditor).toHaveValue("");
 		const save = page.getByRole("button", { name: "Save", exact: true });
 		await raceEditor.fill("first version");
 		await page.route("**/api/documents_update", async (route) => {

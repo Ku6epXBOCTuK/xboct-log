@@ -55,6 +55,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	getDocuments.mockResolvedValue([]);
 	getDocument.mockResolvedValue(document("D-1"));
+	createDocument.mockResolvedValue(document("D-2", { body: "" }));
 	updateDocument.mockResolvedValue(document("D-1"));
 	getDocumentRevisions.mockResolvedValue([]);
 });
@@ -74,7 +75,7 @@ async function loaded() {
 describe("document page mutations", () => {
 	it("a stale save rereads the document, keeps the draft and retries with the new version", async () => {
 		const store = await loaded();
-		store.draft.body = "mine";
+		store.draftBody = "mine";
 		getDocument.mockResolvedValueOnce(
 			document("D-1", { body: "remote", updated_at: REMOTE }),
 		);
@@ -89,7 +90,7 @@ describe("document page mutations", () => {
 		expect(getDocument).toHaveBeenCalledWith({ document_id: "D-1" });
 		expect(store.detail?.body).toBe("remote");
 		expect(store.detail?.updated_at).toBe(REMOTE);
-		expect(store.draft.body).toBe("mine");
+		expect(store.draftBody).toBe("mine");
 		expect(store.dirty).toBe(true);
 		expect(store.detailError).toBe("stale");
 
@@ -106,7 +107,7 @@ describe("document page mutations", () => {
 
 	it("a conflict without the stale reason stays a write error and keeps the draft", async () => {
 		const store = await loaded();
-		store.draft.body = "mine";
+		store.draftBody = "mine";
 		updateDocument.mockRejectedValueOnce(
 			new ApiError(409, "conflict", "the document is locked"),
 		);
@@ -114,19 +115,19 @@ describe("document page mutations", () => {
 		await store.save();
 
 		expect(getDocument).not.toHaveBeenCalled();
-		expect(store.draft.body).toBe("mine");
+		expect(store.draftBody).toBe("mine");
 		expect(store.detailError).toBe("write");
 	});
 
 	it("a failed reread reports a write error and keeps the draft", async () => {
 		const store = await loaded();
-		store.draft.body = "mine";
+		store.draftBody = "mine";
 		updateDocument.mockRejectedValueOnce(staleError());
 		getDocument.mockRejectedValueOnce(new Error("offline"));
 
 		await store.save();
 
-		expect(store.draft.body).toBe("mine");
+		expect(store.draftBody).toBe("mine");
 		expect(store.detailError).toBe("write");
 	});
 
@@ -155,5 +156,60 @@ describe("document page mutations", () => {
 		});
 		expect(store.detail?.status).toBe("accepted");
 		expect(store.detailError).toBeNull();
+	});
+
+	it("a new document starts empty before its detail loads", async () => {
+		const store = createDocumentPage({
+			data: createDataLayer(),
+			project: () => "spa",
+		});
+		await store.reload();
+		store.select("D-1");
+		store.draftBody = "previous text";
+		store.form.title = "New document";
+
+		await store.submitNew();
+
+		expect(store.selectedId).toBe("D-2");
+		expect(store.draftBody).toBe("");
+		expect(store.dirty).toBe(false);
+	});
+
+	it("each document keeps its draft when switching", async () => {
+		const store = await loaded();
+		getDocument.mockImplementation((input: { document_id: string }) =>
+			Promise.resolve(document(input.document_id)),
+		);
+		store.draftBody = "first draft";
+
+		store.select("D-2");
+		await store.loadDetail("D-2");
+		store.draftBody = "second draft";
+
+		store.select("D-1");
+		await store.loadDetail("D-1");
+		expect(store.draftBody).toBe("first draft");
+
+		store.select("D-2");
+		await store.loadDetail("D-2");
+		expect(store.draftBody).toBe("second draft");
+	});
+
+	it("a save writes its own document draft when selection changes mid-write", async () => {
+		const store = await loaded();
+		getDocument.mockImplementation((input: { document_id: string }) =>
+			Promise.resolve(document(input.document_id)),
+		);
+		store.draftBody = "first draft";
+
+		const pending = store.save();
+		store.select("D-2");
+		await pending;
+
+		expect(updateDocument).toHaveBeenCalledWith({
+			document_id: "D-1",
+			patch: { body: "first draft" },
+			expected_updated_at: DATE,
+		});
 	});
 });
