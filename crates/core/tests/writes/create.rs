@@ -120,31 +120,6 @@ async fn creates_a_new_tag_with_the_task() {
 }
 
 #[tokio::test]
-async fn assigns_a_near_miss_to_the_existing_tag() {
-    let db = open().await;
-    sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES ('tests', 0, '2026-01-01T00:00:00.000Z')")
-        .execute(db.pool())
-        .await
-        .expect("tag");
-
-    let created = jsonv(
-        create_task(
-            &db,
-            std::path::Path::new(""),
-            new_task(json!({"project_id": "log", "title": "x", "tags": ["test"]})),
-        )
-        .await
-        .expect("create"),
-    );
-    assert_eq!(created["tags"], json!(["tests"]));
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM tags WHERE name = 'test'")
-        .fetch_one(db.pool())
-        .await
-        .expect("count");
-    assert_eq!(count, 0);
-}
-
-#[tokio::test]
 async fn updates_fields_and_records_a_revision() {
     let db = open().await;
     create_task(

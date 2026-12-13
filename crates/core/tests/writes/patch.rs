@@ -263,3 +263,37 @@ async fn an_explicit_null_is_a_change_while_an_empty_patch_is_not() {
     .expect("clear");
     assert_eq!(updated.task.assignee, None);
 }
+
+#[tokio::test]
+async fn updates_the_tags_of_a_task() {
+    let db = open().await;
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Task", "tags": ["docs"]})),
+    )
+    .await
+    .expect("create");
+
+    let updated = jsonv(
+        update_task(
+            &db,
+            &TaskKey::from("LOG-1"),
+            patch(json!({"tags": ["bug", "dx"]})),
+        )
+        .await
+        .expect("update"),
+    );
+    assert_eq!(updated["tags"], json!(["bug", "dx"]));
+
+    let updated = jsonv(
+        update_task(
+            &db,
+            &TaskKey::from("LOG-1"),
+            patch(json!({"tags": ["bug"]})),
+        )
+        .await
+        .expect("single tag"),
+    );
+    assert_eq!(updated["tags"], json!(["bug"]));
+}

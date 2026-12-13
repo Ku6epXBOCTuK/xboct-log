@@ -147,6 +147,32 @@ export async function run({ client, data, check }) {
 		);
 		assert.deepEqual(task.tags, ["e2e-fresh"]);
 	});
+	await check("tasks_create and tasks_update set tags", async () => {
+		const made = ok(
+			await client.callTool("tasks_create", {
+				project_id: e2eId,
+				title: "Tagged task",
+				tags: ["e2e-tag-a", "e2e-tag-b"],
+			}),
+			"tasks_create with tags",
+		);
+		assert.deepEqual(made.tags, ["e2e-tag-a", "e2e-tag-b"]);
+
+		const updated = ok(
+			await client.callTool("tasks_update", {
+				task_id: idOf(made),
+				patch: { tags: ["e2e-tag-a"] },
+			}),
+			"tasks_update tags",
+		);
+		assert.deepEqual(updated.tags, ["e2e-tag-a"]);
+
+		const read = ok(
+			await client.callTool("tasks_get", { task_id: idOf(made) }),
+			"tasks_get tagged task",
+		);
+		assert.deepEqual(read.tags, ["e2e-tag-a"]);
+	});
 	await check("projects_get", async () => {
 		const project = ok(
 			await client.callTool("projects_get", { project_id: e2eId }),

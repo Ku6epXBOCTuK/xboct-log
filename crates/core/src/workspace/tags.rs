@@ -301,50 +301,18 @@ pub async fn assign_tags(mut sql: impl Sql, tags: &[TagName]) -> Result<Vec<TagN
     if tags.is_empty() {
         return Ok(Vec::new());
     }
-    let dictionary = list_dictionary(&mut *conn).await?;
-    let active: Vec<&str> = dictionary.iter().map(|tag| tag.tag.as_str()).collect();
     let mut assigned: Vec<TagName> = Vec::with_capacity(tags.len());
     for tag in tags {
         let name = TagName::normalized(tag.as_str());
         if let Some(message) = tag_name_error(name.as_str()) {
             return Err(AppError::validation(message));
         }
-        let resolved = close_tag(name.as_str(), &active)
-            .map(str::to_string)
-            .unwrap_or_else(|| name.into_string());
-        let record = ensure_tag(&mut *conn, &resolved).await?;
+        let record = ensure_tag(&mut *conn, name.as_str()).await?;
         if !assigned.contains(&record.name) {
             assigned.push(record.name);
         }
     }
     Ok(assigned)
-}
-
-fn close_tag<'a>(name: &str, active: &'a [&str]) -> Option<&'a str> {
-    active
-        .iter()
-        .copied()
-        .filter(|candidate| {
-            let distance = edit_distance(name, candidate);
-            distance > 0 && distance <= 2 && distance < name.len().max(candidate.len())
-        })
-        .min_by_key(|candidate| edit_distance(name, candidate))
-}
-
-fn edit_distance(left: &str, right: &str) -> usize {
-    let mut row: Vec<usize> = (0..=right.len()).collect();
-    for (i, a) in left.bytes().enumerate() {
-        let mut previous = row[0];
-        row[0] = i + 1;
-        for (j, b) in right.bytes().enumerate() {
-            let current = row[j + 1];
-            row[j + 1] = (row[j + 1] + 1)
-                .min(row[j] + 1)
-                .min(previous + usize::from(a != b));
-            previous = current;
-        }
-    }
-    row[right.len()]
 }
 
 #[cfg(test)]
@@ -370,15 +338,6 @@ mod tests {
         );
         assert!(tag_name_error("b ug").is_some());
         assert!(tag_name_error("büg").is_some());
-    }
-
-    #[test]
-    fn suggests_the_closest_tag_for_a_typo() {
-        let active = ["bug", "docs", "tests", "tech-debt"];
-        assert_eq!(close_tag("test", &active), Some("tests"));
-        assert_eq!(close_tag("tech-debts", &active), Some("tech-debt"));
-        assert_eq!(close_tag("refactor", &active), None);
-        assert_eq!(close_tag("bug", &active), None);
     }
 
     #[test]
