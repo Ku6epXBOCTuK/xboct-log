@@ -6,7 +6,7 @@ use super::*;
 use crate::attachments::add_attachment_tx;
 use crate::common::{NumberSequence, allocate_number_tx};
 use crate::tasks::links::{add_link_in_tx, add_link_tx, link_fields_tx};
-use crate::{LinkType, MAX_ATTACHMENT_SIZE, Seq, attachment_format};
+use crate::{LinkType, MAX_ATTACHMENT_SIZE, Seq, attachment_format, linkify_stable_refs};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PreparedTask {
@@ -88,12 +88,15 @@ pub async fn prepare_task(mut sql: impl Sql, input: &NewTask) -> Result<Prepared
     )
     .await?;
 
+    let description =
+        linkify_stable_refs(&mut *conn, input.description.as_deref().unwrap_or_default()).await?;
+
     let now = now_iso();
     Ok(PreparedTask {
         project_id: input.project_id.clone(),
         prefix,
         title: fields.title,
-        description: input.description.clone().unwrap_or_default(),
+        description,
         status,
         priority,
         is_epic,

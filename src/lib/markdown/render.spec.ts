@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { renderMarkdown } from "./render";
 
+describe("stable links", () => {
+	it("keeps xboctlog links inside the app", () => {
+		const html = renderMarkdown("[LOG-1](xboctlog://task/9779173A/1)");
+		expect(html).toContain('href="xboctlog://task/9779173A/1"');
+		expect(html).not.toContain('target="_blank"');
+	});
+});
+
 describe("renderMarkdown", () => {
 	it("returns nothing for blank input", () => {
 		expect(renderMarkdown("")).toBe("");

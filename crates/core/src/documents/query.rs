@@ -1,6 +1,6 @@
 use super::*;
 use crate::common::{NumberSequence, allocate_number_tx};
-use crate::require_version;
+use crate::{linkify_stable_refs, require_version};
 
 fn add_field(parsed: &mut Vec<String>, field: &str) {
     let field = field.trim();
@@ -252,6 +252,7 @@ pub async fn create_document(
     }
     let id = DocumentId::generate();
     let now = crate::common::now_iso();
+    let body = linkify_stable_refs(&mut *conn, body.trim()).await?;
     let number =
         allocate_number_tx(&mut *conn, NumberSequence::Document(project.id.as_str())).await?;
     sqlx::query(
@@ -264,7 +265,7 @@ pub async fn create_document(
     .bind(number)
     .bind(kind.as_str())
     .bind(title)
-    .bind(body.trim())
+    .bind(&body)
     .bind(source_file)
     .bind(&now)
     .bind(&now)
@@ -316,6 +317,7 @@ pub async fn update_document(
         .map(str::trim)
         .unwrap_or(&current.body)
         .to_string();
+    let body = linkify_stable_refs(&mut *conn, &body).await?;
     let kind = patch.kind.unwrap_or(current.kind);
     let status = patch.status.unwrap_or(current.status);
     let source_file = if patch.source_file.is_set() {

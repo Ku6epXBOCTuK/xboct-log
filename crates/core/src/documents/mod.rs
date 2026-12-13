@@ -4,7 +4,7 @@ use sqlx::{FromRow, QueryBuilder};
 
 use crate::{
     AppError, DocumentId, DocumentIdRef, DocumentKey, Limit, Offset, Overlay, PatchField, PlanId,
-    ProjectId, Result, Sql,
+    ProjectId, Result, Sql, StableRef,
     fetch::{fetch_by_id, unexpected},
     query::{FieldSelection, OneOrList, Order, push_in_text, push_like},
     validate_limit, validate_offset,
@@ -369,12 +369,23 @@ pub async fn get_document(mut sql: impl Sql, id: &DocumentId) -> Result<Option<D
 
 pub async fn get_document_by_key(mut sql: impl Sql, key: &DocumentKey) -> Result<Option<Document>> {
     let mut conn = sql.conn().await?;
+    let resolved;
+    let key_text = match StableRef::parse(key.as_str()) {
+        Some(StableRef::Document(target)) => {
+            resolved = target.resolve_document_key(&mut *conn).await?;
+            match resolved {
+                Some(current) => current,
+                None => return Ok(None),
+            }
+        }
+        _ => key.as_str().to_owned(),
+    };
     let row = fetch_by_id::<DocumentRow, _>(
         sqlx::query(
             "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
              FROM documents WHERE id = (SELECT document_id FROM document_keys WHERE key = ?)",
         )
-        .bind(key.as_str()),
+        .bind(key_text),
         &mut *conn,
     )
     .await?;

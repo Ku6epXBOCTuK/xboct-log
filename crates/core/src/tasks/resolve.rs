@@ -1,3 +1,4 @@
+use crate::common::stable_refs::StableRef;
 use crate::ids::{ProjectId, TaskKey, fold_task_key_case};
 use crate::{AppError, PatchField, Result, Sql, find_scope_by_name};
 
@@ -145,6 +146,12 @@ async fn lookup_task_with(
 
 pub(crate) async fn lookup_task(mut sql: impl Sql, id: &str) -> Result<Option<TaskKey>> {
     let mut conn = sql.conn().await?;
+    if let Some(StableRef::Task(target)) = StableRef::parse(id) {
+        return target
+            .resolve_task_key(&mut *conn)
+            .await
+            .map(|key| key.map(TaskKey::from));
+    }
     lookup_task_with(&mut *conn, id, false).await
 }
 

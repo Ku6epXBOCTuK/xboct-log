@@ -1,10 +1,11 @@
+import { isTaskId } from "#lib/tasks/route.ts";
+
 export type SearchTerm =
 	| { kind: "number"; number: number }
 	| { kind: "id"; id: string }
 	| { kind: "text"; text: string };
 
 const DIGITS = /^\d+$/;
-const TASK_ID = /^[a-z][a-z0-9]*-\d+$/i;
 
 function tokenize(input: string): string[] {
 	const tokens: string[] = [];
@@ -37,7 +38,7 @@ function parseTerm(token: string): SearchTerm | null {
 
 	if (exact) {
 		if (DIGITS.test(value)) return { kind: "number", number: Number(value) };
-		if (TASK_ID.test(value)) return { kind: "id", id: value.toUpperCase() };
+		if (isTaskId(value)) return { kind: "id", id: value.toUpperCase() };
 	}
 
 	return { kind: "text", text: value.toLowerCase() };

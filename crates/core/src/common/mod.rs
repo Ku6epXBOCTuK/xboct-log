@@ -7,6 +7,7 @@ pub mod pagination;
 pub mod patch;
 mod primitives;
 pub mod query;
+pub mod stable_refs;
 pub mod tool_doc;
 pub use config::*;
 pub use constants::*;

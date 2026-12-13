@@ -37,4 +37,4 @@ Documents are resources too: `xboct-log://documents` lists them,
 `xboct-log://document/{key}` returns one.
 
 Descriptions and comments: {{rule:markdown-body}} Stay short - no walls of text.
-Code reference on a task: {{rule:code-ref}}
+Code reference on a task: {{rule:code-ref}} Free text: {{rule:stable-reference}}

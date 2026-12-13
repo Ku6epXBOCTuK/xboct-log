@@ -13,7 +13,7 @@ md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
 	const token = tokens[index];
 	const href = String(token.attrGet("href") ?? "");
 
-	if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+	if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^xboctlog:\/\//i.test(href)) {
 		token.attrSet("target", "_blank");
 		token.attrSet("rel", "noopener noreferrer");
 	}

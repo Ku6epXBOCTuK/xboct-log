@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, sqlite::SqliteRow};
 
 use super::{now_iso, record_revision, resolve_task_id};
-use crate::{AppError, CommentId, Result, Sql, TaskKey, fetch::fetch_by_id};
+use crate::{AppError, CommentId, Result, Sql, TaskKey, fetch::fetch_by_id, linkify_stable_refs};
 
 pub const MAX_COMMENT_BODY_LENGTH: usize = 20_000;
 
@@ -83,6 +83,7 @@ pub async fn add_comment(mut sql: impl Sql, task_id: &TaskKey, body: &str) -> Re
     let mut conn = sql.conn().await?;
     let task_id = resolve_task_id(&mut *conn, task_id).await?;
     let body = normalize_body(body)?;
+    let body = linkify_stable_refs(&mut *conn, &body).await?;
     let id = CommentId::generate();
     let now = now_iso();
 
@@ -108,6 +109,7 @@ pub async fn edit_comment(mut sql: impl Sql, id: &CommentId, body: &str) -> Resu
         .filter(|comment| comment.deleted_at.is_none())
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))?;
     let next = normalize_body(body)?;
+    let next = linkify_stable_refs(&mut *conn, &next).await?;
     if next == current.body {
         return Ok(current);
     }

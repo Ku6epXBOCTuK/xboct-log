@@ -6,7 +6,7 @@ use crate::{
     AppError, Overlay, PlanId, PlanIdRef, PlanKey, Result, Sql,
     common::{NumberSequence, allocate_number_tx, bump_number_tx},
     fetch::{fetch_by_id, unexpected},
-    require_version,
+    linkify_stable_refs, require_version,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -220,6 +220,7 @@ pub async fn create_plan(
     } else {
         None
     };
+    let description = linkify_stable_refs(&mut *conn, description.trim()).await?;
     let number = allocate_number_tx(&mut *conn, NumberSequence::Plan).await?;
     let key = format!("{}-{}", PlanKey::PREFIX, number);
     sqlx::query(
@@ -228,7 +229,7 @@ pub async fn create_plan(
     )
     .bind(id.as_str())
     .bind(name)
-    .bind(description.trim())
+    .bind(&description)
     .bind(status.as_str())
     .bind(&now)
     .bind(&now)
@@ -277,6 +278,7 @@ pub async fn update_plan(
         Some(raw) => raw.trim().to_string(),
         None => current.description.clone(),
     };
+    let description = linkify_stable_refs(&mut *conn, &description).await?;
     let status = patch.status.unwrap_or(current.status);
     let now = crate::common::monotonic_now_iso(&current.updated_at);
     let closed_at = match status {

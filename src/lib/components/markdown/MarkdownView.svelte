@@ -5,6 +5,7 @@
 	import { classifyLink, repoPath } from "#lib/markdown/links.ts";
 	import { renderMarkdown } from "#lib/markdown/render.ts";
 	import { appHref } from "#lib/navigation/href.ts";
+	import { gotoStable, stableHref } from "#lib/navigation/stable-uri.ts";
 	import { goto } from "$app/navigation";
 
 	interface Props {
@@ -25,6 +26,13 @@
 		const anchor = target.closest("a");
 		if (anchor !== null) {
 			const href = anchor.getAttribute("href") ?? "";
+			const stable = stableHref(href);
+			if (stable !== null) {
+				event.preventDefault();
+				void gotoStable(href);
+				return;
+			}
+
 			const kind = classifyLink(href, location.href);
 			if (kind === "ignore") return;
 			if (kind === "task") return;

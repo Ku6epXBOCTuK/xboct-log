@@ -1,7 +1,8 @@
 use serde_json::json;
 use xboct_log_core::{
-    Db, DocumentKind, NewProject, NewTask, ProjectPatch, create_document, create_project,
-    create_task, get_project, update_project,
+    Db, DocumentIdRef, DocumentKey, DocumentKind, NewProject, NewTask, ProjectPatch, TaskKey,
+    create_document, create_project, create_task, get_project, resolve_document_id,
+    resolve_task_id, update_project,
 };
 
 async fn database() -> Db {
@@ -147,6 +148,129 @@ async fn archiving_rekeys_display_names_but_keeps_internal_identity() {
     .await
     .expect("new task");
     assert_eq!(new_task.task.id.as_str(), "TWIVIL-1");
+}
+
+#[tokio::test]
+async fn stable_links_survive_archiving_and_prefix_reuse() {
+    let db = database().await;
+    let created = create_project(&db, project("Twitch Village", "TWIVIL"))
+        .await
+        .expect("create");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        serde_json::from_value::<NewTask>(json!({
+            "project_id": created.id.as_str(),
+            "title": "One"
+        }))
+        .expect("task"),
+    )
+    .await
+    .expect("create first task");
+    let old = create_task(
+        &db,
+        std::path::Path::new(""),
+        serde_json::from_value::<NewTask>(json!({
+            "project_id": created.id.as_str(),
+            "title": "Two",
+            "description": "see TWIVIL-1"
+        }))
+        .expect("task"),
+    )
+    .await
+    .expect("create task");
+    let stable_uri = format!("xboctlog://task/{}/1", created.id.as_str());
+    assert_eq!(
+        old.task.description.as_deref(),
+        Some(format!("see [TWIVIL-1]({stable_uri})").as_str())
+    );
+
+    update_project(
+        &db,
+        created.id.as_str(),
+        ProjectPatch {
+            archived: Some(true),
+            ..ProjectPatch::default()
+        },
+    )
+    .await
+    .expect("archive");
+    let reused = create_project(&db, project("Twitch Village", "TWIVIL"))
+        .await
+        .expect("reuse");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        serde_json::from_value::<NewTask>(json!({
+            "project_id": reused.id.as_str(),
+            "title": "One"
+        }))
+        .expect("task"),
+    )
+    .await
+    .expect("create first task in reused project");
+    let new = create_task(
+        &db,
+        std::path::Path::new(""),
+        serde_json::from_value::<NewTask>(json!({
+            "project_id": reused.id.as_str(),
+            "title": "Two",
+            "description": "see TWIVIL-1"
+        }))
+        .expect("task"),
+    )
+    .await
+    .expect("create task");
+
+    assert_eq!(
+        old.task.description.as_deref(),
+        Some(format!("see [TWIVIL-1]({stable_uri})").as_str())
+    );
+    assert_eq!(
+        new.task.description.as_deref(),
+        Some(format!("see [TWIVIL-1](xboctlog://task/{}/1)", reused.id.as_str()).as_str())
+    );
+    let resolved = resolve_task_id(&db, &TaskKey::parse(&stable_uri).expect("stable id"))
+        .await
+        .expect("resolved task");
+    assert_eq!(resolved.as_str(), "TWIVIL-ARCH1-1");
+}
+
+#[tokio::test]
+async fn document_references_resolve_to_the_original_project() {
+    let db = database().await;
+    let created = create_project(&db, project("Twitch Village", "TWIVIL"))
+        .await
+        .expect("create");
+    let first = create_document(
+        &db,
+        created.id.as_str(),
+        DocumentKind::Adr,
+        "First",
+        "body",
+        None,
+    )
+    .await
+    .expect("create document");
+    let second = create_document(
+        &db,
+        created.id.as_str(),
+        DocumentKind::Adr,
+        "Second",
+        "see TWIVIL-DOC-1",
+        None,
+    )
+    .await
+    .expect("create document");
+    let stable_uri = format!("xboctlog://document/{}/1", created.id.as_str());
+    assert_eq!(second.body, format!("see [TWIVIL-DOC-1]({stable_uri})"));
+    let key = DocumentKey::parse(&stable_uri).expect("stable document id");
+    assert_eq!(
+        resolve_document_id(&db, &DocumentIdRef::from(key))
+            .await
+            .expect("resolved document"),
+        first.id
+    );
 }
 
 #[tokio::test]

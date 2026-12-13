@@ -8,7 +8,7 @@ use crate::{
     AppError, PlanId, PlanNoteId, PlanOrder, Result, Sql, TaskKey, TaskUuid, TextRevision,
     common::{monotonic_now_iso, now_iso},
     fetch::fetch_by_id,
-    require_plan, require_version, resolve_task_id,
+    linkify_stable_refs, require_plan, require_version, resolve_task_id,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -274,6 +274,7 @@ pub async fn add_plan_note(
     if body.is_empty() {
         return Err(AppError::validation("note body is required"));
     }
+    let body = linkify_stable_refs(&mut *conn, body).await?;
     let uuid = require_plan_item(&mut *conn, plan_id, task_id).await?;
     let id = PlanNoteId::generate();
     let now = now_iso();
@@ -319,6 +320,7 @@ pub async fn edit_plan_note(
     if body.is_empty() {
         return Err(AppError::validation("note body is required"));
     }
+    let body = linkify_stable_refs(&mut *conn, body).await?;
     let current = fetch_by_id::<PlanNote, _>(
         sqlx::query(
             "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at,

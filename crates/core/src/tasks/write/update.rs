@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::linkify_stable_refs;
+
 pub async fn update_task_detailed(
     mut sql: impl Sql,
     id: &TaskKey,
@@ -87,7 +89,7 @@ pub async fn update_task_detailed(
         next.blocked_reason = fields.blocked_reason.get().cloned();
     }
     if let Some(description) = &patch.description {
-        next.description = description.clone();
+        next.description = linkify_stable_refs(&mut *conn, description).await?;
     }
 
     if status_touched {

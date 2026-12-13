@@ -25,4 +25,13 @@ describe("isTaskId", () => {
 	it("rejects a path", () => {
 		expect(isTaskId("/tasks/LOG-42")).toBe(false);
 	});
+
+	it("accepts a stable project id and number", () => {
+		expect(isTaskId("9779173A-7")).toBe(true);
+		expect(isTaskId("inbox-7")).toBe(true);
+	});
+
+	it("rejects a stable document id as a task id", () => {
+		expect(isTaskId("9779173A-DOC-7")).toBe(false);
+	});
 });

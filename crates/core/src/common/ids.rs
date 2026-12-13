@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppError;
 
+use super::stable_refs::StableRef;
+
 macro_rules! text_newtype_base {
     ($name:ident) => {
         #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema)]
@@ -360,6 +362,9 @@ fn parse_prefixed_key(value: &str) -> Result<String, AppError> {
 
 impl TaskKey {
     pub fn parse(value: &str) -> Result<Self, AppError> {
+        if let Some(StableRef::Task(target)) = StableRef::parse(value) {
+            return Ok(Self(target.task_id()));
+        }
         Ok(Self(parse_prefixed_key(value)?))
     }
 }
@@ -405,6 +410,9 @@ impl DocumentKey {
 
     pub fn parse(value: &str) -> Result<Self, AppError> {
         let trimmed = value.trim();
+        if let Some(StableRef::Document(target)) = StableRef::parse(trimmed) {
+            return Ok(Self(target.document_id()));
+        }
         let invalid = || {
             AppError::validation(format!(
                 "Use the document id 'PREFIX-DOC-NUMBER' (e.g. 'BRUL-DOC-1'); '{trimmed}' is not a document id."
