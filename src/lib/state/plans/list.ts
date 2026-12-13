@@ -6,6 +6,7 @@ import {
 	restorePlan,
 } from "#lib/api/plans/plans.ts";
 import { dataKey } from "#lib/data/data.svelte.ts";
+import type { PlanView, ViewState } from "#lib/state/ui/view.svelte.ts";
 import { FILTER_STATUSES, listedPlan, withCounts } from "./helpers.ts";
 import type { PlanData, PlanStatusFilter, PlansState } from "./types.ts";
 
@@ -17,21 +18,26 @@ const ZERO_COUNTS = {
 export function createPlanList(
 	state: PlansState,
 	store: PlanData,
+	view: ViewState<PlanView>,
 	deps: {
 		clearDetail: () => void;
 		onMutate?: () => void;
 	},
 ) {
 	function activeId(): string | null {
-		return state.selectedId ?? store.listIds.value[0] ?? null;
+		return view.current.selectedId ?? store.listIds.value[0] ?? null;
 	}
 
 	function keepSelectionVisible(): void {
 		const ids = store.listIds.value;
-		if (state.selectedId !== null && ids.includes(state.selectedId)) return;
+		if (
+			view.current.selectedId !== null &&
+			ids.includes(view.current.selectedId)
+		)
+			return;
 		const next = ids[0] ?? null;
-		if (next === state.selectedId) return;
-		state.selectedId = next;
+		if (next === view.current.selectedId) return;
+		view.current.selectedId = next;
 		if (next === null) deps.clearDetail();
 	}
 
@@ -53,16 +59,19 @@ export function createPlanList(
 		const key = dataKey(
 			"plans",
 			"list",
-			state.statusFilter,
-			state.query.trim(),
+			view.current.statusFilter,
+			view.current.query.trim(),
 		);
 		try {
 			await store.data.load(
 				key,
 				() =>
 					getPlans({
-						status: FILTER_STATUSES[state.statusFilter],
-						q: state.query.trim() === "" ? undefined : state.query.trim(),
+						status: FILTER_STATUSES[view.current.statusFilter],
+						q:
+							view.current.query.trim() === ""
+								? undefined
+								: view.current.query.trim(),
 					}),
 				(items) => {
 					for (const item of items) store.plans.put(item);
@@ -116,7 +125,8 @@ export function createPlanList(
 			store.listIds.set(
 				store.listIds.value.filter((item) => item !== deleted.id),
 			);
-			if (state.selectedId === deleted.id) state.selectedId = null;
+			if (view.current.selectedId === deleted.id)
+				view.current.selectedId = null;
 			deps.onMutate?.();
 		} catch {
 			state.deleteFailed = true;
@@ -155,12 +165,12 @@ export function createPlanList(
 	}
 
 	async function setStatusFilter(filter: PlanStatusFilter): Promise<void> {
-		state.statusFilter = filter;
+		view.current.statusFilter = filter;
 		await reloadPlans();
 	}
 
 	async function setQuery(value: string): Promise<void> {
-		state.query = value;
+		view.current.query = value;
 		await reloadPlans();
 	}
 
@@ -171,11 +181,11 @@ export function createPlanList(
 		try {
 			const plan = await createPlan({ name: trimmed });
 			state.createFailed = false;
-			state.statusFilter = "all";
-			state.query = "";
+			view.current.statusFilter = "all";
+			view.current.query = "";
 			store.plans.put(withCounts(plan, ZERO_COUNTS));
 			insert(plan.id);
-			state.selectedId = plan.id;
+			view.current.selectedId = plan.id;
 			deps.onMutate?.();
 			return true;
 		} catch {
@@ -192,11 +202,11 @@ export function createPlanList(
 		try {
 			const plan = await getPlan({ plan_id: trimmed });
 			state.openFailed = false;
-			state.statusFilter = "all";
-			state.query = "";
+			view.current.statusFilter = "all";
+			view.current.query = "";
 			store.plans.put(listedPlan(plan));
 			insert(plan.id);
-			state.selectedId = plan.id;
+			view.current.selectedId = plan.id;
 			deps.onMutate?.();
 			return true;
 		} catch {

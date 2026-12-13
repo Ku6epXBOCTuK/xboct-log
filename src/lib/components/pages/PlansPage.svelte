@@ -8,8 +8,8 @@
 	import { useBoard } from "#lib/state/board.svelte.ts";
 	import { createPlanStore } from "#lib/state/plans/plans.svelte.ts";
 
-	const { data, fresh } = useBoard();
-	const store = createPlanStore(data, () => {
+	const { data, fresh, views } = useBoard();
+	const store = createPlanStore(data, views.plans, () => {
 		void fresh.invalidate(["plans"]);
 	});
 

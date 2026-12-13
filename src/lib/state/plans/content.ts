@@ -17,19 +17,21 @@ import {
 	restorePlanNote,
 } from "#lib/api/plans/plans.ts";
 import { dataKey } from "#lib/data/data.svelte.ts";
+import type { PlanView, ViewState } from "#lib/state/ui/view.svelte.ts";
 import { versionedWrite } from "#lib/state/versioned-write.ts";
 import type { PlanData, PlansState } from "./types.ts";
 
 export function createPlanContent(
 	state: PlansState,
 	store: PlanData,
+	view: ViewState<PlanView>,
 	deps: {
 		loadDetail: (id: string, force?: boolean) => Promise<void>;
 		onMutate?: () => void;
 	},
 ) {
 	function detailId(): string | null {
-		const id = state.selectedId ?? store.listIds.value[0] ?? null;
+		const id = view.current.selectedId ?? store.listIds.value[0] ?? null;
 		return id === null ? null : store.plans.get(id) === undefined ? null : id;
 	}
 

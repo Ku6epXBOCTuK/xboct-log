@@ -8,6 +8,7 @@ import type {
 } from "#lib/api/plans/plans.ts";
 import type { DataLayer } from "#lib/data/data.svelte.ts";
 import { taskHref } from "#lib/navigation/href.ts";
+import type { PlanView, ViewState } from "#lib/state/ui/view.svelte.ts";
 import { planProgress } from "#lib/tasks/progress/plan-progress.ts";
 import type { Task } from "#lib/types.ts";
 import { createPlanContent } from "./content.ts";
@@ -18,13 +19,14 @@ import type { PlanData, PlansState } from "./types.ts";
 
 export type { PlanField, PlanStatusFilter } from "./types.ts";
 
-export function createPlanStore(data: DataLayer, onMutate?: () => void) {
+export function createPlanStore(
+	data: DataLayer,
+	view: ViewState<PlanView>,
+	onMutate?: () => void,
+) {
 	const state = $state<PlansState>({
 		showDeleted: false,
 		deletedLoaded: false,
-		statusFilter: "active",
-		query: "",
-		selectedId: null,
 		revisionNoteId: null,
 		noteDrafts: {},
 		noteEdit: null,
@@ -67,7 +69,9 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 		revisions: data.cell<TextRevision[]>("detail:revisions", []),
 	};
 
-	const activeId = $derived(state.selectedId ?? store.listIds.value[0] ?? null);
+	const activeId = $derived(
+		view.current.selectedId ?? store.listIds.value[0] ?? null,
+	);
 
 	const plans = $derived(
 		store.listIds.value
@@ -101,12 +105,12 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 
 	const progress = $derived(planProgress(store.items.value));
 
-	const detailStore = createPlanDetail(state, store, onMutate);
-	const listStore = createPlanList(state, store, {
+	const detailStore = createPlanDetail(state, store, view, onMutate);
+	const listStore = createPlanList(state, store, view, {
 		clearDetail: detailStore.clearDetail,
 		onMutate,
 	});
-	const contentStore = createPlanContent(state, store, {
+	const contentStore = createPlanContent(state, store, view, {
 		loadDetail: detailStore.loadDetail,
 		onMutate,
 	});
@@ -145,10 +149,10 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 			return state.deletedFailed;
 		},
 		get statusFilter() {
-			return state.statusFilter;
+			return view.current.statusFilter;
 		},
 		get query() {
-			return state.query;
+			return view.current.query;
 		},
 		get activeId() {
 			return activeId;
@@ -257,7 +261,7 @@ export function createPlanStore(data: DataLayer, onMutate?: () => void) {
 		},
 
 		select(id: string) {
-			state.selectedId = id;
+			view.current.selectedId = id;
 		},
 		clearDetail: detailStore.clearDetail,
 		setDragKey(id: string | null) {

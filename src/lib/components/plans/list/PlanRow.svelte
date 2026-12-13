@@ -12,7 +12,7 @@
 	let { plan, active, onselect }: Props = $props();
 </script>
 
-<li class="plan-row" class:active>
+<li class="plan-row" class:active data-testid="plan-row">
 	<button class="plan-link" type="button" onclick={onselect}>
 		<span class="plan-key">{plan.key}</span>
 		<span class="plan-name">{plan.name}</span>

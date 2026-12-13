@@ -16,19 +16,17 @@
 
 	const LIMIT = 50;
 
-	const { data, projects, filters, setActiveProject, fresh } = useBoard();
+	const { data, projects, filters, setActiveProject, fresh, views } =
+		useBoard();
 
-	let source = $state("");
-	let op = $state("");
-	let entity = $state("");
-	let from = $state("");
-	let to = $state("");
+	const view = views.activity;
 	let ops = $state<string[]>([]);
 
 	const paged = createPagedQuery<ActivityLogItem>(
 		data,
 		"activity",
 		async (offset) => {
+			const { source, op, entity, from, to } = view.current;
 			const result = await listActivityLog({
 				source: source === "" ? undefined : (source as ActivitySource),
 				op: op === "" ? undefined : (op as ActivityOp),
@@ -62,11 +60,11 @@
 
 	const hasFilters = $derived(
 		filters.activeProject !== null ||
-			source !== "" ||
-			op !== "" ||
-			entity !== "" ||
-			from !== "" ||
-			to !== "",
+			view.current.source !== "" ||
+			view.current.op !== "" ||
+			view.current.entity !== "" ||
+			view.current.from !== "" ||
+			view.current.to !== "",
 	);
 </script>
 
@@ -82,11 +80,11 @@
 		projects={projects.all}
 		activeProject={filters.activeProject}
 		{ops}
-		bind:source
-		bind:op
-		bind:entity
-		bind:from
-		bind:to
+		bind:source={view.current.source}
+		bind:op={view.current.op}
+		bind:entity={view.current.entity}
+		bind:from={view.current.from}
+		bind:to={view.current.to}
 		onproject={setActiveProject}
 	/>
 

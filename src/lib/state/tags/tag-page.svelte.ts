@@ -3,20 +3,22 @@ import type {
 	TagInventoryEntry,
 	TagStore,
 } from "#lib/state/tags/tags.svelte.ts";
+import type { TagView, ViewState } from "#lib/state/ui/view.svelte.ts";
 import { messageOf } from "#lib/tasks/presentation/display.ts";
 
-export function createTagPage(tags: TagStore) {
+export function createTagPage(tags: TagStore, view: ViewState<TagView>) {
 	let error = $state("");
 	let busy = $state("");
 	let loaded = $state(false);
-	let query = $state("");
 	let editing = $state<string | null>(null);
 
 	const all = $derived(tags.inventory);
 	const filtered = $derived(
-		query.trim() === ""
+		view.current.query.trim() === ""
 			? all
-			: all.filter((entry) => entry.name.includes(query.trim().toLowerCase())),
+			: all.filter((entry) =>
+					entry.name.includes(view.current.query.trim().toLowerCase()),
+				),
 	);
 	const active = $derived(filtered.filter((entry) => !entry.archived));
 	const archived = $derived(filtered.filter((entry) => entry.archived));
@@ -48,10 +50,10 @@ export function createTagPage(tags: TagStore) {
 			return loaded;
 		},
 		get query() {
-			return query;
+			return view.current.query;
 		},
 		setQuery(value: string) {
-			query = value;
+			view.current.query = value;
 		},
 		get active(): TagInventoryEntry[] {
 			return active;

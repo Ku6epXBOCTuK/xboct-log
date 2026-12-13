@@ -17,6 +17,17 @@ import { createTaskStore } from "#lib/state/tasks/tasks.svelte.ts";
 import { createFilters } from "#lib/state/ui/filters.svelte.ts";
 import { createTheme, type ThemeName } from "#lib/state/ui/theme.svelte.ts";
 import { createUiStore } from "#lib/state/ui/ui.svelte.ts";
+import {
+	type ActivityView,
+	createViewState,
+	DEFAULT_ACTIVITY_VIEW,
+	DEFAULT_DELETED_VIEW,
+	DEFAULT_PLAN_VIEW,
+	DEFAULT_TAG_VIEW,
+	type DeletedView,
+	type PlanView,
+	type TagView,
+} from "#lib/state/ui/view.svelte.ts";
 import { createAssigneeStore } from "#lib/state/workspace/assignees.svelte.ts";
 import { createEpicProgress } from "#lib/state/workspace/epic-progress.svelte.ts";
 import { createProjectData } from "#lib/state/workspace/project-data.svelte.ts";
@@ -58,6 +69,12 @@ function createBoardState(input: BoardInput) {
 	const draft = createDraftStore();
 	const ui = createUiStore();
 	const selection = createSelection(tasks);
+	const views = {
+		plans: createViewState<PlanView>(DEFAULT_PLAN_VIEW),
+		tags: createViewState<TagView>(DEFAULT_TAG_VIEW),
+		activity: createViewState<ActivityView>(DEFAULT_ACTIVITY_VIEW),
+		deleted: createViewState<DeletedView>(DEFAULT_DELETED_VIEW),
+	};
 
 	return {
 		data,
@@ -77,6 +94,7 @@ function createBoardState(input: BoardInput) {
 		draft,
 		ui,
 		selection,
+		views,
 	};
 }
 
@@ -166,6 +184,7 @@ export function createBoard(input: BoardInput) {
 		draft,
 		ui,
 		selection,
+		views,
 	} = state;
 
 	const loaders: Partial<Record<Entity, (force: boolean) => Promise<void>>> = {
@@ -230,6 +249,7 @@ export function createBoard(input: BoardInput) {
 		draft,
 		ui,
 		selection,
+		views,
 		start,
 		dispose,
 		setActiveProject,

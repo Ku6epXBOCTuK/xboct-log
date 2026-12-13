@@ -11,6 +11,7 @@ import {
 } from "#lib/api/plans/plans.ts";
 import { getTasks } from "#lib/api/tasks/tasks.ts";
 import { dataKey } from "#lib/data/data.svelte.ts";
+import type { PlanView, ViewState } from "#lib/state/ui/view.svelte.ts";
 import {
 	versionedWrite,
 	type WriteResult,
@@ -26,6 +27,7 @@ const ZERO_COUNTS = {
 export function createPlanDetail(
 	state: PlansState,
 	store: PlanData,
+	view: ViewState<PlanView>,
 	onMutate?: () => void,
 ) {
 	function resetEdit(): void {
@@ -34,7 +36,7 @@ export function createPlanDetail(
 	}
 
 	function clearDetail(): void {
-		state.selectedId = null;
+		view.current.selectedId = null;
 		resetEdit();
 		state.statusWrite = null;
 	}
@@ -104,7 +106,7 @@ export function createPlanDetail(
 	}
 
 	function activePlan() {
-		const id = state.selectedId ?? store.listIds.value[0] ?? null;
+		const id = view.current.selectedId ?? store.listIds.value[0] ?? null;
 		return id === null ? undefined : store.plans.get(id);
 	}
 

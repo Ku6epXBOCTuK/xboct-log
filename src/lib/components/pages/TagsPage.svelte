@@ -10,9 +10,9 @@
 		provideTagPage,
 	} from "#lib/state/tags/tag-page.svelte.ts";
 
-	const { tags } = useBoard();
+	const { tags, views } = useBoard();
 
-	const page = createTagPage(tags);
+	const page = createTagPage(tags, views.tags);
 	provideTagPage(page);
 
 	$effect(() => {

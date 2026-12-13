@@ -32,6 +32,9 @@ describe("board ownership", () => {
 		expect(b.value).toBe("second");
 		expect(first.data).not.toBe(second.data);
 
+		first.views.plans.current.selectedId = "PL-1";
+		expect(second.views.plans.current.selectedId).toBeNull();
+
 		first.dispose();
 		expect(() => first.dispose()).not.toThrow();
 		expect(a.value).toBe("changed");

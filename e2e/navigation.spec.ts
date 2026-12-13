@@ -50,6 +50,35 @@ test("the tags and activity pages show recorded data", async ({ page }) => {
 	await expect(page.getByText("Task created").first()).toBeVisible();
 });
 
+test("the tag filter survives navigation away and back", async ({ page }) => {
+	await page.goto("/tags");
+	await page.getByLabel("Filter tags by name").fill(tag);
+	await expect(page.getByText(tag, { exact: true }).first()).toBeVisible();
+
+	await page.getByTestId("nav-mode-toggle").click();
+	await page.getByTestId("nav-item-tasks").click();
+	await expect(page).toHaveURL(/\/tasks$/);
+	await page.getByTestId("nav-item-tags").click();
+
+	await expect(page.getByLabel("Filter tags by name")).toHaveValue(tag);
+});
+
+test("the activity filter survives navigation away and back", async ({
+	page,
+}) => {
+	await page.goto("/activity");
+	await page.locator('input[type="date"]').first().fill("2026-01-01");
+
+	await page.getByTestId("nav-mode-toggle").click();
+	await page.getByTestId("nav-item-tasks").click();
+	await expect(page).toHaveURL(/\/tasks$/);
+	await page.getByTestId("nav-item-activity").click();
+
+	await expect(page.locator('input[type="date"]').first()).toHaveValue(
+		"2026-01-01",
+	);
+});
+
 test("the backend badge follows the reachability of the server", async ({
 	page,
 }) => {

@@ -60,6 +60,9 @@ vi.mock("#lib/api/plans/documents.ts", () => ({
 }));
 
 const { createPlanStore } = await import("#lib/state/plans/plans.svelte.ts");
+const { createViewState, DEFAULT_PLAN_VIEW } = await import(
+	"#lib/state/ui/view.svelte.ts"
+);
 
 const DATE = "2026-01-01T00:00:00.000Z";
 
@@ -180,8 +183,11 @@ beforeEach(() => {
 	listPlanNoteRevisions.mockResolvedValue([]);
 });
 
-async function loaded(onMutate?: () => void) {
-	const store = createPlanStore(createDataLayer(), onMutate);
+async function loaded(
+	onMutate?: () => void,
+	view = createViewState(DEFAULT_PLAN_VIEW),
+) {
+	const store = createPlanStore(createDataLayer(), view, onMutate);
 	await store.reloadPlans();
 	await store.loadDetail("PL-1");
 	getPlans.mockClear();
@@ -572,6 +578,23 @@ describe("plan store mutations", () => {
 
 		expect(getPlans).toHaveBeenCalledTimes(1);
 		expect(onMutate).not.toHaveBeenCalled();
+	});
+
+	it("keeps the filter and the selection in the shared view across stores", async () => {
+		const view = createViewState(DEFAULT_PLAN_VIEW);
+		const first = await loaded(undefined, view);
+
+		await first.setStatusFilter("closed");
+		first.select("PL-1");
+
+		expect(view.current.statusFilter).toBe("closed");
+		expect(view.current.query).toBe("");
+		expect(view.current.selectedId).toBe("PL-1");
+
+		const second = await loaded(undefined, view);
+
+		expect(second.statusFilter).toBe("closed");
+		expect(second.activeId).toBe("PL-1");
 	});
 
 	it("keeps hidden epics in the reorder list", async () => {

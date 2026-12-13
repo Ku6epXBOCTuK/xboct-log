@@ -48,9 +48,6 @@ export interface PlanData {
 export interface PlansState {
 	showDeleted: boolean;
 	deletedLoaded: boolean;
-	statusFilter: PlanStatusFilter;
-	query: string;
-	selectedId: string | null;
 	revisionNoteId: string | null;
 	noteDrafts: Record<string, string>;
 	noteEdit: NoteEdit | null;

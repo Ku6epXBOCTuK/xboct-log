@@ -24,7 +24,9 @@
 
 	const LIMIT = 50;
 
-	const { data, projects, scopes, filters, fresh } = useBoard();
+	const { data, projects, scopes, filters, fresh, views } = useBoard();
+
+	const view = views.deleted;
 
 	let error = $state("");
 	let busy = $state("");
@@ -32,7 +34,7 @@
 	let sortKey = $state<TaskSortKey>("updated_at");
 	let sortOrder = $state<SortOrder>("desc");
 
-	const search = createDebouncedValue("");
+	const search = createDebouncedValue(view.current.query);
 
 	const paged = createPagedQuery<Task>(
 		data,
@@ -137,7 +139,13 @@
 		<DeletedAttachments />
 	{:else}
 		<div class="filters">
-			<SearchBar value={search.value} oninput={(value) => search.set(value)} />
+			<SearchBar
+				value={search.value}
+				oninput={(value) => {
+					search.set(value);
+					view.current.query = value;
+				}}
+			/>
 		</div>
 
 		{#if error !== ""}

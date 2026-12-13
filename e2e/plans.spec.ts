@@ -54,6 +54,37 @@ test("a plan item shows its blocker and asks before removal", async ({
 	await expect(card).toHaveCount(0);
 });
 
+test("the filter and the open plan survive navigation away and back", async ({
+	page,
+	request,
+}) => {
+	const name = `UI Persist ${suffix}`;
+	await callTool(request, "plans_create", { name, status: "done" });
+	await page.goto("/plans");
+	await page
+		.getByRole("radiogroup", { name: "Status filter" })
+		.getByRole("radio", { name: "Closed" })
+		.click();
+	const row = page.getByTestId("plan-row").filter({ hasText: name });
+	await expect(row).toBeVisible();
+	await row.locator(".plan-link").click();
+	await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+
+	await page.getByTestId("nav-item-tasks").click();
+	await expect(page).toHaveURL(/\/tasks$/);
+	await page.getByTestId("nav-item-plans").click();
+
+	await expect(
+		page
+			.getByRole("radiogroup", { name: "Status filter" })
+			.getByRole("radio", { name: "Closed" }),
+	).toBeChecked();
+	await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+	await expect(
+		page.getByTestId("plan-row").filter({ hasText: name }),
+	).toHaveClass(/active/);
+});
+
 test("the plan status changes from the detail head", async ({
 	page,
 	request,
