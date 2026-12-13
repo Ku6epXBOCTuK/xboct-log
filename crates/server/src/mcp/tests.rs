@@ -8,16 +8,10 @@ use xboct_log_core::{AppErrorKind, Config, Events};
 async fn backlog() -> Backlog {
     let db = Db::open(":memory:").await.unwrap();
     db.migrate().await.unwrap();
-    let hint = mcp_text::active_tags_hint(&db).await.unwrap();
     let config =
         Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| ":memory:".to_string()))
             .unwrap();
-    Backlog::new(
-        Arc::new(db),
-        Arc::new(config),
-        Arc::new(Events::new()),
-        hint,
-    )
+    Backlog::new(Arc::new(db), Arc::new(config), Arc::new(Events::new()))
 }
 
 #[test]
@@ -41,10 +35,9 @@ fn tool_bodies_match_openapi_and_have_no_placeholders() {
     }
 }
 
-#[tokio::test]
-async fn lists_every_tool_with_brief_descriptions_for_rare_ones() {
-    let backlog = backlog().await;
-    let listed = tools(&backlog.db).await.unwrap();
+#[test]
+fn lists_every_tool_with_brief_descriptions_for_rare_ones() {
+    let listed = tools().unwrap();
     let names: Vec<String> = listed.iter().map(|tool| tool.name.to_string()).collect();
     assert_eq!(
         names.len(),
@@ -80,15 +73,20 @@ async fn lists_every_tool_with_brief_descriptions_for_rare_ones() {
     assert!(common.input_schema.contains_key("properties"));
 
     let create = find("tasks_create");
-    let create_description = create.description.as_deref().unwrap_or_default();
-    assert!(
-        create_description.contains("Active tags (0)"),
-        "{create_description}"
+    let create_doc = metadata()
+        .into_iter()
+        .find(|info| info.name == "tasks_create")
+        .unwrap()
+        .doc;
+    assert_eq!(
+        create.description.as_deref(),
+        Some(brief_description("tasks_create", create_doc.summary).as_str())
     );
-    let tags = create.input_schema["properties"]["tags"]["description"]
-        .as_str()
-        .unwrap_or_default();
-    assert!(tags.contains("Active tags (0)"), "{tags}");
+    let (input, _) = tool_schema("tasks_create").expect("tasks_create schema");
+    assert_eq!(
+        create.input_schema["properties"]["tags"]["description"].as_str(),
+        input["properties"]["tags"]["description"].as_str()
+    );
 
     let rare = find("tasks_delete");
     let brief = rare.description.as_deref().unwrap();
@@ -112,12 +110,7 @@ async fn lists_every_tool_with_brief_descriptions_for_rare_ones() {
 
 #[test]
 fn instructions_cover_every_tool_and_everyday_arguments() {
-    let text = mcp_text::build_instructions(
-        &tool_names(),
-        &everyday_arguments(),
-        "Active tags (1): demo (0). A new name is created with the task. Prefer a tag from the list.",
-    );
-    assert!(text.contains("Active tags (1): demo"), "{text}");
+    let text = mcp_text::build_instructions(&tool_names(), &everyday_arguments());
     for info in metadata().into_iter().filter(|info| info.mcp) {
         assert!(
             text.contains(&format!("- {}: ", info.name)),
@@ -154,7 +147,21 @@ fn instructions_cover_every_tool_and_everyday_arguments() {
 }
 
 #[tokio::test]
-async fn tag_dictionary_reaches_tool_descriptions_and_instructions() {
+async fn handshake_instructions_are_independent_of_tags() {
+    let plain = backlog().await;
+    let tagged = backlog().await;
+    sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES ('refactor', 0, '2026-01-01T00:00:00.000Z')")
+        .execute(tagged.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        plain.get_info().instructions,
+        tagged.get_info().instructions
+    );
+}
+
+#[tokio::test]
+async fn tags_dictionary_reflects_created_tags() {
     let backlog = backlog().await;
     sqlx::query("INSERT INTO tags (name, archived, created_at) VALUES ('refactor', 0, '2026-01-01T00:00:00.000Z')")
         .execute(backlog.db.pool())
@@ -165,39 +172,12 @@ async fn tag_dictionary_reaches_tool_descriptions_and_instructions() {
         .await
         .unwrap();
 
-    let listed = tools(&backlog.db).await.unwrap();
-    let create = listed
-        .iter()
-        .find(|tool| tool.name == "tasks_create")
-        .unwrap();
-    let description = create.description.as_deref().unwrap_or_default();
-    assert!(
-        description.contains("Active tags (1): refactor (0)"),
-        "{description}"
-    );
-    assert!(!description.contains("old (0)"), "{description}");
-
-    let (_, _, result) = backlog
-        .call_named(
-            "xboct_log_tool_description",
-            json!({"query": "tasks_create"}),
-            None,
-        )
-        .await;
-    let description = result.structured_content.unwrap()["items"][0]["body"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    assert!(
-        description.contains("Active tags (1): refactor (0)"),
-        "{description}"
-    );
-    assert!(!description.contains("old (0)"), "{description}");
-
-    let hint = mcp_text::active_tags_hint(&backlog.db).await.unwrap();
-    let text = mcp_text::build_instructions(&tool_names(), &everyday_arguments(), &hint);
-    assert!(text.contains("Active tags (1): refactor (0)"), "{text}");
-    assert!(!text.contains("old (0)"), "{text}");
+    let (_, _, result) = backlog.call_named("tags_dictionary", json!({}), None).await;
+    assert_eq!(result.is_error, None);
+    let payload = result.structured_content.unwrap();
+    let items = payload["items"].as_array().expect("dictionary items");
+    assert!(items.iter().any(|tag| tag.as_str() == Some("refactor")));
+    assert!(!items.iter().any(|tag| tag.as_str() == Some("old")));
 }
 
 #[tokio::test]
@@ -264,7 +244,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .await;
     let payload = result.structured_content.unwrap();
     let description = payload["items"][0]["body"].as_str().unwrap_or_default();
-    assert!(description.contains("Active tags (0)"), "{description}");
+    assert!(description.contains("tags_dictionary"), "{description}");
 
     let (_, _, result) = backlog
         .call_named(
@@ -449,7 +429,6 @@ async fn rest_and_mcp_validate_arguments_identically() {
         config: backlog.config.clone(),
         events: backlog.events.clone(),
         sessions: Arc::new(crate::SqliteSessionStore::open(":memory:").await.unwrap()),
-        tags_hint: String::new(),
         instance_id: "test-instance".to_owned(),
     };
     let args = json!({
@@ -514,8 +493,7 @@ fn collect_refs(value: &Value, refs: &mut Vec<String>) {
 
 #[tokio::test]
 async fn every_tool_schema_resolves_its_definitions() {
-    let backlog = backlog().await;
-    for tool in tools(&backlog.db).await.expect("tool definitions") {
+    for tool in tools().expect("tool definitions") {
         assert_refs_resolve(&tool.input_schema, &tool.name);
         if let Some(output) = &tool.output_schema {
             assert_refs_resolve(output, &tool.name);

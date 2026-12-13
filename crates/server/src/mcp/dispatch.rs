@@ -64,14 +64,11 @@ impl Backlog {
 
     pub(super) async fn call_tool_description(&self, query: &str) -> CallToolResult {
         let needle = query.trim().to_lowercase();
-        let hint = mcp_text::active_tags_hint(&self.db)
-            .await
-            .unwrap_or_default();
         let catalog = tool_catalog();
         if let Some(entry) = catalog
             .iter()
             .find(|info| info.name == needle)
-            .and_then(|info| catalog_entry(info, &hint))
+            .and_then(catalog_entry)
         {
             return success(json!(ToolDescriptionOutput { items: vec![entry] }));
         }
@@ -102,7 +99,7 @@ impl Backlog {
                         return None;
                     }
                 }
-                catalog_entry(&info, &hint).map(|entry| (score, entry))
+                catalog_entry(&info).map(|entry| (score, entry))
             })
             .collect();
         found.sort_by(|left, right| {

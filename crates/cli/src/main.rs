@@ -26,7 +26,7 @@ use tracing_subscriber::{
 use xboct_log_core::{
     Config, Db, Events, ensure_inbox, prune_activity, prune_request_log, start_scheduler,
 };
-use xboct_log_server::{AppState, SqliteSessionStore, active_tags_hint, app};
+use xboct_log_server::{AppState, SqliteSessionStore, app};
 
 use crate::args::{APP_NAME, Invocation, Options};
 
@@ -175,9 +175,6 @@ async fn run(options: Options) -> Result<(), String> {
         .await
         .map_err(|error| error.to_string())?;
     ensure_inbox(&db).await.map_err(|error| error.to_string())?;
-    let tags_hint = active_tags_hint(&db)
-        .await
-        .map_err(|error| error.to_string())?;
 
     let sessions = Arc::new(
         SqliteSessionStore::open(config.sessions_db_path())
@@ -194,7 +191,6 @@ async fn run(options: Options) -> Result<(), String> {
         config: Arc::new(config),
         events: Arc::new(Events::new()),
         sessions: sessions.clone(),
-        tags_hint,
         instance_id,
     };
 

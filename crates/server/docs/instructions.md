@@ -19,15 +19,14 @@ the result before writing.
 
 `tasks_*`, `projects_*`, `scopes_*` and `tags_list` tools list, create, update
 and delete tasks, projects and scopes. `tags_dictionary` lists every assignable
-tag name; `tags_list` lists tags in use with counts. The Active tags list below
-and in the `tasks_create`/`tasks_update` descriptions shows the assignable names
-with usage counts. A name that is not in the list is created with the task.
-Prefer a listed tag. `tags_create` adds a name without creating a task.
-`tasks_revisions_list` reads earlier descriptions and comments;
-`tasks_deleted_list` returns soft-deleted tasks for `tasks_restore`.
-`tasks_create` accepts attachments and links in the same call. Pass them there
-when a task and its extras belong together: a bad file or an unknown target
-creates no task and writes no file.
+tag name; `tags_list` lists tags in use with counts. Read `tags_dictionary`
+before inventing a name and reuse the exact existing name: near duplicates pile
+up in the dictionary. A name that is not in it is created with the task.
+`tags_create` adds a name without creating a task. `tasks_revisions_list` reads
+earlier descriptions and comments; `tasks_deleted_list` returns soft-deleted
+tasks for `tasks_restore`. `tasks_create` accepts attachments and links in the
+same call. Pass them there when a task and its extras belong together: a bad
+file or an unknown target creates no task and writes no file.
 
 `attachments_list`, `attachments_add`, `attachments_delete` and
 `attachments_verify` work with the files of a task; `attachments_read` returns

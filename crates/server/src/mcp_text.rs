@@ -1,12 +1,10 @@
-use xboct_log_core::{AppError, Db, ToolDoc, list_dictionary};
+use xboct_log_core::ToolDoc;
 
 mod generated_docs {
     include!(concat!(env!("OUT_DIR"), "/server_docs.rs"));
 }
 
 pub const INSTRUCTIONS_BASE: &str = generated_docs::INSTRUCTIONS;
-
-const TAGS_HINT_TEMPLATE: &str = "Active tags ({{total}}): {{names}}. A new name is created with the task. Prefer a tag from the list.";
 
 pub fn tool_doc(name: &str) -> ToolDoc {
     match name {
@@ -29,33 +27,8 @@ pub fn tool_doc(name: &str) -> ToolDoc {
     }
 }
 
-pub fn render_tool_doc(doc: ToolDoc, tags_hint: &str) -> String {
-    if tags_hint.is_empty() {
-        doc.body.to_string()
-    } else {
-        format!("{}\n\n{}", doc.body, tags_hint)
-    }
-}
-
-pub async fn active_tags_hint(db: &Db) -> Result<String, AppError> {
-    let names: Vec<String> = list_dictionary(db)
-        .await?
-        .into_iter()
-        .map(|tag| format!("{} ({})", tag.tag.as_str(), tag.count))
-        .collect();
-    Ok(TAGS_HINT_TEMPLATE
-        .replace("{{total}}", &names.len().to_string())
-        .replace("{{names}}", &names.join(", ")))
-}
-
-pub fn build_instructions(
-    tools: &[(String, String)],
-    everyday: &[(String, String)],
-    tags_hint: &str,
-) -> String {
+pub fn build_instructions(tools: &[(String, String)], everyday: &[(String, String)]) -> String {
     let mut text = String::from(INSTRUCTIONS_BASE);
-    text.push_str("\n\n");
-    text.push_str(tags_hint);
     text.push_str("\n\nAll tool names and their purpose:\n");
     for (name, summary) in tools {
         text.push_str(&format!("- {name}: {summary}\n"));

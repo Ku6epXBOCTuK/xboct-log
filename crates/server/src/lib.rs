@@ -32,7 +32,6 @@ pub mod mcp;
 mod mcp_sessions;
 mod mcp_text;
 pub use mcp_sessions::SqliteSessionStore;
-pub use mcp_text::active_tags_hint;
 pub mod openapi;
 pub mod static_files;
 
@@ -44,7 +43,6 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub events: Arc<Events>,
     pub sessions: Arc<dyn SessionStore>,
-    pub tags_hint: String,
     pub instance_id: String,
 }
 
@@ -174,12 +172,7 @@ fn client_label(value: &str) -> Option<String> {
 type McpService = StreamableHttpService<mcp::Backlog, LocalSessionManager>;
 
 fn mcp_service(state: &AppState) -> McpService {
-    let backlog = mcp::Backlog::new(
-        state.db.clone(),
-        state.config.clone(),
-        state.events.clone(),
-        state.tags_hint.clone(),
-    );
+    let backlog = mcp::Backlog::new(state.db.clone(), state.config.clone(), state.events.clone());
     let mut config = StreamableHttpServerConfig::default();
     config.session_store = Some(state.sessions.clone());
     let mut manager = LocalSessionManager::default();

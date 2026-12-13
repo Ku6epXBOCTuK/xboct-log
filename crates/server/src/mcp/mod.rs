@@ -80,17 +80,15 @@ pub struct Backlog {
     pub db: Arc<Db>,
     pub config: Arc<Config>,
     pub events: Arc<Events>,
-    tags_hint: Arc<String>,
     auto_backup: Arc<AutoBackup>,
 }
 
 impl Backlog {
-    pub fn new(db: Arc<Db>, config: Arc<Config>, events: Arc<Events>, tags_hint: String) -> Self {
+    pub fn new(db: Arc<Db>, config: Arc<Config>, events: Arc<Events>) -> Self {
         Self {
             db,
             config,
             events,
-            tags_hint: Arc::new(tags_hint),
             auto_backup: Arc::new(AutoBackup::new()),
         }
     }
@@ -129,7 +127,6 @@ impl ServerHandler for Backlog {
     fn get_info(&self) -> InitializeResult {
         let capabilities = ServerCapabilities::builder()
             .enable_tools()
-            .enable_tool_list_changed()
             .enable_resources()
             .enable_resources_list_changed()
             .build();
@@ -137,7 +134,6 @@ impl ServerHandler for Backlog {
             .with_instructions(mcp_text::build_instructions(
                 &tool_names(),
                 &everyday_arguments(),
-                &self.tags_hint,
             ))
             .with_server_info(rmcp::model::Implementation::new(
                 crate::APP_NAME,
@@ -150,7 +146,7 @@ impl ServerHandler for Backlog {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        Ok(ListToolsResult::with_all_items(tools(&self.db).await?))
+        Ok(ListToolsResult::with_all_items(tools()?))
     }
 
     async fn call_tool(
@@ -169,15 +165,10 @@ impl ServerHandler for Backlog {
             Some((kind, message)) => (RequestStatus::Error, Some(kind), Some(message)),
             None => (RequestStatus::Ok, None, None),
         };
-        let tags_changed = matches!(name.as_str(), "tags_create" | "tags_update" | "tags_rename")
-            && tool_result.is_error != Some(true);
         let result: CallToolResponse = tool_result.into();
 
         if name.starts_with("attachments_") || name.starts_with("documents_") {
             let _ = context.peer.notify_resource_list_changed().await;
-        }
-        if tags_changed {
-            let _ = context.peer.notify_tool_list_changed().await;
         }
 
         let entry = RequestLogEntry {
@@ -420,22 +411,13 @@ fn attachment_mime(file_name: &str) -> String {
         .unwrap_or_else(|| "application/octet-stream".to_string())
 }
 
-async fn tools(db: &Db) -> Result<Vec<Tool>, McpError> {
-    let hint = mcp_text::active_tags_hint(db)
-        .await
-        .map_err(|error| McpError::internal_error(error.message().to_string(), None))?;
+fn tools() -> Result<Vec<Tool>, McpError> {
     let mut tools = Vec::new();
     for info in metadata().iter().filter(|info| info.mcp) {
         if info.lazy {
-            let brief = brief_description(info.name, info.doc.summary);
-            let description = if needs_tags_hint(info.name) {
-                format!("{brief}\n\n{hint}")
-            } else {
-                brief
-            };
             tools.push(Tool::new_with_raw(
                 info.name,
-                Some(Cow::Owned(description)),
+                Some(Cow::Owned(brief_description(info.name, info.doc.summary))),
                 parse_schema(json!({"type": "object"})),
             ));
             continue;
@@ -443,22 +425,13 @@ async fn tools(db: &Db) -> Result<Vec<Tool>, McpError> {
         let (input, output) = tool_schema(info.name).ok_or_else(|| {
             McpError::internal_error(format!("no schema for the tool {}", info.name), None)
         })?;
-        let brief = brief_description(info.name, info.doc.summary);
-        let description = if needs_tags_hint(info.name) {
-            Cow::Owned(format!("{brief}\n\n{hint}"))
-        } else {
-            Cow::Owned(brief)
-        };
-        let input = if needs_tags_hint(info.name) {
-            let mut input = input;
-            add_tags_hint(&mut input, &hint);
-            input
-        } else {
-            input
-        };
         tools.push(
-            Tool::new_with_raw(info.name, Some(description), parse_schema(input))
-                .with_raw_output_schema(parse_schema(output)),
+            Tool::new_with_raw(
+                info.name,
+                Some(Cow::Owned(brief_description(info.name, info.doc.summary))),
+                parse_schema(input),
+            )
+            .with_raw_output_schema(parse_schema(output)),
         );
     }
     tools.push(Tool::new_with_raw(
