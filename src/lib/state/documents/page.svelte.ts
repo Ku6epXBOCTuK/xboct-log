@@ -67,7 +67,7 @@ export function createDocumentPage({
 	let failed = $state(false);
 	let appliedInitialId = $state<string | null>(null);
 	let selectedId = $state<string | null>(null);
-	let activeProject = $state<ProjectFilter | undefined>(undefined);
+	let activeProject: ProjectFilter | undefined = undefined;
 	let saving = $state(false);
 	let detailError = $state<DetailError | null>(null);
 	let creating = $state(false);

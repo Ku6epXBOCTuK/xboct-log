@@ -188,7 +188,7 @@ async function loaded(
 	view = createViewState(DEFAULT_PLAN_VIEW),
 ) {
 	const store = createPlanStore(createDataLayer(), view, onMutate);
-	await store.reloadPlans();
+	await store.reloadPlans(store.statusFilter, store.query);
 	await store.loadDetail("PL-1");
 	getPlans.mockClear();
 	getPlan.mockClear();
@@ -582,6 +582,16 @@ describe("plan store mutations", () => {
 		const store = await loaded(onMutate);
 
 		await store.setQuery("alpha");
+
+		expect(getPlans).toHaveBeenCalledTimes(1);
+		expect(onMutate).not.toHaveBeenCalled();
+	});
+
+	it("reloads once when the status filter changes", async () => {
+		const onMutate = vi.fn();
+		const store = await loaded(onMutate);
+
+		await store.setStatusFilter("closed");
 
 		expect(getPlans).toHaveBeenCalledTimes(1);
 		expect(onMutate).not.toHaveBeenCalled();

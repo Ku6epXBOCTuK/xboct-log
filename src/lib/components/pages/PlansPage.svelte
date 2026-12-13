@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from "svelte";
 	import AppBar from "#lib/components/layout/AppBar.svelte";
 	import PlanDetail from "#lib/components/plans/detail/PlanDetail.svelte";
 	import PlanCreateForm from "#lib/components/plans/list/PlanCreateForm.svelte";
@@ -13,13 +14,13 @@
 		void fresh.invalidate(["plans"]);
 	});
 
-	$effect(() => {
-		void store.reloadPlans();
+	onMount(() => {
+		void store.reloadPlans(store.statusFilter, store.query);
 	});
 
 	$effect(() => {
 		const offPlans = fresh.register("plans", async () => {
-			await store.reloadPlans();
+			await store.reloadPlans(store.statusFilter, store.query);
 			if (store.showDeleted) await store.reloadDeletedPlans();
 		});
 		const reloadDetail = () => {

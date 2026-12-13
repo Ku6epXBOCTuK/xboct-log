@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import { getDocuments, getPlanDocuments } from "#lib/api/plans/documents.ts";
 import {
 	getPlan,
@@ -42,7 +43,7 @@ export function createPlanDetail(
 	}
 
 	async function loadDetail(id: string, force = false): Promise<void> {
-		const editAtStart = state.fieldEdit;
+		const editAtStart = untrack(() => state.fieldEdit);
 		try {
 			await Promise.all([
 				store.data.load(

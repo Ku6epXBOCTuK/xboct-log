@@ -61,23 +61,18 @@ export function createPlanList(
 		store.listIds.set(sorted([...store.listIds.value, id]));
 	}
 
-	async function reloadPlans(): Promise<void> {
-		const key = dataKey(
-			"plans",
-			"list",
-			view.current.statusFilter,
-			view.current.query.trim(),
-		);
+	async function reloadPlans(
+		status: PlanStatusFilter,
+		query: string,
+	): Promise<void> {
+		const q = query.trim();
 		try {
 			await store.data.load(
-				key,
+				dataKey("plans", "list"),
 				() =>
 					getPlans({
-						status: FILTER_STATUSES[view.current.statusFilter],
-						q:
-							view.current.query.trim() === ""
-								? undefined
-								: view.current.query.trim(),
+						status: FILTER_STATUSES[status],
+						q: q === "" ? undefined : q,
 					}),
 				(items) => {
 					for (const item of items) store.plans.put(item);
@@ -172,12 +167,12 @@ export function createPlanList(
 
 	async function setStatusFilter(filter: PlanStatusFilter): Promise<void> {
 		view.current.statusFilter = filter;
-		await reloadPlans();
+		await reloadPlans(filter, view.current.query);
 	}
 
 	async function setQuery(value: string): Promise<void> {
 		view.current.query = value;
-		await reloadPlans();
+		await reloadPlans(view.current.statusFilter, value);
 	}
 
 	async function create(name: string, status: PlanStatus): Promise<boolean> {

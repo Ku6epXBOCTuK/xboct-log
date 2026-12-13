@@ -145,3 +145,37 @@ test("the plan status changes from the detail head", async ({
 		page.getByRole("button", { name: "Plan status", exact: true }),
 	).toContainText("Done");
 });
+
+test("a filter or search change sends one plans list request", async ({
+	page,
+}) => {
+	await page.goto("/plans");
+	await expect(
+		page.getByRole("radiogroup", { name: "Status filter" }),
+	).toBeVisible();
+
+	const requests: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().includes("/api/plans_list")) requests.push(request.url());
+	});
+	const listResponse = () =>
+		page.waitForResponse(
+			(response) =>
+				response.url().includes("/api/plans_list") &&
+				response.request().method() === "POST",
+		);
+
+	const filterResponse = listResponse();
+	await page
+		.getByRole("radiogroup", { name: "Status filter" })
+		.getByRole("radio", { name: "Closed" })
+		.click();
+	await filterResponse;
+	expect(requests).toHaveLength(1);
+
+	requests.length = 0;
+	const searchResponse = listResponse();
+	await page.getByLabel("Search plans").fill("a");
+	await searchResponse;
+	expect(requests).toHaveLength(1);
+});
