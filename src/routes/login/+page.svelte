@@ -18,7 +18,7 @@
 		submitting = true;
 		try {
 			await login(username.trim(), password);
-			await goto(resolve("/"), { replaceState: true });
+			await goto(resolve("/"), { replace: true, refreshAll: true });
 		} catch (error) {
 			failure = messageOf(error);
 		} finally {

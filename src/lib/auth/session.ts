@@ -4,8 +4,10 @@ export interface AuthState {
 	username: string | null;
 }
 
-export async function fetchAuthState(): Promise<AuthState> {
-	const response = await fetch("/api/auth/state", {
+export async function fetchAuthState(
+	fetchImpl: typeof fetch = fetch,
+): Promise<AuthState> {
+	const response = await fetchImpl("/api/auth/state", {
 		credentials: "same-origin",
 	});
 	if (!response.ok) {
