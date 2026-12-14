@@ -17,8 +17,8 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use serde_json::{Value, json};
 use xboct_log_core::{
-    ActivitySource, AppError, Attachment, AttachmentContents, AttachmentId, AutoBackup, Config, Db,
-    Document, DocumentIdRef, Events, RequestLogEntry, RequestStatus, attachment_by_id,
+    ActivitySource, Actor, AppError, Attachment, AttachmentContents, AttachmentId, AutoBackup,
+    Config, Db, Document, DocumentIdRef, Events, RequestLogEntry, RequestStatus, attachment_by_id,
     attachment_format, list_all_attachments, list_documents, read_attachment_file, record_request,
     require_document, resolve_document_id,
 };
@@ -93,11 +93,12 @@ impl Backlog {
         }
     }
 
-    fn context(&self, client: Option<String>) -> Ctx {
+    fn context(&self, client: Option<String>, actor: Option<Actor>) -> Ctx {
         Ctx {
             auto_backup: self.auto_backup.clone(),
             source: ActivitySource::Mcp,
             client,
+            actor,
             ..Ctx::new(self.db.clone(), self.events.clone(), self.config.clone())
         }
     }
@@ -158,9 +159,11 @@ impl ServerHandler for Backlog {
         let requested = request.name.clone();
         let arguments = Value::Object(request.arguments.unwrap_or_default());
         let client = client_label(&context);
+        let actor = actor_from_context(&context);
 
-        let (name, arguments, tool_result) =
-            self.call_named(&requested, arguments, client.clone()).await;
+        let (name, arguments, tool_result) = self
+            .call_named_with_actor(&requested, arguments, client.clone(), actor.clone())
+            .await;
         let (status, error_kind, error_message) = match failure_details(&tool_result) {
             Some((kind, message)) => (RequestStatus::Error, Some(kind), Some(message)),
             None => (RequestStatus::Ok, None, None),
@@ -174,6 +177,7 @@ impl ServerHandler for Backlog {
         let entry = RequestLogEntry {
             op: name.to_string(),
             client,
+            actor,
             params: arguments,
             status,
             error_kind,

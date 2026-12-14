@@ -4,6 +4,7 @@ mod args;
 mod health;
 mod instance;
 mod restore;
+mod user;
 
 use std::{
     fs,
@@ -26,7 +27,10 @@ use tracing_subscriber::{
 use xboct_log_core::{
     Config, Db, Events, ensure_inbox, prune_activity, prune_request_log, start_scheduler,
 };
-use xboct_log_server::{AppState, SqliteSessionStore, app};
+use xboct_log_server::{
+    AppState, SqliteSessionStore, app,
+    auth::{AuthMode, AuthStore},
+};
 
 use crate::args::{APP_NAME, Invocation, Options};
 
@@ -65,6 +69,10 @@ async fn main() -> ExitCode {
             Err(message) => fail(&message),
         },
         Invocation::Restore(options) => match restore::run(options).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => fail(&message),
+        },
+        Invocation::User(options) => match user::run(options).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => fail(&message),
         },
@@ -138,6 +146,30 @@ async fn run(options: Options) -> Result<(), String> {
 
     install_tracing(&log_file);
 
+    let db_path = data_dir.join(format!("{APP_NAME}.db"));
+    let web_dir = resolve_web_dir(&options);
+    let config = Config::from_lookup(|name| match name {
+        "XBOCT_LOG_DB" => Some(db_path.to_string_lossy().into_owned()),
+        "XBOCT_LOG_MEDIA_DIR" => Some(media_dir.to_string_lossy().into_owned()),
+        "XBOCT_LOG_BACKUP_DIR" => Some(backup_dir.to_string_lossy().into_owned()),
+        "XBOCT_LOG_WEB_DIR" => Some(web_dir.to_string_lossy().into_owned()),
+        _ => std::env::var(name).ok(),
+    })
+    .map_err(|error| error.to_string())?;
+
+    let auth = Arc::new(
+        AuthStore::open(config.auth_db_path(), config.session_ttl_secs)
+            .await
+            .map_err(|error| error.to_string())?,
+    );
+    let auth_mode = auth.mode().await.map_err(|error| error.to_string())?;
+    if auth_mode == AuthMode::Local && !is_loopback_host(&options.host) {
+        return Err(format!(
+            "--host {} needs at least one user; create one with '{} user add <name>' before binding to a non-loopback address",
+            options.host, APP_NAME
+        ));
+    }
+
     let listener = match tokio::net::TcpListener::bind((options.host.as_str(), options.port)).await
     {
         Ok(listener) => listener,
@@ -152,17 +184,6 @@ async fn run(options: Options) -> Result<(), String> {
         .local_addr()
         .map_err(|error| error.to_string())?
         .port();
-
-    let db_path = data_dir.join(format!("{APP_NAME}.db"));
-    let web_dir = resolve_web_dir(&options);
-    let config = Config::from_lookup(|name| match name {
-        "XBOCT_LOG_DB" => Some(db_path.to_string_lossy().into_owned()),
-        "XBOCT_LOG_MEDIA_DIR" => Some(media_dir.to_string_lossy().into_owned()),
-        "XBOCT_LOG_BACKUP_DIR" => Some(backup_dir.to_string_lossy().into_owned()),
-        "XBOCT_LOG_WEB_DIR" => Some(web_dir.to_string_lossy().into_owned()),
-        _ => std::env::var(name).ok(),
-    })
-    .map_err(|error| error.to_string())?;
 
     let db = Db::open(&config.db_path)
         .await
@@ -191,6 +212,8 @@ async fn run(options: Options) -> Result<(), String> {
         config: Arc::new(config),
         events: Arc::new(Events::new()),
         sessions: sessions.clone(),
+        auth: auth.clone(),
+        auth_mode,
         instance_id,
     };
 
@@ -231,8 +254,13 @@ async fn run(options: Options) -> Result<(), String> {
 
     instance::Instance::remove(&instance_file);
     sessions.close().await;
+    auth.close().await;
     db.pool().close().await;
     Ok(())
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]") || host.starts_with("127.")
 }
 
 fn resolve_data_dir(options: &Options) -> Result<PathBuf, String> {

@@ -120,6 +120,7 @@ pub async fn record_activity(
     op: &str,
     entries: &[ActivityEntry],
     client: Option<&str>,
+    actor: Option<&crate::Actor>,
     now: DateTime<Local>,
 ) -> Result<u64> {
     if entries.is_empty() || !crate::sql::table_exists(&mut **tx, "activity").await? {
@@ -142,8 +143,8 @@ pub async fn record_activity(
         let changes = serde_json::to_string(&entry.changes)
             .map_err(|error| crate::AppError::unexpected(error.to_string()))?;
         sqlx::query(
-            "INSERT INTO activity (created_at, source, client, op, entity, entity_id, entity_task_id, fields, changes)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO activity (created_at, source, client, op, entity, entity_id, entity_task_id, fields, changes, actor)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&created_at)
         .bind(source.as_str())
@@ -154,6 +155,7 @@ pub async fn record_activity(
         .bind(entity_task_id.as_ref().map(TaskUuid::as_str))
         .bind(fields)
         .bind(changes)
+        .bind(actor.map(|value| value.name.as_str()))
         .execute(&mut **tx)
         .await?;
     }

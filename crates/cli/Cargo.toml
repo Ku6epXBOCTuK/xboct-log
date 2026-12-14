@@ -21,6 +21,7 @@ chrono.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+rpassword.workspace = true
 
 [dev-dependencies]
 xboct-log-test-support.workspace = true

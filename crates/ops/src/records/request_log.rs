@@ -24,6 +24,9 @@ pub struct RequestLogListInput {
     #[schemars(description = "MCP client label.")]
     #[serde(default)]
     pub client: Option<String>,
+    #[schemars(description = "Name of the authenticated user.")]
+    #[serde(default)]
+    pub actor: Option<String>,
     #[schemars(description = "Fingerprint of the tool name and parameters, for repeated calls.")]
     #[serde(default)]
     pub params_hash: Option<String>,
@@ -56,6 +59,9 @@ pub struct RequestLogExportInput {
     #[schemars(description = "MCP client label.")]
     #[serde(default)]
     pub client: Option<String>,
+    #[schemars(description = "Name of the authenticated user.")]
+    #[serde(default)]
+    pub actor: Option<String>,
     #[schemars(description = "Fingerprint of the tool name and parameters, for repeated calls.")]
     #[serde(default)]
     pub params_hash: Option<String>,
@@ -94,6 +100,7 @@ impl RequestLogListInput {
             op: self.op,
             status: self.status,
             client: self.client,
+            actor: self.actor,
             params_hash: self.params_hash,
             from: self.from,
             to: self.to,
@@ -109,6 +116,7 @@ impl RequestLogExportInput {
             op: self.op,
             status: self.status,
             client: self.client,
+            actor: self.actor,
             params_hash: self.params_hash,
             from: self.from,
             to: self.to,

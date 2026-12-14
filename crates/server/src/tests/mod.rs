@@ -7,6 +7,7 @@ use tower::ServiceExt;
 use xboct_log_core::BackupConfig;
 
 use super::*;
+use crate::auth::AuthStore;
 
 pub const TEST_INSTANCE_ID: &str = "019b5f6a-7c8d-7e12-8abc-9def01234567";
 
@@ -85,12 +86,21 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
         activity_keep_days: 365,
         request_log_keep_days: 30,
         idempotency_window_secs: 300,
+        session_ttl_secs: 604_800,
     };
+    let auth = Arc::new(
+        AuthStore::open(dir.join("data/auth.db"), config.session_ttl_secs)
+            .await
+            .unwrap(),
+    );
+    let auth_mode = auth.mode().await.unwrap();
     let state = AppState {
         db: Arc::new(db),
         config: Arc::new(config),
         events: Arc::new(events),
         sessions: Arc::new(SqliteSessionStore::open(":memory:").await.unwrap()),
+        auth,
+        auth_mode,
         instance_id: TEST_INSTANCE_ID.to_owned(),
     };
     let router = app(state.clone(), true);
@@ -204,11 +214,13 @@ async fn serves_the_openapi_document_of_the_registry() {
     let value: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(value["openapi"], "3.1.0");
     let paths = value["paths"].as_object().unwrap();
-    assert_eq!(paths.len(), metadata().len());
+    assert_eq!(paths.len(), metadata().len() + 3);
     assert!(paths.contains_key("/api/tasks_list"));
     assert!(paths.contains_key("/api/backups_restore"));
+    assert!(paths.contains_key("/api/auth/login"));
 }
 
 mod api;
+mod auth;
 mod media;
 mod sse;

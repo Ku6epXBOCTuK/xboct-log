@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use xboct_log_core::{
-    ActivityEntry, ActivitySearch, ActivitySource, Db, TaskKey, create_task, list_activity,
+    ActivityEntry, ActivitySearch, ActivitySource, Actor, Db, TaskKey, create_task, list_activity,
     move_task, record_activity, search_activity, task_stats,
 };
 
@@ -357,6 +357,7 @@ async fn records_activity_and_reports_its_total() {
             Vec::new(),
         )],
         None,
+        None,
         chrono::Local::now(),
     )
     .await
@@ -370,4 +371,66 @@ async fn records_activity_and_reports_its_total() {
     );
     assert_eq!(history["total"], 1);
     assert_eq!(history["items"][0]["fields"], json!(["status"]));
+}
+
+#[tokio::test]
+async fn stores_the_actor_and_filters_by_it() {
+    let db = database().await;
+    let task = jsonv(
+        create_task(
+            &db,
+            std::path::Path::new(""),
+            serde_json::from_value(json!({"project_id": "log", "title": "Authored"}))
+                .expect("task"),
+        )
+        .await
+        .expect("create"),
+    );
+    let id = task["id"].as_str().expect("id").to_string();
+
+    let mut tx = db.begin().await.expect("transaction");
+    record_activity(
+        &mut tx,
+        ActivitySource::Mcp,
+        "tasks_create",
+        &[ActivityEntry::task(
+            TaskKey::parse(&id).unwrap(),
+            vec!["status".to_string()],
+            Vec::new(),
+        )],
+        Some("test/1"),
+        Some(&Actor::new("u-1", "Alice")),
+        chrono::Local::now(),
+    )
+    .await
+    .expect("record");
+    tx.commit().await.expect("commit");
+
+    let page = search_activity(
+        &db,
+        &ActivitySearch {
+            actor: Some("Alice".to_string()),
+            ..ActivitySearch::default()
+        },
+    )
+    .await
+    .expect("search");
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].actor.as_deref(), Some("Alice"));
+
+    let missing = search_activity(
+        &db,
+        &ActivitySearch {
+            actor: Some("Bob".to_string()),
+            ..ActivitySearch::default()
+        },
+    )
+    .await
+    .expect("search");
+    assert_eq!(missing.total, 0);
+
+    let history = list_activity(&db, "task", "LOG-1", None, None)
+        .await
+        .expect("history");
+    assert_eq!(history.items[0].actor.as_deref(), Some("Alice"));
 }

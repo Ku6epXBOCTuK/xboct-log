@@ -59,6 +59,7 @@ pub(crate) async fn execute_in<O: Op>(call: &mut Call<'_>, input: O::Input) -> R
     {
         let source = call.source;
         let client = call.client.clone();
+        let actor = call.actor.clone();
         if !effects.is_empty() {
             record_activity(
                 call.tx()?,
@@ -66,6 +67,7 @@ pub(crate) async fn execute_in<O: Op>(call: &mut Call<'_>, input: O::Input) -> R
                 O::NAME,
                 effects,
                 client.as_deref(),
+                actor.as_ref(),
                 Local::now(),
             )
             .await?;

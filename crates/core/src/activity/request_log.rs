@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{QueryBuilder, Sqlite};
 
-use crate::{AppError, Db, Limit, Offset, Result, Sql};
+use crate::{Actor, AppError, Db, Limit, Offset, Result, Sql};
 
 const OMITTED_VALUE: &str = "<omitted>";
 const OMITTED_FIELDS: [&str; 1] = ["content_base64"];
@@ -38,6 +38,7 @@ impl RequestStatus {
 pub struct RequestLogEntry {
     pub op: String,
     pub client: Option<String>,
+    pub actor: Option<Actor>,
     pub params: Value,
     pub status: RequestStatus,
     pub error_kind: Option<String>,
@@ -50,6 +51,7 @@ pub struct RequestLogFilter {
     pub op: Option<String>,
     pub status: Option<RequestStatus>,
     pub client: Option<String>,
+    pub actor: Option<String>,
     pub params_hash: Option<String>,
     pub from: Option<String>,
     pub to: Option<String>,
@@ -59,6 +61,7 @@ pub struct RequestLogFilter {
 pub struct RequestLogItem {
     pub ts: String,
     pub client: Option<String>,
+    pub actor: Option<String>,
     pub op: String,
     pub params_hash: String,
     pub params: Value,
@@ -133,8 +136,8 @@ pub async fn record_request(db: &Db, entry: &RequestLogEntry, now: DateTime<Loca
     let raw =
         serde_json::to_string(&params).map_err(|error| AppError::unexpected(error.to_string()))?;
     let result = sqlx::query(
-        "INSERT INTO request_log (created_at, client, op, params_hash, params, status, error_kind, error_message, duration_ms)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO request_log (created_at, client, op, params_hash, params, status, error_kind, error_message, duration_ms, actor)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(created_at)
     .bind(&entry.client)
@@ -145,6 +148,7 @@ pub async fn record_request(db: &Db, entry: &RequestLogEntry, now: DateTime<Loca
     .bind(&entry.error_kind)
     .bind(&entry.error_message)
     .bind(entry.duration_ms)
+    .bind(entry.actor.as_ref().map(|value| value.name.as_str()))
     .execute(db.pool())
     .await?;
     Ok(result.rows_affected())
@@ -159,6 +163,9 @@ fn push_filters(query: &mut QueryBuilder<Sqlite>, filter: &RequestLogFilter) {
     }
     if let Some(client) = &filter.client {
         query.push(" AND client = ").push_bind(client.as_str());
+    }
+    if let Some(actor) = &filter.actor {
+        query.push(" AND actor = ").push_bind(actor.as_str());
     }
     if let Some(hash) = &filter.params_hash {
         query.push(" AND params_hash = ").push_bind(hash.as_str());
@@ -181,6 +188,7 @@ type Row = (
     Option<String>,
     Option<String>,
     i64,
+    Option<String>,
 );
 
 fn parse_params(raw: &str) -> Value {
@@ -191,6 +199,7 @@ fn to_item(row: Row) -> RequestLogItem {
     RequestLogItem {
         ts: row.0,
         client: row.1,
+        actor: row.9,
         op: row.2,
         params_hash: row.3,
         params: parse_params(&row.4),
@@ -220,7 +229,7 @@ pub async fn search_request_log(
     let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
     let mut query = QueryBuilder::<Sqlite>::new(
-        "SELECT created_at, client, op, params_hash, params, status, error_kind, error_message, duration_ms FROM request_log WHERE 1 = 1",
+        "SELECT created_at, client, op, params_hash, params, status, error_kind, error_message, duration_ms, actor FROM request_log WHERE 1 = 1",
     );
     push_filters(&mut query, filter);
     query
@@ -249,7 +258,7 @@ pub async fn export_request_log(
         });
     }
     let mut query = QueryBuilder::<Sqlite>::new(
-        "SELECT created_at, client, op, params_hash, params, status, error_kind, error_message, duration_ms FROM request_log WHERE 1 = 1",
+        "SELECT created_at, client, op, params_hash, params, status, error_kind, error_message, duration_ms, actor FROM request_log WHERE 1 = 1",
     );
     push_filters(&mut query, filter);
     query
@@ -320,6 +329,7 @@ mod tests {
         RequestLogEntry {
             op: op.to_string(),
             client: Some("test/1".to_string()),
+            actor: None,
             params,
             status: RequestStatus::Ok,
             error_kind: None,
@@ -415,6 +425,29 @@ mod tests {
             .unwrap();
         assert_eq!(page.total, 2);
         assert_eq!(page.items.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn stores_the_actor_and_filters_by_it() {
+        let db = db().await;
+        let mut authored = entry("tasks_list", json!({"limit": 5}));
+        authored.actor = Some(Actor::new("u-1", "Alice"));
+        record_request(&db, &authored, at(4, 1)).await.unwrap();
+        record_request(&db, &entry("tasks_list", json!({})), at(4, 2))
+            .await
+            .unwrap();
+
+        let filter = RequestLogFilter {
+            actor: Some("Alice".to_string()),
+            ..RequestLogFilter::default()
+        };
+        let (limit, offset) = parts(DEFAULT_LIMIT, MAX_LIMIT);
+        let page = search_request_log(&db, &filter, limit, offset)
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].actor.as_deref(), Some("Alice"));
+        assert_eq!(page.items[0].client.as_deref(), Some("test/1"));
     }
 
     #[tokio::test]

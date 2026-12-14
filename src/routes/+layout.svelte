@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { fetchAuthState } from "#lib/auth/session.ts";
 	import SideBar from "#lib/components/layout/SideBar.svelte";
 	import OfflineBanner from "#lib/components/ui/OfflineBanner.svelte";
 	import UpdateBanner from "#lib/components/ui/UpdateBanner.svelte";
@@ -7,6 +8,7 @@
 	import { parsePath, taskPath } from "#lib/navigation/paths.ts";
 	import { createBoard, provideBoard } from "#lib/state/board.svelte.ts";
 	import { goto } from "$app/navigation";
+	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import "@fontsource/ibm-plex-sans/400.css";
 	import "@fontsource/ibm-plex-sans/500.css";
@@ -21,21 +23,49 @@
 	let { children }: LayoutProps = $props();
 
 	const requestedTheme = page.url.searchParams.get("theme");
+	let ready = $state(false);
+	let isLogin = $derived(page.url.pathname === "/login");
 	const board = createBoard({
 		project: parsePath(page.url.pathname).project,
 		theme:
 			requestedTheme === "light" || requestedTheme === "dark"
 				? requestedTheme
 				: null,
+		ready: () => ready && !isLogin,
 	});
 
 	provideBoard(board);
+
+	$effect(() => {
+		let cancelled = false;
+		async function check() {
+			if (isLogin) {
+				ready = false;
+				return;
+			}
+			try {
+				const state = await fetchAuthState();
+				if (state.mode === "required" && !state.authenticated) {
+					await goto(resolve("/login"));
+					return;
+				}
+				if (!cancelled) ready = true;
+			} catch {
+				if (!cancelled) await goto(resolve("/login"));
+			}
+		}
+		void check();
+		return () => {
+			cancelled = true;
+		};
+	});
 
 	$effect(() => {
 		document.documentElement.dataset.uiMode = board.theme.appearance;
 	});
 
 	$effect(() => {
+		if (!ready || isLogin) return;
 		const stop = board.start();
 		return stop;
 	});
@@ -46,6 +76,7 @@
 	});
 
 	$effect(() => {
+		if (!ready || isLogin) return;
 		const id = parsePath(page.url.pathname).taskId?.toUpperCase();
 		if (id === undefined) return;
 		void board.tasks.pin([id]);
@@ -87,14 +118,18 @@
 	});
 </script>
 
-<main class={`app-shell ${board.theme.themeClass}`}>
-	<SideBar />
-
+{#if isLogin}
 	{@render children()}
-</main>
+{:else if ready}
+	<main class={`app-shell ${board.theme.themeClass}`}>
+		<SideBar />
 
-<UpdateBanner />
-<OfflineBanner />
+		{@render children()}
+	</main>
+
+	<UpdateBanner />
+	<OfflineBanner />
+{/if}
 
 <style>
 	.app-shell {

@@ -43,6 +43,7 @@ import { page } from "$app/state";
 export interface BoardInput {
 	project: ProjectFilter;
 	theme: ThemeName | null;
+	ready?: () => boolean;
 }
 
 function createBoardState(input: BoardInput) {
@@ -125,10 +126,12 @@ export function createBoard(input: BoardInput) {
 		});
 
 		$effect(() => {
+			if (input.ready && !input.ready()) return;
 			void s.stats.load();
 		});
 
 		$effect(() => {
+			if (input.ready && !input.ready()) return;
 			if (!s.projects.loaded) return;
 			const prefix = s.projects.all.find(
 				(project) => project.id === s.filters.activeProject,
@@ -217,6 +220,7 @@ export function createBoard(input: BoardInput) {
 	}
 
 	function start(): () => void {
+		if (input.ready && !input.ready()) return () => {};
 		if (!started) {
 			started = true;
 			void loadWorkspace();

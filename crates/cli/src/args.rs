@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
 mod restore;
+mod user;
 use restore::parse_restore;
+use user::parse_user;
 
 use clap::{Args, Parser, Subcommand, error::ErrorKind};
 
@@ -12,6 +14,7 @@ pub const DEFAULT_HOST: &str = "127.0.0.1";
 pub enum Invocation {
     Serve(Options),
     Restore(Restore),
+    User(User),
     Openapi(PathBuf),
     Help(String),
     Version,
@@ -25,6 +28,19 @@ pub struct Options {
     pub web: Option<PathBuf>,
     pub open: bool,
     pub portable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UserAction {
+    List,
+    Add { username: String },
+    Reset { username: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct User {
+    pub action: UserAction,
+    pub data: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,6 +185,9 @@ pub fn parse(
 ) -> Result<Invocation, String> {
     if args.first().map(String::as_str) == Some("restore") {
         return parse_restore(args, env_port, env_data);
+    }
+    if args.first().map(String::as_str) == Some("user") {
+        return parse_user(args, env_port, env_data);
     }
 
     let argv = with_defaults(

@@ -8,9 +8,10 @@ use axum::{
     body::{Body, Bytes, to_bytes},
     extract::{Path, State},
     http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode, header},
+    middleware::{self, Next},
     response::{
         IntoResponse, Response,
-        sse::{Event, KeepAlive, Sse},
+        sse::{Event, Sse},
     },
     routing::{any, get, post},
 };
@@ -28,6 +29,9 @@ use xboct_log_core::{
 };
 use xboct_log_ops::{Ctx, dispatch, metadata, system::Health};
 
+use crate::auth::{AuthMode, AuthStore, Authenticated, COOKIE_NAME, TOKEN_HEADER};
+
+pub mod auth;
 pub mod mcp;
 mod mcp_sessions;
 mod mcp_text;
@@ -43,6 +47,8 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub events: Arc<Events>,
     pub sessions: Arc<dyn SessionStore>,
+    pub auth: Arc<AuthStore>,
+    pub auth_mode: AuthMode,
     pub instance_id: String,
 }
 
@@ -54,11 +60,17 @@ pub fn app(state: AppState, hook_enabled: bool) -> Router {
         .route(
             "/api/hook",
             post(
-                move |State(state): State<AppState>, headers: HeaderMap, body: Bytes| async move {
-                    hook_endpoint(&state, &headers, &body, hook_enabled).await
+                move |State(state): State<AppState>,
+                      Extension(auth): Extension<Option<Authenticated>>,
+                      headers: HeaderMap,
+                      body: Bytes| async move {
+                    hook_endpoint(&state, &headers, auth.as_ref(), &body, hook_enabled).await
                 },
             ),
         )
+        .route("/api/auth/state", post(auth_state))
+        .route("/api/auth/login", post(login))
+        .route("/api/auth/logout", post(logout))
         .route("/api/health", get(health))
         .route("/api/openapi.json", get(openapi_document))
         .route("/api/events", get(events))
@@ -67,6 +79,10 @@ pub fn app(state: AppState, hook_enabled: bool) -> Router {
         .route("/deleted/media/{id}", get(deleted_media))
         .route("/mcp", any(mcp_entry))
         .layer(Extension(service))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ))
         .with_state(state)
         .fallback(move |method: Method, uri: axum::http::Uri| {
             let web_dir = web_dir.clone();
@@ -82,8 +98,11 @@ fn ops_router() -> Router<AppState> {
         router = router.route(
             &path,
             post(
-                move |State(state): State<AppState>, headers: HeaderMap, body: Bytes| async move {
-                    op_endpoint(&state, &headers, &body, name).await
+                move |State(state): State<AppState>,
+                      Extension(auth): Extension<Option<Authenticated>>,
+                      headers: HeaderMap,
+                      body: Bytes| async move {
+                    op_endpoint(&state, &headers, auth.as_ref(), &body, name).await
                 },
             ),
         );
@@ -99,22 +118,29 @@ fn parse_body(body: &[u8]) -> xboct_log_core::Result<serde_json::Value> {
         .map_err(|error| AppError::validation(format!("the request body is not json: {error}")))
 }
 
-fn request_ctx(state: &AppState, headers: &HeaderMap) -> Ctx {
+fn request_ctx(state: &AppState, headers: &HeaderMap, auth: Option<&Authenticated>) -> Ctx {
     let client = headers
         .get(CLIENT_HEADER)
         .and_then(|value| value.to_str().ok())
         .and_then(client_label);
     Ctx::new(state.db.clone(), state.events.clone(), state.config.clone())
         .with_client(client)
+        .with_actor(auth.map(|value| value.actor.clone()))
         .with_instance_id(state.instance_id.clone())
 }
 
-async fn op_endpoint(state: &AppState, headers: &HeaderMap, body: &[u8], name: &str) -> Response {
+async fn op_endpoint(
+    state: &AppState,
+    headers: &HeaderMap,
+    auth: Option<&Authenticated>,
+    body: &[u8],
+    name: &str,
+) -> Response {
     let input = match parse_body(body) {
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let ctx = request_ctx(state, headers);
+    let ctx = request_ctx(state, headers, auth);
     match dispatch(&ctx, name, input).await {
         Ok(value) => ok_response(value),
         Err(error) => error_response(&error),
@@ -124,6 +150,7 @@ async fn op_endpoint(state: &AppState, headers: &HeaderMap, body: &[u8], name: &
 async fn hook_endpoint(
     state: &AppState,
     headers: &HeaderMap,
+    auth: Option<&Authenticated>,
     body: &[u8],
     hook_enabled: bool,
 ) -> Response {
@@ -136,7 +163,7 @@ async fn hook_endpoint(
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let ctx = request_ctx(state, headers);
+    let ctx = request_ctx(state, headers, auth);
     match dispatch(&ctx, "hook", input).await {
         Ok(value) => ok_response(value),
         Err(error) => error_response(&error),
@@ -158,6 +185,175 @@ fn error_response(error: &AppError) -> Response {
         body["reason"] = serde_json::json!(reason);
     }
     (status, Json(body)).into_response()
+}
+
+async fn auth_middleware(
+    State(state): State<AppState>,
+    mut request: Request<Body>,
+    next: Next,
+) -> Response {
+    let authenticated = if state.auth_mode == AuthMode::Required {
+        match request_token(request.headers()) {
+            Some(token) => match state.auth.resolve_token(&token).await {
+                Ok(Some(actor)) => Some(Authenticated { actor }),
+                Ok(None) => None,
+                Err(error) => return error_response(&error),
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+    if state.auth_mode == AuthMode::Required
+        && authenticated.is_none()
+        && !is_public_path(request.uri().path())
+    {
+        return error_response(&AppError::unauthorized("sign in required"));
+    }
+    request.extensions_mut().insert(authenticated);
+    next.run(request).await
+}
+
+fn is_public_path(path: &str) -> bool {
+    matches!(
+        path,
+        "/api/health" | "/api/auth/state" | "/api/auth/login" | "/api/auth/logout" | "/api/hook"
+    ) || !(path.starts_with("/api/")
+        || path.starts_with("/mcp")
+        || path.starts_with("/media/")
+        || path.starts_with("/deleted/media/"))
+}
+
+fn request_token(headers: &HeaderMap) -> Option<String> {
+    if let Some(value) = headers
+        .get(TOKEN_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return Some(value.to_owned());
+    }
+    if let Some(value) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return Some(value.to_owned());
+    }
+    headers
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|cookies| {
+            cookies.split(';').find_map(|cookie| {
+                let (name, value) = cookie.trim().split_once('=')?;
+                (name == COOKIE_NAME && !value.is_empty()).then(|| value.to_owned())
+            })
+        })
+}
+
+async fn auth_state(
+    State(state): State<AppState>,
+    Extension(auth): Extension<Option<Authenticated>>,
+) -> Response {
+    let mode = if state.auth_mode == AuthMode::Required {
+        "required"
+    } else {
+        "local"
+    };
+    Json(serde_json::json!({
+        "mode": mode,
+        "authenticated": auth.is_some(),
+        "username": auth.map(|value| value.actor.name),
+    }))
+    .into_response()
+}
+
+async fn login(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    if state.auth_mode == AuthMode::Local {
+        return error_response(&AppError::not_found("authentication is disabled"));
+    }
+    let input = match parse_body(&body) {
+        Ok(input) => input,
+        Err(error) => return error_response(&error),
+    };
+    let username = input
+        .get("username")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let password = input
+        .get("password")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let actor = match state.auth.authenticate(username, password).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return error_response(&AppError::unauthorized("invalid username or password")),
+        Err(error) => return error_response(&error),
+    };
+    let token = match state.auth.create_session(&actor).await {
+        Ok(token) => token,
+        Err(error) => return error_response(&error),
+    };
+    let secure = !is_loopback_host(&headers);
+    let mut response = Json(serde_json::json!({
+        "ok": true,
+        "username": actor.name,
+        "token": token,
+    }))
+    .into_response();
+    if let Ok(value) = session_cookie(Some(&token), state.config.session_ttl_secs, secure) {
+        response.headers_mut().insert(header::SET_COOKIE, value);
+    }
+    response
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(token) = request_token(&headers)
+        && let Err(error) = state.auth.revoke_token(&token).await
+    {
+        return error_response(&error);
+    }
+    let mut response = Json(serde_json::json!({ "ok": true })).into_response();
+    let secure = !is_loopback_host(&headers);
+    if let Ok(value) = session_cookie(None, 0, secure) {
+        response.headers_mut().insert(header::SET_COOKIE, value);
+    }
+    response
+}
+
+fn session_cookie(
+    token: Option<&str>,
+    ttl_secs: i64,
+    secure: bool,
+) -> xboct_log_core::Result<HeaderValue> {
+    let mut cookie = format!(
+        "{COOKIE_NAME}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}",
+        token.unwrap_or_default(),
+        if token.is_some() { ttl_secs } else { 0 }
+    );
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    HeaderValue::from_str(&cookie)
+        .map_err(|error| AppError::unexpected(format!("invalid session cookie: {error}")))
+}
+
+fn is_loopback_host(headers: &HeaderMap) -> bool {
+    let Some(value) = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+    else {
+        return true;
+    };
+    let authority = value.rsplit('@').next().unwrap_or(value);
+    let host = if let Some(inside) = authority.strip_prefix('[') {
+        inside.split_once(']').map_or(authority, |(host, _)| host)
+    } else {
+        authority.split(':').next().unwrap_or(authority)
+    };
+    matches!(host, "localhost" | "127.0.0.1" | "::1") || host.starts_with("127.")
 }
 
 fn client_label(value: &str) -> Option<String> {
@@ -251,15 +447,35 @@ async fn health(State(state): State<AppState>) -> Response {
         .into_response()
 }
 
-async fn events(State(state): State<AppState>) -> Response {
+async fn events(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let events = state.events.clone();
+    let auth = state.auth.clone();
+    let mode = state.auth_mode;
+    let token = request_token(&headers);
     let mut changes = events.subscribe();
     let mut resets = events.subscribe_reset();
     let stream = async_stream::stream! {
         let seq = events.current_seq();
         yield Ok::<Event, std::convert::Infallible>(sse_event("sync", &serde_json::json!({ "seq": seq })));
+        let mut heartbeat = tokio::time::interval(HEARTBEAT);
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
+                _ = heartbeat.tick() => {
+                    if mode == AuthMode::Required {
+                        let valid = match &token {
+                            Some(value) => auth
+                                .resolve_token(value)
+                                .await
+                                .is_ok_and(|actor| actor.is_some()),
+                            None => false,
+                        };
+                        if !valid {
+                            break;
+                        }
+                    }
+                    yield Ok::<Event, std::convert::Infallible>(Event::default().comment("ping"));
+                }
                 change = changes.recv() => match change {
                     Ok(change) => yield Ok(sse_event("change", &change)),
                     Err(RecvError::Lagged(_)) => {
@@ -277,9 +493,7 @@ async fn events(State(state): State<AppState>) -> Response {
         }
     };
 
-    let mut response = Sse::new(stream)
-        .keep_alive(KeepAlive::new().interval(HEARTBEAT).text("ping"))
-        .into_response();
+    let mut response = Sse::new(stream).into_response();
     let headers = response.headers_mut();
     headers.insert(
         header::CACHE_CONTROL,

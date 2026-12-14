@@ -22,6 +22,9 @@ tower = { workspace = true, features = ["util"] }
 mime_guess.workspace = true
 async-trait.workspace = true
 sqlx.workspace = true
+argon2.workspace = true
+getrandom.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }

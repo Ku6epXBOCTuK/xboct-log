@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 
 pub mod activity;
+pub mod actor;
 pub mod attachments;
 pub mod backups;
 pub mod command;
@@ -31,6 +32,7 @@ pub use activity_read::{
     ActivityEntity, ActivityItem, ActivityPage, ActivitySearch, HistoryItem, HistoryPage,
     list_activity, search_activity, validate_activity_search,
 };
+pub use actor::Actor;
 pub use assignees::{
     AssigneeRecord, create_assignee, delete_assignee, find_assignee, list_assignees,
     rename_assignee, resolve_assignee, validate_assignee,

@@ -4,6 +4,8 @@ import type { components, paths } from "#lib/api/schema.d.ts";
 import { CLIENT_ID } from "#lib/client/id.ts";
 import { createTimedFetch } from "#lib/client/timed-fetch.ts";
 import { CLIENT_HEADER } from "#lib/types.ts";
+import { goto } from "$app/navigation";
+import { resolve } from "$app/paths";
 
 export type { TimedFetchOptions } from "#lib/client/timed-fetch.ts";
 export { createTimedFetch } from "#lib/client/timed-fetch.ts";
@@ -59,6 +61,13 @@ type Answer<T> =
 export function unwrap<T>(answer: Answer<T>): T {
 	const { data, error, response } = answer;
 	if (error !== undefined) {
+		if (
+			response.status === 401 &&
+			typeof window !== "undefined" &&
+			window.location.pathname !== "/login"
+		) {
+			void goto(resolve("/login"));
+		}
 		throw new ApiError(
 			response.status,
 			error.kind,

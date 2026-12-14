@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 pub use xboct_log_core::CommandOutcome;
 
 use xboct_log_core::{
-    ActivityEntry, ActivitySource, AppError, AutoBackup, Config, ConnRef, Db, Entity, Events,
-    IdempotencyKey, IntoEffects, NewTask, Result, Sql, ToolDoc, Tx, fingerprint, prepare_task,
+    ActivityEntry, ActivitySource, Actor, AppError, AutoBackup, Config, ConnRef, Db, Entity,
+    Events, IdempotencyKey, IntoEffects, NewTask, Result, Sql, ToolDoc, Tx, fingerprint,
+    prepare_task,
 };
 
 pub fn schema_of<T: JsonSchema>() -> Value {
@@ -93,6 +94,7 @@ pub struct Ctx {
     pub auto_backup: Arc<AutoBackup>,
     pub source: ActivitySource,
     pub client: Option<String>,
+    pub actor: Option<Actor>,
     pub instance_id: String,
 }
 
@@ -105,6 +107,7 @@ impl Ctx {
             auto_backup: Arc::new(AutoBackup::new()),
             source: ActivitySource::Ui,
             client: None,
+            actor: None,
             instance_id: String::new(),
         }
     }
@@ -121,6 +124,11 @@ impl Ctx {
 
     pub fn with_client(mut self, client: Option<String>) -> Self {
         self.client = client;
+        self
+    }
+
+    pub fn with_actor(mut self, actor: Option<Actor>) -> Self {
+        self.actor = actor;
         self
     }
 }

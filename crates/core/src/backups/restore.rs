@@ -451,6 +451,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn restores_a_snapshot_taken_before_the_actor_columns() {
+        let dir = xboct_log_test_support::scratch_dir("restore-old-schema");
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("snapshot.db");
+        migrated(&source).await;
+
+        let snapshot = Db::open(&source).await.unwrap();
+        sqlx::query(
+            "INSERT INTO activity (created_at, source, op, entity, entity_id, fields, changes)
+             VALUES ('2026-01-01T00:00:00.000Z', 'mcp', 'tasks_list', 'task', 'X-1', '{}', '[]')",
+        )
+        .execute(snapshot.pool())
+        .await
+        .unwrap();
+        sqlx::query("DROP INDEX IF EXISTS idx_activity_actor")
+            .execute(snapshot.pool())
+            .await
+            .unwrap();
+        sqlx::query("DROP INDEX IF EXISTS idx_request_log_actor")
+            .execute(snapshot.pool())
+            .await
+            .unwrap();
+        sqlx::query("ALTER TABLE activity DROP COLUMN actor")
+            .execute(snapshot.pool())
+            .await
+            .unwrap();
+        sqlx::query("ALTER TABLE request_log DROP COLUMN actor")
+            .execute(snapshot.pool())
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 19")
+            .execute(snapshot.pool())
+            .await
+            .unwrap();
+        snapshot.close().await;
+
+        let db_path = dir.join("xboct-log.db");
+        migrated(&db_path).await;
+        let live = Db::open(&db_path).await.unwrap();
+        crate::projects::ensure_inbox(&live).await.unwrap();
+        live.close().await;
+
+        restore_snapshot_offline(&source, &db_path, &dir.join("backups"), at(4))
+            .await
+            .unwrap();
+
+        let restored = Db::open(&db_path).await.unwrap();
+        let op: String = sqlx::query_scalar("SELECT op FROM activity")
+            .fetch_one(restored.pool())
+            .await
+            .unwrap();
+        let actor: Option<String> = sqlx::query_scalar("SELECT actor FROM activity")
+            .fetch_one(restored.pool())
+            .await
+            .unwrap();
+        let migrated_again: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations WHERE version = 19")
+                .fetch_one(restored.pool())
+                .await
+                .unwrap();
+        restored.close().await;
+        assert_eq!(op, "tasks_list");
+        assert_eq!(actor, None);
+        assert_eq!(migrated_again, 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
     async fn refuses_a_file_that_is_not_a_snapshot() {
         let dir = xboct_log_test_support::scratch_dir("restore-offline-bad");
         std::fs::create_dir_all(&dir).unwrap();

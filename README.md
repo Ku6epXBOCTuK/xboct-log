@@ -65,10 +65,52 @@ The restore checks the snapshot and saves the current database before it
 replaces the file. Automatic snapshots exist so a bad agent session can be
 rolled back.
 
+## Authentication
+
+A data folder with no users runs in local mode: the UI opens without a sign-in,
+and the server binds only a loopback address. Start a non-loopback instance only
+after creating the first user:
+
+```sh
+xboct-log user add alice --data <dir>
+xboct-log user list --data <dir>
+xboct-log user reset alice --data <dir>
+```
+
+The commands read the password from the terminal or stdin. A password never goes
+into argv, logs or the request log. `reset` also revokes all sessions of that
+user. Stop the server before adding or resetting users.
+
+With at least one user, every route except `/api/health`, `/api/auth/*` and the
+local-only `/api/hook` requires a session. The browser signs in at `/login` and
+gets an HttpOnly cookie. API and MCP clients send the token from
+`POST /api/auth/login` as `Authorization: Bearer <token>` or `x-xboct-token`.
+`XBOCT_LOG_SESSION_TTL_SECS` sets the session lifetime; the default is 604800.
+Accounts and sessions live in `<data>/auth.db`, separate from backups of the
+task database.
+
 ## MCP
 
-Every operation is an MCP tool at `http://127.0.0.1:<port>/mcp`. There is no
-authentication. Assume a network boundary in front of the deployment.
+Every operation is an MCP tool at `http://127.0.0.1:<port>/mcp`. In local mode
+no token is needed. With users configured, pass the session token in the client
+config and turn off interactive OAuth:
+
+```json
+{
+	"servers": {
+		"xboct-log": {
+			"type": "http",
+			"url": "http://127.0.0.1:45883/mcp",
+			"headers": { "x-xboct-token": "${env:XBOCT_LOG_TOKEN}" },
+			"oauth": false
+		}
+	}
+}
+```
+
+Get the token once with `POST /api/auth/login` and keep it in the environment
+variable, not in a tracked file. Every MCP call records the signed-in user as
+the actor in activity and in the request log.
 
 ## Hooks
 
@@ -93,9 +135,8 @@ any task is closed. `reason` is `fixed`, `wontfix`, `obsolete`, `duplicate` or
 
 The `x-xboct-client` header records the caller in activity. Use a short ASCII
 name such as `post-commit`; no token or secret belongs in the URL or payload.
-There is no authentication yet, so the endpoint is available only when the
-server binds a loopback address. On `0.0.0.0` and other non-loopback addresses
-it returns 404.
+The endpoint has no token, so it is available only when the server binds a
+loopback address. On `0.0.0.0` and other non-loopback addresses it returns 404.
 
 A post-commit hook can read the remote from git and pass a task number:
 

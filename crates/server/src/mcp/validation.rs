@@ -1,5 +1,14 @@
 use super::*;
 
+pub(crate) fn actor_from_context(context: &RequestContext<RoleServer>) -> Option<Actor> {
+    let parts = context.extensions.get::<axum::http::request::Parts>()?;
+    parts
+        .extensions
+        .get::<Option<crate::auth::Authenticated>>()?
+        .as_ref()
+        .map(|value| value.actor.clone())
+}
+
 pub(crate) fn internal(error: AppError) -> McpError {
     McpError::internal_error(error.message().to_string(), None)
 }

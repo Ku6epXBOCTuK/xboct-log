@@ -10,6 +10,7 @@ pub struct Config {
     pub activity_keep_days: i64,
     pub request_log_keep_days: i64,
     pub idempotency_window_secs: i64,
+    pub session_ttl_secs: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,15 +61,24 @@ impl Config {
             activity_keep_days: activity_keep_days(&read),
             request_log_keep_days: request_log_keep_days(&read),
             idempotency_window_secs: idempotency_window_secs(&read),
+            session_ttl_secs: session_ttl_secs(&read),
         })
     }
 
     pub fn sessions_db_path(&self) -> PathBuf {
+        self.data_path().join("mcp-sessions.db")
+    }
+
+    pub fn auth_db_path(&self) -> PathBuf {
+        self.data_path().join("auth.db")
+    }
+
+    fn data_path(&self) -> PathBuf {
         self.db_path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new(""))
-            .join("mcp-sessions.db")
+            .to_path_buf()
     }
 
     pub fn resolved_media_dir(&self) -> PathBuf {
@@ -109,6 +119,13 @@ fn idempotency_window_secs(lookup: &impl Fn(&str) -> Option<String>) -> i64 {
         .and_then(|value| parse_int(&value))
         .unwrap_or(300);
     if secs > 0 { secs } else { 300 }
+}
+
+fn session_ttl_secs(lookup: &impl Fn(&str) -> Option<String>) -> i64 {
+    let secs = lookup("XBOCT_LOG_SESSION_TTL_SECS")
+        .and_then(|value| parse_int(&value))
+        .unwrap_or(604_800);
+    if secs > 0 { secs } else { 604_800 }
 }
 
 fn parse_int(value: &str) -> Option<i64> {
@@ -185,6 +202,7 @@ mod tests {
         assert_eq!(config.activity_keep_days, 365);
         assert_eq!(config.request_log_keep_days, 30);
         assert_eq!(config.idempotency_window_secs, 300);
+        assert_eq!(config.session_ttl_secs, 604_800);
     }
 
     #[test]
@@ -197,6 +215,15 @@ mod tests {
 
         let config = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "tasks.db")])).unwrap();
         assert_eq!(config.sessions_db_path(), PathBuf::from("mcp-sessions.db"));
+    }
+
+    #[test]
+    fn keeps_the_auth_database_next_to_the_main_database() {
+        let config = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "C:/data/tasks.db")])).unwrap();
+        assert_eq!(config.auth_db_path(), PathBuf::from("C:/data/auth.db"));
+
+        let config = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "tasks.db")])).unwrap();
+        assert_eq!(config.auth_db_path(), PathBuf::from("auth.db"));
     }
 
     #[test]
@@ -216,6 +243,7 @@ mod tests {
             ("XBOCT_LOG_ACTIVITY_KEEP_DAYS", "30"),
             ("XBOCT_LOG_REQUEST_LOG_KEEP_DAYS", "14"),
             ("XBOCT_LOG_IDEMPOTENCY_WINDOW_SECS", "120"),
+            ("XBOCT_LOG_SESSION_TTL_SECS", "900"),
         ]))
         .unwrap();
 
@@ -232,6 +260,7 @@ mod tests {
         assert_eq!(config.activity_keep_days, 30);
         assert_eq!(config.request_log_keep_days, 14);
         assert_eq!(config.idempotency_window_secs, 120);
+        assert_eq!(config.session_ttl_secs, 900);
     }
 
     #[test]

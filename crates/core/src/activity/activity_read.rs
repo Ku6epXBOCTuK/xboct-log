@@ -42,6 +42,9 @@ pub struct ActivitySearch {
     #[schemars(description = "Operation name, for example tasks_update.")]
     #[serde(default)]
     pub op: Option<String>,
+    #[schemars(description = "Name of the user who made the change.")]
+    #[serde(default)]
+    pub actor: Option<String>,
     #[schemars(description = "Entity type of the changed object.")]
     #[serde(default)]
     pub entity: Option<ActivityEntity>,
@@ -98,6 +101,7 @@ pub struct ActivityItem {
     pub ts: String,
     pub source: String,
     pub client: Option<String>,
+    pub actor: Option<String>,
     pub op: String,
     pub entity: String,
     pub entity_id: String,
@@ -110,6 +114,7 @@ pub struct HistoryItem {
     pub ts: String,
     pub source: String,
     pub client: Option<String>,
+    pub actor: Option<String>,
     pub op: String,
     pub fields: Vec<String>,
     pub changes: Vec<Value>,
@@ -134,6 +139,9 @@ fn push_search(query: &mut QueryBuilder<Sqlite>, search: &ActivitySearch) {
     }
     if let Some(op) = &search.op {
         query.push(" AND op = ").push_bind(op.as_str());
+    }
+    if let Some(actor) = &search.actor {
+        query.push(" AND actor = ").push_bind(actor.as_str());
     }
     if let Some(entity) = &search.entity {
         query.push(" AND entity = ").push_bind(entity.as_str());
@@ -191,6 +199,7 @@ type SearchRow = (
     String,
     String,
     Option<String>,
+    Option<String>,
 );
 
 type HistoryRow = (
@@ -199,6 +208,7 @@ type HistoryRow = (
     Option<String>,
     String,
     String,
+    Option<String>,
     Option<String>,
 );
 
@@ -219,7 +229,7 @@ pub async fn search_activity(mut sql: impl Sql, search: &ActivitySearch) -> Resu
     let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
     let mut query = QueryBuilder::<Sqlite>::new(
-        "SELECT created_at, source, client, op, entity, entity_id, fields, changes FROM activity WHERE 1 = 1",
+        "SELECT created_at, source, client, op, entity, entity_id, fields, changes, actor FROM activity WHERE 1 = 1",
     );
     push_search(&mut query, search);
     query
@@ -234,6 +244,7 @@ pub async fn search_activity(mut sql: impl Sql, search: &ActivitySearch) -> Resu
             ts: row.0,
             source: row.1,
             client: row.2,
+            actor: row.8,
             op: row.3,
             entity: row.4,
             entity_id: row.5,
@@ -270,7 +281,7 @@ pub async fn list_activity(
     let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
     let mut query = QueryBuilder::<Sqlite>::new(
-        "SELECT created_at, source, client, op, fields, changes FROM activity WHERE 1 = 1",
+        "SELECT created_at, source, client, op, fields, changes, actor FROM activity WHERE 1 = 1",
     );
     push_history(&mut query, entity, entity_id);
     query
@@ -285,6 +296,7 @@ pub async fn list_activity(
             ts: row.0,
             source: row.1,
             client: row.2,
+            actor: row.6,
             op: row.3,
             fields: parse_fields(&row.4),
             changes: parse_changes(row.5.as_deref()),

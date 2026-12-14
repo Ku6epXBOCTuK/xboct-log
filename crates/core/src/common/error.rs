@@ -31,6 +31,8 @@ pub enum AppError {
     Validation(String),
     #[error("{0}")]
     NotFound(String),
+    #[error("{0}")]
+    Unauthorized(String),
     #[error("{message}")]
     Conflict {
         message: String,
@@ -51,6 +53,7 @@ impl AppError {
         match self {
             Self::Validation(_) => AppErrorKind::Validation,
             Self::NotFound(_) => AppErrorKind::NotFound,
+            Self::Unauthorized(_) => AppErrorKind::Unauthorized,
             Self::Conflict { .. } => AppErrorKind::Conflict,
             Self::Unexpected(_) => AppErrorKind::Unexpected,
             Self::Context { kind, .. } => *kind,
@@ -61,6 +64,7 @@ impl AppError {
         match self.kind() {
             AppErrorKind::Validation => ErrorStatus::BadRequest,
             AppErrorKind::NotFound => ErrorStatus::NotFound,
+            AppErrorKind::Unauthorized => ErrorStatus::Unauthorized,
             AppErrorKind::Conflict => ErrorStatus::Conflict,
             AppErrorKind::Unexpected => ErrorStatus::Internal,
         }
@@ -70,6 +74,7 @@ impl AppError {
         match self {
             Self::Validation(message)
             | Self::NotFound(message)
+            | Self::Unauthorized(message)
             | Self::Unexpected(message)
             | Self::Conflict { message, .. }
             | Self::Context { message, .. } => message,
@@ -101,6 +106,10 @@ impl AppError {
 
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::NotFound(message.into())
+    }
+
+    pub fn unauthorized(message: impl Into<String>) -> Self {
+        Self::Unauthorized(message.into())
     }
 
     pub fn conflict(message: impl Into<String>) -> Self {
@@ -209,14 +218,16 @@ impl From<serde_json::Error> for AppError {
 pub enum AppErrorKind {
     Validation,
     NotFound,
+    Unauthorized,
     Conflict,
     Unexpected,
 }
 
 impl AppErrorKind {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Validation,
         Self::NotFound,
+        Self::Unauthorized,
         Self::Conflict,
         Self::Unexpected,
     ];
@@ -225,6 +236,7 @@ impl AppErrorKind {
         match self {
             Self::Validation => "validation",
             Self::NotFound => "not_found",
+            Self::Unauthorized => "unauthorized",
             Self::Conflict => "conflict",
             Self::Unexpected => "unexpected",
         }
@@ -235,6 +247,7 @@ impl AppErrorKind {
 pub enum ErrorStatus {
     BadRequest,
     NotFound,
+    Unauthorized,
     Conflict,
     Internal,
 }
@@ -244,6 +257,7 @@ impl ErrorStatus {
         match self {
             Self::BadRequest => 400,
             Self::NotFound => 404,
+            Self::Unauthorized => 401,
             Self::Conflict => 409,
             Self::Internal => 500,
         }
@@ -260,6 +274,7 @@ mod tests {
     fn maps_the_error_kinds() {
         assert_eq!(AppError::validation("x").status().as_u16(), 400);
         assert_eq!(AppError::not_found("x").status().as_u16(), 404);
+        assert_eq!(AppError::unauthorized("x").status().as_u16(), 401);
         assert_eq!(AppError::conflict("x").status().as_u16(), 409);
         assert_eq!(AppError::unexpected("x").status().as_u16(), 500);
         assert_eq!(AppError::unexpected("x").kind(), AppErrorKind::Unexpected);

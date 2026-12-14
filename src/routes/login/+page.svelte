@@ -1,0 +1,78 @@
+<script lang="ts">
+	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
+	import TextInput from "@ku6epxboctuk/ui-kit/components/TextInput.svelte";
+	import { login } from "#lib/auth/session.ts";
+	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
+	import { messageOf } from "#lib/tasks/presentation/display.ts";
+	import { goto } from "$app/navigation";
+	import { resolve } from "$app/paths";
+
+	let username = $state("");
+	let password = $state("");
+	let failure = $state<string | null>(null);
+	let submitting = $state(false);
+
+	async function submit(event: SubmitEvent) {
+		event.preventDefault();
+		failure = null;
+		submitting = true;
+		try {
+			await login(username.trim(), password);
+			await goto(resolve("/"), { replaceState: true });
+		} catch (error) {
+			failure = messageOf(error);
+		} finally {
+			submitting = false;
+		}
+	}
+</script>
+
+<main class="login-shell">
+	<form class="login-card" onsubmit={submit}>
+		<h1>Sign in</h1>
+		<p>Enter your xboct-log account.</p>
+		<label>
+			Username
+			<TextInput bind:value={username} autocomplete="username" required />
+		</label>
+		<label>
+			Password
+			<TextInput
+				type="password"
+				bind:value={password}
+				autocomplete="current-password"
+				required
+			/>
+		</label>
+		<ErrorNote message={failure} />
+		<Button type="submit" disabled={submitting}>
+			{submitting ? "Signing in..." : "Sign in"}
+		</Button>
+	</form>
+</main>
+
+<style>
+	.login-shell {
+		display: grid;
+		place-items: center;
+		height: 100dvh;
+		background: var(--ui-bg);
+	}
+
+	.login-card {
+		display: grid;
+		gap: 1rem;
+		width: min(24rem, 100%);
+		padding: 2rem;
+		border: 1px solid color-mix(in oklch, var(--ui-fg) 10%, transparent);
+		border-radius: 0.75rem;
+	}
+
+	h1 {
+		margin: 0;
+	}
+
+	p {
+		margin: 0;
+	}
+</style>

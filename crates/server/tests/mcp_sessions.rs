@@ -117,12 +117,20 @@ async fn router(dir: &Path) -> Router {
             .await
             .unwrap(),
     );
+    let auth = Arc::new(
+        xboct_log_server::auth::AuthStore::open(config.auth_db_path(), config.session_ttl_secs)
+            .await
+            .unwrap(),
+    );
+    let auth_mode = auth.mode().await.unwrap();
     app(
         AppState {
             db,
             config,
             events: Arc::new(Events::new()),
             sessions,
+            auth,
+            auth_mode,
             instance_id: "test-instance".to_owned(),
         },
         true,

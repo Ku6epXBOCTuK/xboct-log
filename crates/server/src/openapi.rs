@@ -32,6 +32,7 @@ pub fn document() -> Value {
                             "content": {"application/json": {"schema": schema::publish(output, Surface::OpenApi { defs: &mut defs })}},
                         },
                         "400": error_response("The input is not valid"),
+                        "401": error_response("Sign in is required"),
                         "404": error_response("The thing does not exist"),
                         "409": error_response("The change clashes with the current state"),
                         "500": error_response("The operation failed"),
@@ -41,6 +42,91 @@ pub fn document() -> Value {
         );
         paths[&path]["post"]["x-xboct-kind"] = json!(info.kind);
     }
+
+    paths.insert(
+        "/api/auth/state".to_owned(),
+        json!({
+            "post": {
+                "operationId": "auth_state",
+                "x-xboct-kind": "command",
+                "summary": "Report whether authentication is required and if the caller is signed in",
+                "security": [],
+                "responses": {
+                    "200": {
+                        "description": "The current authentication state",
+                        "content": {"application/json": {"schema": {
+                            "type": "object",
+                            "properties": {
+                                "mode": {"type": "string", "enum": ["local", "required"]},
+                                "authenticated": {"type": "boolean"},
+                                "username": {"type": ["string", "null"]},
+                            },
+                            "required": ["mode", "authenticated"],
+                        }}},
+                    }
+                }
+            }
+        }),
+    );
+    paths.insert(
+        "/api/auth/login".to_owned(),
+        json!({
+            "post": {
+                "operationId": "auth_login",
+                "x-xboct-kind": "command",
+                "summary": "Exchange a username and password for a session",
+                "security": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {"application/json": {"schema": {
+                        "type": "object",
+                        "properties": {
+                            "username": {"type": "string"},
+                            "password": {"type": "string", "format": "password"},
+                        },
+                        "required": ["username", "password"],
+                    }}},
+                },
+                "responses": {
+                    "200": {
+                        "description": "The session cookie is set; the token is also returned for MCP clients",
+                        "content": {"application/json": {"schema": {
+                            "type": "object",
+                            "properties": {
+                                "ok": {"type": "boolean"},
+                                "username": {"type": "string"},
+                                "token": {"type": "string"},
+                            },
+                            "required": ["ok", "username", "token"],
+                        }}},
+                    },
+                    "401": error_response("The credentials are not valid"),
+                    "404": error_response("Authentication is disabled"),
+                }
+            }
+        }),
+    );
+    paths.insert(
+        "/api/auth/logout".to_owned(),
+        json!({
+            "post": {
+                "operationId": "auth_logout",
+                "x-xboct-kind": "command",
+                "summary": "Revoke the current session and clear the cookie",
+                "security": [],
+                "responses": {
+                    "200": {
+                        "description": "The session is revoked",
+                        "content": {"application/json": {"schema": {
+                            "type": "object",
+                            "properties": {"ok": {"type": "boolean"}},
+                            "required": ["ok"],
+                        }}},
+                    }
+                }
+            }
+        }),
+    );
 
     let mut schemas = Map::new();
     schemas.insert(
@@ -73,8 +159,25 @@ pub fn document() -> Value {
             "version": env!("CARGO_PKG_VERSION"),
         },
         "x-xboct-constants": json!(contract_constants()),
+        "security": [
+            {"sessionCookie": []},
+            {"bearerToken": []},
+        ],
         "paths": Value::Object(paths),
         "components": {
+            "securitySchemes": {
+                "sessionCookie": {
+                    "type": "apiKey",
+                    "in": "header",
+                    "name": "Cookie",
+                    "description": "xboct_session=<token>; the browser sets it on login",
+                },
+                "bearerToken": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "description": "The token from POST /api/auth/login, also accepted in x-xboct-token",
+                },
+            },
             "schemas": Value::Object(schemas),
         },
     });
@@ -102,7 +205,7 @@ mod tests {
     fn describes_every_operation_on_its_own_path() {
         let document = document();
         let paths = document["paths"].as_object().unwrap();
-        assert_eq!(paths.len(), metadata().len());
+        assert_eq!(paths.len(), metadata().len() + 3);
         for info in metadata() {
             let path = &paths[&format!("/api/{}", info.name)];
             let post = &path["post"];
@@ -140,6 +243,22 @@ mod tests {
         assert_eq!(
             document["components"]["schemas"]["ConflictReason"]["enum"],
             json!(["stale_version"])
+        );
+        assert_eq!(
+            document["components"]["securitySchemes"]["sessionCookie"]["name"],
+            "Cookie"
+        );
+        assert_eq!(
+            document["components"]["securitySchemes"]["bearerToken"]["scheme"],
+            "bearer"
+        );
+        assert_eq!(
+            document["paths"]["/api/auth/state"]["post"]["operationId"],
+            "auth_state"
+        );
+        assert_eq!(
+            document["paths"]["/api/tasks_list"]["post"]["responses"]["401"]["description"],
+            "Sign in is required"
         );
     }
 
