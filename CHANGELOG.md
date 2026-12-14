@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.25.1](https://github.com/Ku6epXBOCTuK/xboct-log/compare/94643b86637bcb5e62a7c6f8f9d9a6f4c6009d8a..v0.25.1) - 2026-12-14
+#### Bug Fixes
+- (**core**) make stale version chechks atomic on write - ([94643b8](https://github.com/Ku6epXBOCTuK/xboct-log/commit/94643b86637bcb5e62a7c6f8f9d9a6f4c6009d8a)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.25.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/5983e6da2c99394d10b6ba1120fc406b0db6aa44..v0.25.0) - 2026-12-14
 #### Features
 - (**ops**) add transactional MCP batch tool - ([5983e6d](https://github.com/Ku6epXBOCTuK/xboct-log/commit/5983e6da2c99394d10b6ba1120fc406b0db6aa44)) - Ku6epXBOCTuK
