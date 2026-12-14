@@ -271,7 +271,8 @@ async fn tasks_update_rejects_a_flat_link_field() {
 
 #[tokio::test]
 async fn keeps_the_client_of_the_call_on_the_change() {
-    let ctx = context().await.with_client(Some("tab-7".to_string()));
+    let mut ctx = context().await;
+    ctx.meta.client = Some("tab-7".to_string());
     let mut receiver = ctx.events.subscribe();
     sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
         .execute(ctx.db.pool())

@@ -6,9 +6,8 @@ use serde_json::{Value, json};
 pub use xboct_log_core::CommandOutcome;
 
 use xboct_log_core::{
-    ActivityEntry, ActivitySource, Actor, AppError, AutoBackup, Config, ConnRef, Db, Entity,
-    Events, IdempotencyKey, IntoEffects, NewTask, Result, Sql, ToolDoc, Tx, fingerprint,
-    prepare_task,
+    ActivityEntry, AppError, AutoBackup, Config, ConnRef, Db, Entity, Events, IdempotencyKey,
+    IntoEffects, NewTask, RequestMeta, Result, Sql, ToolDoc, Tx, fingerprint, prepare_task,
 };
 
 pub fn schema_of<T: JsonSchema>() -> Value {
@@ -92,44 +91,18 @@ pub struct Ctx {
     pub events: Arc<Events>,
     pub config: Arc<Config>,
     pub auto_backup: Arc<AutoBackup>,
-    pub source: ActivitySource,
-    pub client: Option<String>,
-    pub actor: Option<Actor>,
-    pub instance_id: String,
+    pub meta: RequestMeta,
 }
 
 impl Ctx {
-    pub fn new(db: Arc<Db>, events: Arc<Events>, config: Arc<Config>) -> Self {
+    pub fn new(db: Arc<Db>, events: Arc<Events>, config: Arc<Config>, meta: RequestMeta) -> Self {
         Self {
             db,
             events,
             config,
             auto_backup: Arc::new(AutoBackup::new()),
-            source: ActivitySource::Ui,
-            client: None,
-            actor: None,
-            instance_id: String::new(),
+            meta,
         }
-    }
-
-    pub fn with_source(mut self, source: ActivitySource) -> Self {
-        self.source = source;
-        self
-    }
-
-    pub fn with_instance_id(mut self, instance_id: String) -> Self {
-        self.instance_id = instance_id;
-        self
-    }
-
-    pub fn with_client(mut self, client: Option<String>) -> Self {
-        self.client = client;
-        self
-    }
-
-    pub fn with_actor(mut self, actor: Option<Actor>) -> Self {
-        self.actor = actor;
-        self
     }
 }
 
@@ -143,8 +116,7 @@ pub enum OpScope {
 pub(crate) struct PendingChange {
     pub(crate) entity: Entity,
     pub(crate) op: &'static str,
-    pub(crate) source: ActivitySource,
-    pub(crate) client: Option<String>,
+    pub(crate) meta: RequestMeta,
 }
 
 pub struct Call<'a> {
@@ -168,12 +140,19 @@ impl<'a> Call<'a> {
             .ok_or_else(|| AppError::unexpected("the operation has no transaction"))
     }
 
+    pub(crate) fn tx_and_meta(&mut self) -> Result<(&mut Tx, &RequestMeta)> {
+        let tx = self
+            .tx
+            .as_mut()
+            .ok_or_else(|| AppError::unexpected("the operation has no transaction"))?;
+        Ok((tx, &self.base.meta))
+    }
+
     pub(crate) fn stage_change(&mut self, entity: Entity, op: &'static str) {
         self.pending.push(PendingChange {
             entity,
             op,
-            source: self.base.source,
-            client: self.base.client.clone(),
+            meta: self.base.meta.clone(),
         });
     }
 

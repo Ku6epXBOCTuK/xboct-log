@@ -1,12 +1,19 @@
 use super::*;
 
-pub(crate) fn actor_from_context(context: &RequestContext<RoleServer>) -> Option<Actor> {
-    let parts = context.extensions.get::<axum::http::request::Parts>()?;
-    parts
+pub(crate) fn request_meta(context: &RequestContext<RoleServer>, instance_id: &str) -> RequestMeta {
+    let actor = context
         .extensions
-        .get::<Option<crate::auth::Authenticated>>()?
-        .as_ref()
-        .map(|value| value.actor.clone())
+        .get::<axum::http::request::Parts>()
+        .and_then(|parts| parts.extensions.get::<Option<crate::auth::Authenticated>>())
+        .and_then(|auth| auth.as_ref())
+        .map(|value| value.actor.clone());
+    let client = client_label(context);
+    RequestMeta {
+        source: ActivitySource::Mcp,
+        client,
+        actor,
+        instance_id: Some(instance_id.to_owned()),
+    }
 }
 
 pub(crate) fn internal(error: AppError) -> McpError {

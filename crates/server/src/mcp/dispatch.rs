@@ -1,23 +1,11 @@
 use super::*;
 
 impl Backlog {
-    #[cfg(test)]
     pub(super) async fn call_named(
         &self,
         name: &str,
         arguments: Value,
-        client: Option<String>,
-    ) -> (String, Value, CallToolResult) {
-        self.call_named_with_actor(name, arguments, client, None)
-            .await
-    }
-
-    pub(super) async fn call_named_with_actor(
-        &self,
-        name: &str,
-        arguments: Value,
-        client: Option<String>,
-        actor: Option<Actor>,
+        meta: &RequestMeta,
     ) -> (String, Value, CallToolResult) {
         if name == "xboct_log_call" {
             let input: CallInput = match serde_json::from_value(arguments.clone()) {
@@ -40,9 +28,7 @@ impl Backlog {
                     failure(&AppError::validation(message)),
                 );
             }
-            return self
-                .call_direct_with_actor(&input.tool, input.args, client, actor)
-                .await;
+            return self.call_direct(&input.tool, input.args, meta).await;
         }
         if name == "xboct_log_tool_description" {
             let result = match serde_json::from_value::<ToolDescriptionInput>(arguments.clone()) {
@@ -55,18 +41,16 @@ impl Backlog {
             };
             return (name.to_string(), arguments, result);
         }
-        self.call_direct_with_actor(name, arguments, client, actor)
-            .await
+        self.call_direct(name, arguments, meta).await
     }
 
-    pub(super) async fn call_direct_with_actor(
+    pub(super) async fn call_direct(
         &self,
         name: &str,
         arguments: Value,
-        client: Option<String>,
-        actor: Option<Actor>,
+        meta: &RequestMeta,
     ) -> (String, Value, CallToolResult) {
-        let ctx = self.context(client, actor);
+        let ctx = self.context(meta.clone());
         let result = if name == "attachments_read" {
             self.call_attachments_read(&arguments).await
         } else {

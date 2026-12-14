@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{QueryBuilder, Sqlite};
 
-use crate::{Actor, AppError, Db, Limit, Offset, Result, Sql};
+use crate::{AppError, Db, Limit, Offset, RequestMeta, Result, Sql};
 
 const OMITTED_VALUE: &str = "<omitted>";
 const OMITTED_FIELDS: [&str; 1] = ["content_base64"];
@@ -36,9 +36,8 @@ impl RequestStatus {
 
 #[derive(Debug, Clone)]
 pub struct RequestLogEntry {
+    pub meta: RequestMeta,
     pub op: String,
-    pub client: Option<String>,
-    pub actor: Option<Actor>,
     pub params: Value,
     pub status: RequestStatus,
     pub error_kind: Option<String>,
@@ -140,7 +139,7 @@ pub async fn record_request(db: &Db, entry: &RequestLogEntry, now: DateTime<Loca
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(created_at)
-    .bind(&entry.client)
+    .bind(entry.meta.client.as_deref())
     .bind(&entry.op)
     .bind(hash)
     .bind(raw)
@@ -148,7 +147,7 @@ pub async fn record_request(db: &Db, entry: &RequestLogEntry, now: DateTime<Loca
     .bind(&entry.error_kind)
     .bind(&entry.error_message)
     .bind(entry.duration_ms)
-    .bind(entry.actor.as_ref().map(|value| value.name.as_str()))
+    .bind(entry.meta.actor.as_ref().map(|value| value.name.as_str()))
     .execute(db.pool())
     .await?;
     Ok(result.rows_affected())
@@ -298,7 +297,7 @@ pub async fn prune_request_log(db: &Db, keep_days: i64, now: DateTime<Local>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DEFAULT_LIMIT, MAX_LIMIT, validate_limit, validate_offset};
+    use crate::{Actor, DEFAULT_LIMIT, MAX_LIMIT, validate_limit, validate_offset};
     use chrono::TimeZone;
     use serde_json::json;
     use xboct_log_test_support::scratch_dir;
@@ -327,9 +326,11 @@ mod tests {
 
     fn entry(op: &str, params: Value) -> RequestLogEntry {
         RequestLogEntry {
+            meta: RequestMeta {
+                client: Some("test/1".to_string()),
+                ..RequestMeta::default()
+            },
             op: op.to_string(),
-            client: Some("test/1".to_string()),
-            actor: None,
             params,
             status: RequestStatus::Ok,
             error_kind: None,
@@ -431,7 +432,7 @@ mod tests {
     async fn stores_the_actor_and_filters_by_it() {
         let db = db().await;
         let mut authored = entry("tasks_list", json!({"limit": 5}));
-        authored.actor = Some(Actor::new("u-1", "Alice"));
+        authored.meta.actor = Some(Actor::new("u-1", "Alice"));
         record_request(&db, &authored, at(4, 1)).await.unwrap();
         record_request(&db, &entry("tasks_list", json!({})), at(4, 2))
             .await

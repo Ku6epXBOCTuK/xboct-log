@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch};
 
+use super::RequestMeta;
+
 const CHANNEL_CAPACITY: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -60,6 +62,18 @@ pub struct ChangeEvent {
     pub client: Option<String>,
 }
 
+impl ChangeEvent {
+    fn from_meta(seq: u64, entity: Entity, op: impl Into<String>, meta: &RequestMeta) -> Self {
+        Self {
+            seq,
+            entity,
+            op: op.into(),
+            source: meta.source,
+            client: meta.client.clone(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Events {
     seq: AtomicU64,
@@ -98,21 +112,9 @@ impl Events {
         self.changes.receiver_count()
     }
 
-    pub fn publish_change(
-        &self,
-        entity: Entity,
-        op: impl Into<String>,
-        source: ActivitySource,
-        client: Option<String>,
-    ) -> u64 {
+    pub fn publish_change(&self, entity: Entity, op: impl Into<String>, meta: &RequestMeta) -> u64 {
         let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
-        let event = ChangeEvent {
-            seq,
-            entity,
-            op: op.into(),
-            source,
-            client,
-        };
+        let event = ChangeEvent::from_meta(seq, entity, op, meta);
         let _ = self.changes.send(event);
         seq
     }
@@ -147,6 +149,14 @@ pub fn entity_of(op_name: &str) -> Option<Entity> {
 mod tests {
     use super::*;
 
+    fn meta(source: ActivitySource, client: Option<&str>) -> RequestMeta {
+        RequestMeta {
+            source,
+            client: client.map(str::to_owned),
+            ..RequestMeta::default()
+        }
+    }
+
     #[test]
     fn maps_operations_to_entities_like_the_node_registry() {
         assert_eq!(entity_of("tasks_close"), Some(Entity::Tasks));
@@ -170,7 +180,11 @@ mod tests {
         let mut resets = events.subscribe_reset();
         assert!(!resets.has_changed().unwrap());
 
-        let seq = events.publish_change(Entity::Tasks, "tasks_create", ActivitySource::Ui, None);
+        let seq = events.publish_change(
+            Entity::Tasks,
+            "tasks_create",
+            &meta(ActivitySource::Ui, None),
+        );
         assert_eq!(seq, 1);
         assert_eq!(events.current_seq(), 1);
         assert_eq!(
@@ -200,8 +214,7 @@ mod tests {
             events.publish_change(
                 Entity::Projects,
                 "projects_update",
-                ActivitySource::Mcp,
-                Some("claude".into())
+                &meta(ActivitySource::Mcp, Some("claude"))
             ),
             2
         );
@@ -214,7 +227,11 @@ mod tests {
         let mut resets = events.subscribe_reset();
 
         for _ in 0..3 {
-            events.publish_change(Entity::Tasks, "tasks_create", ActivitySource::Ui, None);
+            events.publish_change(
+                Entity::Tasks,
+                "tasks_create",
+                &meta(ActivitySource::Ui, None),
+            );
         }
 
         assert_eq!(

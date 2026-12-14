@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use xboct_log_core::{
-    ActivityEntry, ActivitySearch, ActivitySource, Actor, Db, TaskKey, create_task, list_activity,
-    move_task, record_activity, search_activity, task_stats,
+    ActivityEntry, ActivitySearch, ActivitySource, Actor, Db, RequestMeta, TaskKey, create_task,
+    list_activity, move_task, record_activity, search_activity, task_stats,
 };
 
 mod common;
@@ -349,15 +349,13 @@ async fn records_activity_and_reports_its_total() {
     let mut tx = db.begin().await.expect("transaction");
     record_activity(
         &mut tx,
-        ActivitySource::Ui,
+        &RequestMeta::default(),
         "tasks_create",
         &[ActivityEntry::task(
             TaskKey::parse(&id).unwrap(),
             vec!["status".to_string()],
             Vec::new(),
         )],
-        None,
-        None,
         chrono::Local::now(),
     )
     .await
@@ -391,15 +389,18 @@ async fn stores_the_actor_and_filters_by_it() {
     let mut tx = db.begin().await.expect("transaction");
     record_activity(
         &mut tx,
-        ActivitySource::Mcp,
+        &RequestMeta {
+            source: ActivitySource::Mcp,
+            client: Some("test/1".to_string()),
+            actor: Some(Actor::new("u-1", "Alice")),
+            ..RequestMeta::default()
+        },
         "tasks_create",
         &[ActivityEntry::task(
             TaskKey::parse(&id).unwrap(),
             vec!["status".to_string()],
             Vec::new(),
         )],
-        Some("test/1"),
-        Some(&Actor::new("u-1", "Alice")),
         chrono::Local::now(),
     )
     .await

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use xboct_log_core::{ActivitySource, AppErrorKind, Config, Db, Entity, Events};
+use xboct_log_core::{ActivitySource, AppErrorKind, Config, Db, Entity, Events, RequestMeta};
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
 async fn context() -> Ctx {
@@ -10,7 +10,12 @@ async fn context() -> Ctx {
     let config =
         Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| ":memory:".to_string()))
             .expect("config");
-    Ctx::new(Arc::new(db), Arc::new(Events::new()), Arc::new(config))
+    Ctx::new(
+        Arc::new(db),
+        Arc::new(Events::new()),
+        Arc::new(config),
+        RequestMeta::default(),
+    )
 }
 
 async fn media_context(media: &std::path::Path) -> Ctx {
@@ -23,7 +28,12 @@ async fn media_context(media: &std::path::Path) -> Ctx {
         _ => None,
     })
     .expect("config");
-    Ctx::new(Arc::new(db), Arc::new(Events::new()), Arc::new(config))
+    Ctx::new(
+        Arc::new(db),
+        Arc::new(Events::new()),
+        Arc::new(config),
+        RequestMeta::default(),
+    )
 }
 
 mod batch;

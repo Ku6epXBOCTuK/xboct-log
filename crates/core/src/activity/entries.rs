@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    ActivityEntity, ActivitySource, AppError, Db, DocumentIdRef, PlanIdRef, ProjectId, Result,
+    ActivityEntity, AppError, Db, DocumentIdRef, PlanIdRef, ProjectId, RequestMeta, Result,
     ScopeId, TagName, TaskKey, TaskUuid, Tx,
 };
 
@@ -116,11 +116,9 @@ async fn task_ids_by_key(
 
 pub async fn record_activity(
     tx: &mut Tx,
-    source: ActivitySource,
+    meta: &RequestMeta,
     op: &str,
     entries: &[ActivityEntry],
-    client: Option<&str>,
-    actor: Option<&crate::Actor>,
     now: DateTime<Local>,
 ) -> Result<u64> {
     if entries.is_empty() || !crate::sql::table_exists(&mut **tx, "activity").await? {
@@ -147,15 +145,15 @@ pub async fn record_activity(
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&created_at)
-        .bind(source.as_str())
-        .bind(client)
+        .bind(meta.source.as_str())
+        .bind(meta.client.as_deref())
         .bind(op)
         .bind(entry.entity.as_str())
         .bind(entry.entity_id.as_text())
         .bind(entity_task_id.as_ref().map(TaskUuid::as_str))
         .bind(fields)
         .bind(changes)
-        .bind(actor.map(|value| value.name.as_str()))
+        .bind(meta.actor.as_ref().map(|value| value.name.as_str()))
         .execute(&mut **tx)
         .await?;
     }

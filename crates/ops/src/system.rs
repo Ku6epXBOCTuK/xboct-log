@@ -34,7 +34,7 @@ impl crate::Op for HealthOp {
                 ok: true,
                 app: APP_NAME,
                 version: env!("CARGO_PKG_VERSION"),
-                instance_id: ctx.instance_id.clone(),
+                instance_id: ctx.meta.instance_id.clone().unwrap_or_default(),
             })
         })
         .await

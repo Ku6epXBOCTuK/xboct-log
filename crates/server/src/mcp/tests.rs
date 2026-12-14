@@ -14,7 +14,12 @@ async fn backlog() -> Backlog {
         _ => None,
     })
     .unwrap();
-    Backlog::new(Arc::new(db), Arc::new(config), Arc::new(Events::new()))
+    Backlog::new(
+        Arc::new(db),
+        Arc::new(config),
+        Arc::new(Events::new()),
+        "test-instance".to_owned(),
+    )
 }
 
 #[test]
@@ -175,7 +180,9 @@ async fn tags_dictionary_reflects_created_tags() {
         .await
         .unwrap();
 
-    let (_, _, result) = backlog.call_named("tags_dictionary", json!({}), None).await;
+    let (_, _, result) = backlog
+        .call_named("tags_dictionary", json!({}), &RequestMeta::default())
+        .await;
     assert_eq!(result.is_error, None);
     let payload = result.structured_content.unwrap();
     let items = payload["items"].as_array().expect("dictionary items");
@@ -190,7 +197,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_tool_description",
             json!({"query": "restore deleted task"}),
-            None,
+            &RequestMeta::default(),
         )
         .await;
     assert_eq!(name, "xboct_log_tool_description");
@@ -208,7 +215,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_tool_description",
             json!({"query": "attachment file"}),
-            None,
+            &RequestMeta::default(),
         )
         .await;
     let payload = result.structured_content.unwrap();
@@ -224,7 +231,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_tool_description",
             json!({"query": "tasks_delete"}),
-            None,
+            &RequestMeta::default(),
         )
         .await;
     let payload = result.structured_content.unwrap();
@@ -242,7 +249,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_tool_description",
             json!({"query": "tasks_create"}),
-            None,
+            &RequestMeta::default(),
         )
         .await;
     let payload = result.structured_content.unwrap();
@@ -253,7 +260,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_tool_description",
             json!({"query": "tasks_get"}),
-            None,
+            &RequestMeta::default(),
         )
         .await;
     let payload = result.structured_content.unwrap();
@@ -265,7 +272,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_call",
             json!({"tool": "request_log_list", "args": {}}),
-            None,
+            &RequestMeta::default(),
         )
         .await;
     assert_eq!(name, "request_log_list");
@@ -273,7 +280,11 @@ async fn tool_description_and_call_reach_rare_tools() {
     assert_eq!(result.is_error, None);
 
     let (_, _, result) = backlog
-        .call_named("xboct_log_call", json!({"tool": "tasks_delete"}), None)
+        .call_named(
+            "xboct_log_call",
+            json!({"tool": "tasks_delete"}),
+            &RequestMeta::default(),
+        )
         .await;
     assert_eq!(result.is_error, Some(true));
 }
@@ -327,7 +338,7 @@ async fn a_failed_batch_reports_the_step_through_mcp() {
             json!({"calls": [
                 {"tool": "tasks_close", "args": {"task_id": "LOG-999", "reason": "fixed"}}
             ]}),
-            None,
+            &RequestMeta::default(),
         )
         .await;
     assert_eq!(
@@ -377,7 +388,7 @@ async fn call_named_rejects_relationship_fields_in_batch_items() {
         .call_named(
             "tasks_update_many",
             json!({"items": [{"task_id": "LOG-1", "blocked_by": ["LOG-2"]}]}),
-            None,
+            &RequestMeta::default(),
         )
         .await;
     let (kind, message) = failure_details(&result).expect("validation error");
@@ -394,7 +405,7 @@ async fn call_named_reports_open_blockers_when_setting_a_status() {
         .call_named(
             "projects_create",
             json!({"name": "Log", "prefix": "LOG"}),
-            None,
+            &RequestMeta::default(),
         )
         .await;
     assert_eq!(created.is_error, None, "projects_create failed");
@@ -416,7 +427,7 @@ async fn call_named_reports_open_blockers_when_setting_a_status() {
             json!({"task_id": "LOG-2", "blocked_by": "LOG-1"}),
         ),
     ] {
-        let (_, _, result) = backlog.call_named(op, args, None).await;
+        let (_, _, result) = backlog.call_named(op, args, &RequestMeta::default()).await;
         assert_eq!(result.is_error, None, "{op} failed");
     }
 
@@ -424,7 +435,7 @@ async fn call_named_reports_open_blockers_when_setting_a_status() {
         .call_named(
             "tasks_update",
             json!({"task_id": "LOG-2", "status": "in-progress"}),
-            None,
+            &RequestMeta::default(),
         )
         .await;
     let (kind, message) = failure_details(&result).expect("validation error");
@@ -479,7 +490,9 @@ async fn rest_and_mcp_validate_arguments_identically() {
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let rest: Value = serde_json::from_slice(&bytes).unwrap();
 
-    let (_, _, result) = backlog.call_named("tasks_create", args, None).await;
+    let (_, _, result) = backlog
+        .call_named("tasks_create", args, &RequestMeta::default())
+        .await;
     let (mcp_kind, mcp_message) = failure_details(&result).expect("validation error");
     assert_eq!(rest["kind"], mcp_kind);
     assert_eq!(rest["message"], mcp_message);

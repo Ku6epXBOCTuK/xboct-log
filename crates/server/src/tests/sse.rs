@@ -2,7 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn streams_sync_change_and_reset_over_sse() {
-    use xboct_log_core::{ActivitySource, Entity};
+    use xboct_log_core::{Entity, RequestMeta};
 
     let app = test_app().await;
     let request = Request::builder()
@@ -27,7 +27,7 @@ async fn streams_sync_change_and_reset_over_sse() {
 
     app.state
         .events
-        .publish_change(Entity::Tasks, "tasks_update", ActivitySource::Ui, None);
+        .publish_change(Entity::Tasks, "tasks_update", &RequestMeta::default());
     assert_eq!(
         next_frame(&mut stream).await,
         "event: change\ndata: {\"seq\":1,\"entity\":\"tasks\",\"op\":\"tasks_update\",\"source\":\"ui\",\"client\":null}\n\n"
@@ -42,7 +42,7 @@ async fn streams_sync_change_and_reset_over_sse() {
 
 #[tokio::test]
 async fn resyncs_a_lagged_sse_client_without_reloading_the_app() {
-    use xboct_log_core::{ActivitySource, Entity};
+    use xboct_log_core::{Entity, RequestMeta};
 
     let app = test_app_with_events(Events::with_capacity(2)).await;
     let request = Request::builder()
@@ -61,7 +61,7 @@ async fn resyncs_a_lagged_sse_client_without_reloading_the_app() {
     for _ in 0..3 {
         app.state
             .events
-            .publish_change(Entity::Tasks, "tasks_update", ActivitySource::Ui, None);
+            .publish_change(Entity::Tasks, "tasks_update", &RequestMeta::default());
     }
 
     assert_eq!(

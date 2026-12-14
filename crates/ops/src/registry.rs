@@ -52,7 +52,7 @@ fn invoke<O: Op + 'static>(ctx: &Ctx, input: Value) -> Invoke<'_> {
     Box::pin(async move {
         let parsed = validation::parse_input::<O>(O::NAME, input)?;
         let mut value = pipeline::execute::<O>(ctx, parsed).await?;
-        if ctx.source == ActivitySource::Mcp {
+        if ctx.meta.source == ActivitySource::Mcp {
             middleware::mcp_response(&mut value);
         }
         Ok(value)
@@ -63,7 +63,7 @@ fn invoke_in<'a, 'b, O: Op + 'static>(call: &'a mut Call<'b>, input: Value) -> I
     Box::pin(async move {
         let parsed = validation::parse_input::<O>(O::NAME, input)?;
         let mut value = pipeline::execute_in::<O>(call, parsed).await?;
-        if call.source == ActivitySource::Mcp {
+        if call.meta.source == ActivitySource::Mcp {
             middleware::mcp_response(&mut value);
         }
         Ok(value)

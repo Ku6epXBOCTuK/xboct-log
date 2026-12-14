@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use xboct_log_core::{Config, Db, Events};
+use xboct_log_core::{Config, Db, Events, RequestMeta};
 use xboct_log_ops::{Ctx, dispatch};
 
 async fn context(window: Option<&str>) -> Ctx {
@@ -13,7 +13,12 @@ async fn context(window: Option<&str>) -> Ctx {
         _ => None,
     })
     .expect("config");
-    Ctx::new(Arc::new(db), Arc::new(Events::new()), Arc::new(config))
+    Ctx::new(
+        Arc::new(db),
+        Arc::new(Events::new()),
+        Arc::new(config),
+        RequestMeta::default(),
+    )
 }
 
 async fn seed(ctx: &Ctx) -> String {
@@ -80,7 +85,12 @@ async fn a_replay_of_a_create_with_extras_keeps_one_task() {
         _ => None,
     })
     .expect("config");
-    let ctx = Ctx::new(Arc::new(db), Arc::new(Events::new()), Arc::new(config));
+    let ctx = Ctx::new(
+        Arc::new(db),
+        Arc::new(Events::new()),
+        Arc::new(config),
+        RequestMeta::default(),
+    );
     let project = seed(&ctx).await;
     call(
         &ctx,

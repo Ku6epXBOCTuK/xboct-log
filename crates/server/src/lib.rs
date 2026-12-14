@@ -23,8 +23,8 @@ use rmcp::transport::streamable_http_server::{
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    APP_NAME, AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db, Events,
-    attachment_format, media::AttachmentKind as Kind, read_attachment_file,
+    APP_NAME, ActivitySource, AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db,
+    Events, RequestMeta, attachment_format, media::AttachmentKind as Kind, read_attachment_file,
     read_deleted_attachment_file, run_backup,
 };
 use xboct_log_ops::{Ctx, dispatch, metadata, system::Health};
@@ -119,14 +119,21 @@ fn parse_body(body: &[u8]) -> xboct_log_core::Result<serde_json::Value> {
 }
 
 fn request_ctx(state: &AppState, headers: &HeaderMap, auth: Option<&Authenticated>) -> Ctx {
-    let client = headers
-        .get(CLIENT_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .and_then(client_label);
-    Ctx::new(state.db.clone(), state.events.clone(), state.config.clone())
-        .with_client(client)
-        .with_actor(auth.map(|value| value.actor.clone()))
-        .with_instance_id(state.instance_id.clone())
+    let meta = RequestMeta {
+        source: ActivitySource::Ui,
+        client: headers
+            .get(CLIENT_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(client_label),
+        actor: auth.map(|value| value.actor.clone()),
+        instance_id: Some(state.instance_id.clone()),
+    };
+    Ctx::new(
+        state.db.clone(),
+        state.events.clone(),
+        state.config.clone(),
+        meta,
+    )
 }
 
 async fn op_endpoint(
@@ -368,7 +375,12 @@ fn client_label(value: &str) -> Option<String> {
 type McpService = StreamableHttpService<mcp::Backlog, LocalSessionManager>;
 
 fn mcp_service(state: &AppState) -> McpService {
-    let backlog = mcp::Backlog::new(state.db.clone(), state.config.clone(), state.events.clone());
+    let backlog = mcp::Backlog::new(
+        state.db.clone(),
+        state.config.clone(),
+        state.events.clone(),
+        state.instance_id.clone(),
+    );
     let mut config = StreamableHttpServerConfig::default();
     config.session_store = Some(state.sessions.clone());
     let mut manager = LocalSessionManager::default();

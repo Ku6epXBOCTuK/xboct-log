@@ -8,7 +8,7 @@ use xboct_log_core::{
 use crate::{Call, Ctx, Kind, Op, OpScope};
 
 pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> {
-    if O::KIND == Kind::Command && ctx.source == ActivitySource::Mcp {
+    if O::KIND == Kind::Command && ctx.meta.source == ActivitySource::Mcp {
         maybe_auto_backup(
             &ctx.db,
             &ctx.config.backup_dir,
@@ -33,7 +33,7 @@ pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> 
     };
     for change in pending {
         ctx.events
-            .publish_change(change.entity, change.op, change.source, change.client);
+            .publish_change(change.entity, change.op, &change.meta);
     }
     Ok(value)
 }
@@ -57,20 +57,9 @@ pub(crate) async fn execute_in<O: Op>(call: &mut Call<'_>, input: O::Input) -> R
         && O::SCOPE == OpScope::State
         && let CommandOutcome::Change { effects, .. } = &change
     {
-        let source = call.source;
-        let client = call.client.clone();
-        let actor = call.actor.clone();
         if !effects.is_empty() {
-            record_activity(
-                call.tx()?,
-                source,
-                O::NAME,
-                effects,
-                client.as_deref(),
-                actor.as_ref(),
-                Local::now(),
-            )
-            .await?;
+            let (tx, meta) = call.tx_and_meta()?;
+            record_activity(tx, meta, O::NAME, effects, Local::now()).await?;
         }
         if let Some(key) = &idempotency {
             store(call.tx()?, O::NAME, key, Local::now(), &value).await?;
@@ -89,7 +78,7 @@ mod tests {
     use std::sync::Arc;
 
     use serde_json::json;
-    use xboct_log_core::{Config, Db, Entity, Events, ProjectId, list_activity};
+    use xboct_log_core::{Config, Db, Entity, Events, ProjectId, RequestMeta, list_activity};
 
     use super::*;
     use crate::{CommandOutcome, EmptyInput, Op, effects};
@@ -146,7 +135,12 @@ mod tests {
         let config =
             Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| ":memory:".to_string()))
                 .expect("config");
-        Ctx::new(Arc::new(db), Arc::new(Events::new()), Arc::new(config))
+        Ctx::new(
+            Arc::new(db),
+            Arc::new(Events::new()),
+            Arc::new(config),
+            RequestMeta::default(),
+        )
     }
 
     #[tokio::test]

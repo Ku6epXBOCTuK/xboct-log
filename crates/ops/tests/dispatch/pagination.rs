@@ -32,7 +32,7 @@ async fn seed(ctx: &Ctx) {
 async fn a_documented_page_has_fifty_items_even_with_long_descriptions() {
     let mut ctx = context().await;
     seed(&ctx).await;
-    ctx.source = ActivitySource::Ui;
+    ctx.meta.source = ActivitySource::Ui;
 
     let page = dispatch(
         &ctx,
@@ -54,7 +54,7 @@ async fn a_documented_page_has_fifty_items_even_with_long_descriptions() {
 async fn a_documented_page_is_bounded_and_has_no_description() {
     let mut ctx = context().await;
     seed(&ctx).await;
-    ctx.source = ActivitySource::Ui;
+    ctx.meta.source = ActivitySource::Ui;
 
     let page = dispatch(
         &ctx,
@@ -90,7 +90,7 @@ async fn a_documented_page_keeps_the_blocked_reason_used_by_the_badge() {
     )
     .await
     .unwrap();
-    ctx.source = ActivitySource::Ui;
+    ctx.meta.source = ActivitySource::Ui;
 
     let page = dispatch(
         &ctx,
@@ -112,7 +112,8 @@ async fn a_documented_page_keeps_the_blocked_reason_used_by_the_badge() {
 #[tokio::test]
 async fn page_is_rejected_as_an_unknown_field_on_both_surfaces() {
     for source in [ActivitySource::Ui, ActivitySource::Mcp] {
-        let ctx = context().await.with_source(source);
+        let mut ctx = context().await;
+        ctx.meta.source = source;
         let error = dispatch(&ctx, "tasks_list", json!({"page": 1}))
             .await
             .expect_err("page is not in the published contract");
@@ -136,7 +137,7 @@ async fn a_deleted_page_keeps_deleted_at_without_hidden_field_rewriting() {
     dispatch(&ctx, "tasks_delete", json!({"task_id": task["id"]}))
         .await
         .unwrap();
-    ctx.source = ActivitySource::Ui;
+    ctx.meta.source = ActivitySource::Ui;
 
     let page = dispatch(
         &ctx,
@@ -154,7 +155,7 @@ async fn a_deleted_page_keeps_deleted_at_without_hidden_field_rewriting() {
 async fn mcp_keeps_its_own_pagination_and_budget() {
     let mut ctx = context().await;
     seed(&ctx).await;
-    ctx.source = ActivitySource::Mcp;
+    ctx.meta.source = ActivitySource::Mcp;
 
     let page = dispatch(
         &ctx,
@@ -191,7 +192,7 @@ async fn mcp_budget_applies_to_any_list_response() {
         .await
         .unwrap();
     }
-    ctx.source = ActivitySource::Mcp;
+    ctx.meta.source = ActivitySource::Mcp;
 
     let page = dispatch(
         &ctx,

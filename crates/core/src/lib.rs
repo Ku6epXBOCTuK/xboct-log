@@ -27,7 +27,7 @@ pub use generated_descriptions::*;
 pub use activity::activity_read;
 pub use activity::events;
 pub use activity::request_log;
-pub use activity::{ActivityEntry, EntityId, prune_activity, record_activity};
+pub use activity::{ActivityEntry, EntityId, RequestMeta, prune_activity, record_activity};
 pub use activity_read::{
     ActivityEntity, ActivityItem, ActivityPage, ActivitySearch, HistoryItem, HistoryPage,
     list_activity, search_activity, validate_activity_search,
