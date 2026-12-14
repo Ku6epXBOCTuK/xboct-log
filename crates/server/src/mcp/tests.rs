@@ -8,9 +8,12 @@ use xboct_log_core::{AppErrorKind, Config, Events};
 async fn backlog() -> Backlog {
     let db = Db::open(":memory:").await.unwrap();
     db.migrate().await.unwrap();
-    let config =
-        Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| ":memory:".to_string()))
-            .unwrap();
+    let config = Config::from_lookup(|name| match name {
+        "XBOCT_LOG_DB" => Some(":memory:".to_string()),
+        "XBOCT_LOG_BACKUP_DISABLED" => Some("1".to_string()),
+        _ => None,
+    })
+    .unwrap();
     Backlog::new(Arc::new(db), Arc::new(config), Arc::new(Events::new()))
 }
 
@@ -327,11 +330,25 @@ async fn a_failed_batch_reports_the_step_through_mcp() {
             None,
         )
         .await;
-    assert_eq!(result.is_error, Some(true));
+    assert_eq!(
+        result.is_error,
+        Some(true),
+        "batch result: {:?}",
+        result.structured_content
+    );
     let payload = result.structured_content.unwrap();
-    assert_eq!(payload["error"]["index"], "0");
-    assert_eq!(payload["error"]["tool"], "tasks_close");
-    assert_eq!(payload["error"]["kind"], "not_found");
+    assert_eq!(payload["error"]["index"], "0", "payload: {payload}");
+    assert_eq!(
+        payload["error"]["tool"], "tasks_close",
+        "payload: {payload}"
+    );
+    assert_eq!(payload["error"]["kind"], "not_found", "payload: {payload}");
+    assert!(
+        payload["error"]["message"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("batch step 0 (tasks_close):")),
+        "payload: {payload}"
+    );
 }
 
 #[test]

@@ -134,7 +134,11 @@ async fn a_parallel_update_with_one_version_has_one_loser() {
         update_plan(&db, &plan.id, &second, Some(&plan.updated_at)),
     );
     let outcomes = [left, right];
-    assert_eq!(outcomes.iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(
+        outcomes.iter().filter(|result| result.is_ok()).count(),
+        1,
+        "outcomes: {outcomes:?}"
+    );
     let stale = outcomes.into_iter().find_map(Result::err).expect("loser");
     assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
 
