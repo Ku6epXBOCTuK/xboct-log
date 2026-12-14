@@ -1,7 +1,9 @@
 use serde_json::{Map, Value, json};
-use xboct_log_core::{ConflictReason, contract_constants};
+use xboct_log_core::contract_constants;
 use xboct_log_ops::schema::{self, Surface};
-use xboct_log_ops::{Kind, metadata, operation_schema};
+use xboct_log_ops::{metadata, operation_schema, schema_of};
+
+use crate::contract::{AuthState, ErrorBody, LoginInput, LoginOutput, LogoutOutput};
 
 pub fn document() -> Value {
     let mut paths = Map::new();
@@ -42,13 +44,25 @@ pub fn document() -> Value {
             }),
         );
         let name = path.strip_prefix("/api/").expect("operation path");
-        let kind = if info.kind == Kind::Query {
-            "query"
-        } else {
-            "command"
-        };
-        operations.insert(name.to_owned(), json!(kind));
+        operations.insert(name.to_owned(), json!(info.kind));
     }
+
+    let auth_state = schema::publish(
+        schema_of::<AuthState>(),
+        Surface::OpenApi { defs: &mut defs },
+    );
+    let login_input = schema::publish(
+        schema_of::<LoginInput>(),
+        Surface::OpenApi { defs: &mut defs },
+    );
+    let login_output = schema::publish(
+        schema_of::<LoginOutput>(),
+        Surface::OpenApi { defs: &mut defs },
+    );
+    let logout_output = schema::publish(
+        schema_of::<LogoutOutput>(),
+        Surface::OpenApi { defs: &mut defs },
+    );
 
     paths.insert(
         "/api/auth/state".to_owned(),
@@ -60,15 +74,7 @@ pub fn document() -> Value {
                 "responses": {
                     "200": {
                         "description": "The current authentication state",
-                        "content": {"application/json": {"schema": {
-                            "type": "object",
-                            "properties": {
-                                "mode": {"type": "string", "enum": ["local", "required"]},
-                                "authenticated": {"type": "boolean"},
-                                "username": {"type": ["string", "null"]},
-                            },
-                            "required": ["mode", "authenticated"],
-                        }}},
+                        "content": {"application/json": {"schema": auth_state}},
                     }
                 }
             }
@@ -83,27 +89,12 @@ pub fn document() -> Value {
                 "security": [],
                 "requestBody": {
                     "required": true,
-                    "content": {"application/json": {"schema": {
-                        "type": "object",
-                        "properties": {
-                            "username": {"type": "string"},
-                            "password": {"type": "string", "format": "password"},
-                        },
-                        "required": ["username", "password"],
-                    }}},
+                    "content": {"application/json": {"schema": login_input}},
                 },
                 "responses": {
                     "200": {
                         "description": "The session cookie is set; the token is also returned for MCP clients",
-                        "content": {"application/json": {"schema": {
-                            "type": "object",
-                            "properties": {
-                                "ok": {"type": "boolean"},
-                                "username": {"type": "string"},
-                                "token": {"type": "string"},
-                            },
-                            "required": ["ok", "username", "token"],
-                        }}},
+                        "content": {"application/json": {"schema": login_output}},
                     },
                     "401": error_response("The credentials are not valid"),
                     "404": error_response("Authentication is disabled"),
@@ -122,37 +113,19 @@ pub fn document() -> Value {
                 "responses": {
                     "200": {
                         "description": "The session is revoked",
-                        "content": {"application/json": {"schema": {
-                            "type": "object",
-                            "properties": {"ok": {"type": "boolean"}},
-                            "required": ["ok"],
-                        }}},
+                        "content": {"application/json": {"schema": logout_output}},
                     }
                 }
             }
         }),
     );
 
+    let error = schema::publish(
+        schema_of::<ErrorBody>(),
+        Surface::OpenApi { defs: &mut defs },
+    );
     let mut schemas = Map::new();
-    schemas.insert(
-        "Error".to_string(),
-        json!({
-            "type": "object",
-            "properties": {
-                "kind": {"type": "string"},
-                "message": {"type": "string"},
-                "reason": {"$ref": "#/components/schemas/ConflictReason"},
-            },
-            "required": ["kind", "message"],
-        }),
-    );
-    schemas.insert(
-        "ConflictReason".to_string(),
-        json!({
-            "type": "string",
-            "enum": ConflictReason::ALL.map(|reason| reason.as_str()),
-        }),
-    );
+    schemas.insert("Error".to_string(), error);
     for (name, schema) in defs {
         schemas.entry(name).or_insert(schema);
     }
@@ -164,7 +137,7 @@ pub fn document() -> Value {
             "version": env!("CARGO_PKG_VERSION"),
         },
         "x-xboct-constants": json!(contract_constants()),
-        "x-xboct-operations": Value::Object(operations),
+        "x-xboct-operations": json!(operations),
         "security": [
             {"sessionCookie": []},
             {"bearerToken": []},
@@ -205,6 +178,7 @@ fn error_response(description: &str) -> Value {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+    use xboct_log_ops::Kind;
 
     #[test]
     fn describes_every_operation_on_its_own_path() {

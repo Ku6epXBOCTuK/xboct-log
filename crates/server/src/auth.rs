@@ -6,6 +6,8 @@ use std::{
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::http::Extensions;
+use schemars::JsonSchema;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use xboct_log_core::{ActivitySource, Actor, AppError, Config, Db, RequestMeta, Result};
 
@@ -19,7 +21,8 @@ const TOKEN_BYTES: usize = 32;
 // NOTE: unknown users verify this hash so their work matches a wrong password.
 const DUMMY_PASSWORD: &str = "xboct-log dummy password";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum AuthMode {
     Local,
     Required,

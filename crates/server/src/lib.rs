@@ -33,8 +33,10 @@ use xboct_log_ops::{Ctx, dispatch, metadata, system::Health};
 use crate::auth::{
     Auth, AuthMode, AuthOutcome, AuthStore, COOKIE_NAME, LoginAttempt, Principal, TOKEN_HEADER,
 };
+use crate::contract::{AuthState, ErrorBody, LoginInput, LoginOutput, LogoutOutput};
 
 pub mod auth;
+mod contract;
 pub mod mcp;
 mod mcp_sessions;
 mod mcp_text;
@@ -185,13 +187,11 @@ fn ok_response(value: serde_json::Value) -> Response {
 fn error_response(error: &AppError) -> Response {
     let status =
         StatusCode::from_u16(error.status().as_u16()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let mut body = serde_json::json!({
-        "kind": error.kind(),
-        "message": error.message(),
-    });
-    if let Some(reason) = error.reason() {
-        body["reason"] = serde_json::json!(reason);
-    }
+    let body = ErrorBody {
+        kind: error.kind(),
+        message: error.message().to_owned(),
+        reason: error.reason(),
+    };
     (status, Json(body)).into_response()
 }
 
@@ -263,23 +263,12 @@ fn request_token(headers: &HeaderMap) -> Option<String> {
 }
 
 async fn auth_state(Extension(auth): Extension<Auth>) -> Response {
-    let mode = if auth.mode == AuthMode::Required {
-        "required"
-    } else {
-        "local"
-    };
-    Json(serde_json::json!({
-        "mode": mode,
-        "authenticated": auth.principal.is_some(),
-        "username": auth.principal.map(|value| value.actor.name),
-    }))
+    Json(AuthState {
+        mode: auth.mode,
+        authenticated: auth.principal.is_some(),
+        username: auth.principal.map(|value| value.actor.name),
+    })
     .into_response()
-}
-
-#[derive(serde::Deserialize)]
-struct LoginRequest {
-    username: String,
-    password: String,
 }
 
 async fn login(
@@ -292,7 +281,7 @@ async fn login(
     if auth.mode == AuthMode::Local {
         return error_response(&AppError::not_found("authentication is disabled"));
     }
-    let input: LoginRequest = match parse_body(&body) {
+    let input: LoginInput = match parse_body(&body) {
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
@@ -316,13 +305,14 @@ async fn login(
         Err(error) => return error_response(&error),
     };
     let secure = !is_loopback_host(&headers);
-    let mut response = Json(serde_json::json!({
-        "ok": true,
-        "username": actor.name,
-        "token": token,
-    }))
+    let cookie = session_cookie(Some(&token), state.config.session_ttl_secs, secure).ok();
+    let mut response = Json(LoginOutput {
+        ok: true,
+        username: actor.name,
+        token,
+    })
     .into_response();
-    if let Ok(value) = session_cookie(Some(&token), state.config.session_ttl_secs, secure) {
+    if let Some(value) = cookie {
         response.headers_mut().insert(header::SET_COOKIE, value);
     }
     response
@@ -334,7 +324,7 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     {
         return error_response(&error);
     }
-    let mut response = Json(serde_json::json!({ "ok": true })).into_response();
+    let mut response = Json(LogoutOutput { ok: true }).into_response();
     let secure = !is_loopback_host(&headers);
     if let Ok(value) = session_cookie(None, 0, secure) {
         response.headers_mut().insert(header::SET_COOKIE, value);
