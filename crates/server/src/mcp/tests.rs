@@ -455,7 +455,7 @@ async fn rest_and_mcp_validate_arguments_identically() {
     let auth = Arc::new(
         crate::auth::AuthStore::open(
             xboct_log_test_support::scratch_dir("mcp-rest").join("auth.db"),
-            backlog.config.session_ttl_secs,
+            &backlog.config,
         )
         .await
         .unwrap(),

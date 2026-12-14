@@ -89,6 +89,15 @@ gets an HttpOnly cookie. API and MCP clients send the token from
 Accounts and sessions live in `<data>/auth.db`, separate from backups of the
 task database.
 
+Sign-in attempts are limited per client address and per address plus username.
+Ten failed attempts for one username or 100 from one address within 900 seconds
+return HTTP 429 with `Retry-After`. The source is the peer address. When the
+server listens on a loopback address behind a reverse proxy, the rightmost
+`X-Forwarded-For` value is used; the proxy must append or replace that header.
+`xboct-log user reset` clears the attempts of that username. Change the limits
+with `XBOCT_LOG_LOGIN_MAX_PER_USER`, `XBOCT_LOG_LOGIN_MAX_PER_SOURCE` and
+`XBOCT_LOG_LOGIN_WINDOW_SECS`.
+
 ## MCP
 
 Every operation is an MCP tool at `http://127.0.0.1:<port>/mcp`. In local mode

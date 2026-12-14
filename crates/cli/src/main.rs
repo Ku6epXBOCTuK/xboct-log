@@ -9,6 +9,7 @@ mod user;
 use std::{
     fs,
     io::{IsTerminal, Write},
+    net::SocketAddr,
     path::{Path, PathBuf},
     process::{ExitCode, Stdio},
     sync::Arc,
@@ -158,7 +159,7 @@ async fn run(options: Options) -> Result<(), String> {
     .map_err(|error| error.to_string())?;
 
     let auth = Arc::new(
-        AuthStore::open(config.auth_db_path(), config.session_ttl_secs)
+        AuthStore::open(config.auth_db_path(), &config)
             .await
             .map_err(|error| error.to_string())?,
     );
@@ -239,17 +240,20 @@ async fn run(options: Options) -> Result<(), String> {
     }
 
     let shutdown_log = log_file.clone();
-    axum::serve(listener, app(state, hook_enabled))
-        .with_graceful_shutdown(async move {
-            let signal = wait_for_signal().await;
-            log_line(&shutdown_log, &format!("stopping on {signal}"));
-            tokio::spawn(async {
-                tokio::time::sleep(FORCED_EXIT).await;
-                std::process::exit(0);
-            });
-        })
-        .await
-        .map_err(|error| error.to_string())?;
+    axum::serve(
+        listener,
+        app(state, hook_enabled).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        let signal = wait_for_signal().await;
+        log_line(&shutdown_log, &format!("stopping on {signal}"));
+        tokio::spawn(async {
+            tokio::time::sleep(FORCED_EXIT).await;
+            std::process::exit(0);
+        });
+    })
+    .await
+    .map_err(|error| error.to_string())?;
 
     instance::Instance::remove(&instance_file);
     sessions.close().await;

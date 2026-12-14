@@ -33,6 +33,8 @@ pub enum AppError {
     NotFound(String),
     #[error("{0}")]
     Unauthorized(String),
+    #[error("{0}")]
+    RateLimited(String),
     #[error("{message}")]
     Conflict {
         message: String,
@@ -54,6 +56,7 @@ impl AppError {
             Self::Validation(_) => AppErrorKind::Validation,
             Self::NotFound(_) => AppErrorKind::NotFound,
             Self::Unauthorized(_) => AppErrorKind::Unauthorized,
+            Self::RateLimited(_) => AppErrorKind::RateLimited,
             Self::Conflict { .. } => AppErrorKind::Conflict,
             Self::Unexpected(_) => AppErrorKind::Unexpected,
             Self::Context { kind, .. } => *kind,
@@ -65,6 +68,7 @@ impl AppError {
             AppErrorKind::Validation => ErrorStatus::BadRequest,
             AppErrorKind::NotFound => ErrorStatus::NotFound,
             AppErrorKind::Unauthorized => ErrorStatus::Unauthorized,
+            AppErrorKind::RateLimited => ErrorStatus::TooManyRequests,
             AppErrorKind::Conflict => ErrorStatus::Conflict,
             AppErrorKind::Unexpected => ErrorStatus::Internal,
         }
@@ -75,6 +79,7 @@ impl AppError {
             Self::Validation(message)
             | Self::NotFound(message)
             | Self::Unauthorized(message)
+            | Self::RateLimited(message)
             | Self::Unexpected(message)
             | Self::Conflict { message, .. }
             | Self::Context { message, .. } => message,
@@ -110,6 +115,10 @@ impl AppError {
 
     pub fn unauthorized(message: impl Into<String>) -> Self {
         Self::Unauthorized(message.into())
+    }
+
+    pub fn rate_limited(message: impl Into<String>) -> Self {
+        Self::RateLimited(message.into())
     }
 
     pub fn conflict(message: impl Into<String>) -> Self {
@@ -219,15 +228,17 @@ pub enum AppErrorKind {
     Validation,
     NotFound,
     Unauthorized,
+    RateLimited,
     Conflict,
     Unexpected,
 }
 
 impl AppErrorKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Validation,
         Self::NotFound,
         Self::Unauthorized,
+        Self::RateLimited,
         Self::Conflict,
         Self::Unexpected,
     ];
@@ -237,6 +248,7 @@ impl AppErrorKind {
             Self::Validation => "validation",
             Self::NotFound => "not_found",
             Self::Unauthorized => "unauthorized",
+            Self::RateLimited => "rate_limited",
             Self::Conflict => "conflict",
             Self::Unexpected => "unexpected",
         }
@@ -248,6 +260,7 @@ pub enum ErrorStatus {
     BadRequest,
     NotFound,
     Unauthorized,
+    TooManyRequests,
     Conflict,
     Internal,
 }
@@ -258,6 +271,7 @@ impl ErrorStatus {
             Self::BadRequest => 400,
             Self::NotFound => 404,
             Self::Unauthorized => 401,
+            Self::TooManyRequests => 429,
             Self::Conflict => 409,
             Self::Internal => 500,
         }
@@ -275,6 +289,12 @@ mod tests {
         assert_eq!(AppError::validation("x").status().as_u16(), 400);
         assert_eq!(AppError::not_found("x").status().as_u16(), 404);
         assert_eq!(AppError::unauthorized("x").status().as_u16(), 401);
+        assert_eq!(AppError::rate_limited("x").status().as_u16(), 429);
+        assert_eq!(
+            AppError::rate_limited("x").kind(),
+            AppErrorKind::RateLimited
+        );
+        assert_eq!(AppError::rate_limited("x").message(), "x");
         assert_eq!(AppError::conflict("x").status().as_u16(), 409);
         assert_eq!(AppError::unexpected("x").status().as_u16(), 500);
         assert_eq!(AppError::unexpected("x").kind(), AppErrorKind::Unexpected);

@@ -1,4 +1,5 @@
 use std::{
+    net::IpAddr,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -6,7 +7,7 @@ use std::{
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::http::Extensions;
 use sha2::{Digest, Sha256};
-use xboct_log_core::{ActivitySource, Actor, AppError, Db, RequestMeta, Result};
+use xboct_log_core::{ActivitySource, Actor, AppError, Config, Db, RequestMeta, Result};
 
 pub const TOKEN_HEADER: &str = "x-xboct-token";
 pub const COOKIE_NAME: &str = "xboct_session";
@@ -14,6 +15,9 @@ pub const COOKIE_NAME: &str = "xboct_session";
 const USERNAME_MAX_LENGTH: usize = 128;
 const PASSWORD_MIN_LENGTH: usize = 12;
 const TOKEN_BYTES: usize = 32;
+
+// NOTE: unknown users verify this hash so their work matches a wrong password.
+const DUMMY_PASSWORD: &str = "xboct-log dummy password";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthMode {
@@ -42,6 +46,43 @@ pub struct Auth {
     pub principal: Option<Principal>,
 }
 
+#[derive(Clone)]
+pub(crate) struct LoginAttempt {
+    pub(crate) source: IpAddr,
+    pub(crate) username: String,
+    pub(crate) password: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AuthOutcome {
+    Authenticated(Actor),
+    Rejected,
+    Throttled { retry_after_secs: i64 },
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LoginLimits {
+    max_per_source: i64,
+    max_per_user: i64,
+    window_secs: i64,
+}
+
+impl From<&Config> for LoginLimits {
+    fn from(config: &Config) -> Self {
+        Self {
+            max_per_source: config.login_max_per_source,
+            max_per_user: config.login_max_per_user,
+            window_secs: config.login_window_secs,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AttemptWindow {
+    failures: i64,
+    started_at: i64,
+}
+
 pub(crate) fn from_extensions(extensions: &Extensions) -> Option<&Auth> {
     extensions.get::<Auth>()
 }
@@ -65,10 +106,12 @@ pub(crate) fn request_meta(
 pub struct AuthStore {
     db: Db,
     ttl_secs: i64,
+    dummy_hash: String,
+    login: LoginLimits,
 }
 
 impl AuthStore {
-    pub async fn open(path: impl AsRef<Path>, ttl_secs: i64) -> Result<Self> {
+    pub async fn open(path: impl AsRef<Path>, config: &Config) -> Result<Self> {
         let db = Db::open(path).await?;
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS users (
@@ -95,7 +138,33 @@ impl AuthStore {
         sqlx::query("CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id)")
             .execute(db.pool())
             .await?;
-        Ok(Self { db, ttl_secs })
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS auth_login_source_attempts (
+                source TEXT PRIMARY KEY,
+                failures INTEGER NOT NULL,
+                window_started_at INTEGER NOT NULL
+            )",
+        )
+        .execute(db.pool())
+        .await?;
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS auth_login_user_attempts (
+                source TEXT NOT NULL,
+                username TEXT NOT NULL,
+                failures INTEGER NOT NULL,
+                window_started_at INTEGER NOT NULL,
+                PRIMARY KEY (source, username)
+            )",
+        )
+        .execute(db.pool())
+        .await?;
+        let dummy_hash = hash_password(DUMMY_PASSWORD)?;
+        Ok(Self {
+            db,
+            ttl_secs: config.session_ttl_secs,
+            dummy_hash,
+            login: LoginLimits::from(config),
+        })
     }
 
     pub async fn close(&self) {
@@ -169,25 +238,135 @@ impl AuthStore {
         Ok(())
     }
 
-    pub async fn authenticate(&self, username: &str, password: &str) -> Result<Option<Actor>> {
+    pub(crate) async fn authenticate(&self, attempt: LoginAttempt) -> Result<AuthOutcome> {
+        let username = attempt.username.trim().to_ascii_lowercase();
+        let source = attempt.source.to_string();
+        let now = now_secs();
+        let source_attempt = self.record_source_attempt(&source, now).await?;
+        let user_attempt = self.record_user_attempt(&source, &username, now).await?;
+        self.prune_attempts(now).await?;
+        if let Some(retry_after_secs) = self.throttled_for(&source_attempt, &user_attempt, now) {
+            return Ok(AuthOutcome::Throttled { retry_after_secs });
+        }
+
         let row: Option<(String, String, String)> = sqlx::query_as(
             "SELECT id, username, password_hash FROM users WHERE username = ? COLLATE NOCASE",
         )
-        .bind(username.trim())
+        .bind(&username)
         .fetch_optional(self.db.pool())
         .await?;
         let Some((id, name, hash)) = row else {
-            return Ok(None);
+            let parsed = PasswordHash::new(&self.dummy_hash).map_err(|error| {
+                AppError::unexpected(format!("invalid dummy password hash: {error}"))
+            })?;
+            let _ = Argon2::default().verify_password(attempt.password.as_bytes(), &parsed);
+            return Ok(AuthOutcome::Rejected);
         };
         let parsed = PasswordHash::new(&hash)
             .map_err(|error| AppError::unexpected(format!("invalid password hash: {error}")))?;
         if Argon2::default()
-            .verify_password(password.as_bytes(), &parsed)
+            .verify_password(attempt.password.as_bytes(), &parsed)
             .is_err()
         {
-            return Ok(None);
+            return Ok(AuthOutcome::Rejected);
         }
-        Ok(Some(Actor::new(id, name)))
+        sqlx::query("DELETE FROM auth_login_user_attempts WHERE source = ? AND username = ?")
+            .bind(&source)
+            .bind(&username)
+            .execute(self.db.pool())
+            .await?;
+        Ok(AuthOutcome::Authenticated(Actor::new(id, name)))
+    }
+
+    pub async fn clear_login_attempts(&self, username: &str) -> Result<()> {
+        sqlx::query("DELETE FROM auth_login_user_attempts WHERE username = ?")
+            .bind(username.trim().to_ascii_lowercase())
+            .execute(self.db.pool())
+            .await?;
+        Ok(())
+    }
+
+    async fn record_source_attempt(&self, source: &str, now: i64) -> Result<AttemptWindow> {
+        let cutoff = now.saturating_sub(self.login.window_secs);
+        let (failures, started_at): (i64, i64) = sqlx::query_as(
+            "INSERT INTO auth_login_source_attempts (source, failures, window_started_at)
+             VALUES (?, 1, ?)
+             ON CONFLICT(source) DO UPDATE SET
+                 failures = CASE WHEN auth_login_source_attempts.window_started_at <= ? THEN 1
+                     ELSE auth_login_source_attempts.failures + 1 END,
+                 window_started_at = CASE WHEN auth_login_source_attempts.window_started_at <= ? THEN ?
+                     ELSE auth_login_source_attempts.window_started_at END
+             RETURNING failures, window_started_at",
+        )
+        .bind(source)
+        .bind(now)
+        .bind(cutoff)
+        .bind(cutoff)
+        .bind(now)
+        .fetch_one(self.db.pool())
+        .await?;
+        Ok(AttemptWindow {
+            failures,
+            started_at,
+        })
+    }
+
+    async fn record_user_attempt(
+        &self,
+        source: &str,
+        username: &str,
+        now: i64,
+    ) -> Result<AttemptWindow> {
+        let cutoff = now.saturating_sub(self.login.window_secs);
+        let (failures, started_at): (i64, i64) = sqlx::query_as(
+            "INSERT INTO auth_login_user_attempts (source, username, failures, window_started_at)
+             VALUES (?, ?, 1, ?)
+             ON CONFLICT(source, username) DO UPDATE SET
+                 failures = CASE WHEN auth_login_user_attempts.window_started_at <= ? THEN 1
+                     ELSE auth_login_user_attempts.failures + 1 END,
+                 window_started_at = CASE WHEN auth_login_user_attempts.window_started_at <= ? THEN ?
+                     ELSE auth_login_user_attempts.window_started_at END
+             RETURNING failures, window_started_at",
+        )
+        .bind(source)
+        .bind(username)
+        .bind(now)
+        .bind(cutoff)
+        .bind(cutoff)
+        .bind(now)
+        .fetch_one(self.db.pool())
+        .await?;
+        Ok(AttemptWindow {
+            failures,
+            started_at,
+        })
+    }
+
+    async fn prune_attempts(&self, now: i64) -> Result<()> {
+        let cutoff = now.saturating_sub(self.login.window_secs);
+        sqlx::query("DELETE FROM auth_login_source_attempts WHERE window_started_at < ?")
+            .bind(cutoff)
+            .execute(self.db.pool())
+            .await?;
+        sqlx::query("DELETE FROM auth_login_user_attempts WHERE window_started_at < ?")
+            .bind(cutoff)
+            .execute(self.db.pool())
+            .await?;
+        Ok(())
+    }
+
+    fn throttled_for(&self, source: &AttemptWindow, user: &AttemptWindow, now: i64) -> Option<i64> {
+        let source_over = source.failures > self.login.max_per_source;
+        let user_over = user.failures > self.login.max_per_user;
+        if !source_over && !user_over {
+            return None;
+        }
+        let started_at = if source_over {
+            source.started_at
+        } else {
+            user.started_at
+        };
+        Some((started_at + self.login.window_secs - now).max(1))
     }
 
     pub async fn create_session(&self, actor: &Actor) -> Result<String> {
@@ -303,9 +482,29 @@ mod tests {
     use super::*;
     use xboct_log_test_support::scratch_dir;
 
+    fn test_config(ttl_secs: i64) -> Config {
+        let mut config = Config::from_lookup(|name| match name {
+            "XBOCT_LOG_DB" => Some("auth-test.db".to_owned()),
+            _ => None,
+        })
+        .unwrap();
+        config.session_ttl_secs = ttl_secs;
+        config
+    }
+
+    fn attempt(username: &str, password: &str) -> LoginAttempt {
+        LoginAttempt {
+            source: "127.0.0.1".parse().unwrap(),
+            username: username.to_owned(),
+            password: password.to_owned(),
+        }
+    }
+
     async fn store() -> AuthStore {
         let dir = scratch_dir("auth-store");
-        AuthStore::open(dir.join("auth.db"), 3600).await.unwrap()
+        AuthStore::open(dir.join("auth.db"), &test_config(3600))
+            .await
+            .unwrap()
     }
 
     #[test]
@@ -327,19 +526,19 @@ mod tests {
         assert_eq!(store.mode().await.unwrap(), AuthMode::Required);
         assert_eq!(store.list_users().await.unwrap(), vec!["Alice".to_string()]);
 
-        assert!(
+        assert_eq!(
             store
-                .authenticate("alice", "wrong password")
+                .authenticate(attempt("alice", "wrong password"))
                 .await
-                .unwrap()
-                .is_none()
+                .unwrap(),
+            AuthOutcome::Rejected
         );
         assert_eq!(
             store
-                .authenticate("ALICE", "correct horse battery")
+                .authenticate(attempt("ALICE", "correct horse battery"))
                 .await
                 .unwrap(),
-            Some(actor.clone())
+            AuthOutcome::Authenticated(actor.clone())
         );
 
         let token = store.create_session(&actor).await.unwrap();
@@ -377,19 +576,19 @@ mod tests {
             .await
             .unwrap();
         assert!(store.resolve_token(&token).await.unwrap().is_none());
-        assert!(
+        assert_eq!(
             store
-                .authenticate("Bob", "first password")
+                .authenticate(attempt("Bob", "first password"))
                 .await
-                .unwrap()
-                .is_none()
+                .unwrap(),
+            AuthOutcome::Rejected
         );
-        assert!(
+        assert_eq!(
             store
-                .authenticate("Bob", "second password")
+                .authenticate(attempt("Bob", "second password"))
                 .await
-                .unwrap()
-                .is_some()
+                .unwrap(),
+            AuthOutcome::Authenticated(actor)
         );
 
         let error = store
@@ -402,9 +601,12 @@ mod tests {
 
     #[tokio::test]
     async fn expires_sessions() {
-        let store = AuthStore::open(scratch_dir("auth-expired").join("auth.db"), -1)
-            .await
-            .unwrap();
+        let store = AuthStore::open(
+            scratch_dir("auth-expired").join("auth.db"),
+            &test_config(-1),
+        )
+        .await
+        .unwrap();
         let actor = store
             .create_user("Eve", "long enough password")
             .await
@@ -416,6 +618,88 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(count, 0);
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn throttles_a_user_and_clears_attempts_on_reset() {
+        let mut config = test_config(3600);
+        config.login_max_per_user = 2;
+        let store = AuthStore::open(scratch_dir("auth-limits").join("auth.db"), &config)
+            .await
+            .unwrap();
+        let actor = store
+            .create_user("carol", "long enough password")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            store
+                .authenticate(attempt("carol", "wrong password"))
+                .await
+                .unwrap(),
+            AuthOutcome::Rejected
+        );
+        assert_eq!(
+            store
+                .authenticate(attempt("CAROL", "wrong password"))
+                .await
+                .unwrap(),
+            AuthOutcome::Rejected
+        );
+        assert!(matches!(
+            store
+                .authenticate(attempt(" carol ", "long enough password"))
+                .await
+                .unwrap(),
+            AuthOutcome::Throttled { retry_after_secs } if retry_after_secs >= 1
+        ));
+
+        store.clear_login_attempts("carol").await.unwrap();
+        assert_eq!(
+            store
+                .authenticate(attempt("carol", "long enough password"))
+                .await
+                .unwrap(),
+            AuthOutcome::Authenticated(actor)
+        );
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn throttles_a_source_even_when_usernames_differ() {
+        let mut config = test_config(3600);
+        config.login_max_per_source = 2;
+        let store = AuthStore::open(scratch_dir("auth-source-limits").join("auth.db"), &config)
+            .await
+            .unwrap();
+        store
+            .create_user("dave", "long enough password")
+            .await
+            .unwrap();
+        let mut from_source = attempt("dave", "wrong password");
+        from_source.source = "192.0.2.10".parse().unwrap();
+
+        assert_eq!(
+            store.authenticate(from_source.clone()).await.unwrap(),
+            AuthOutcome::Rejected
+        );
+        from_source.username = "other".to_owned();
+        assert_eq!(
+            store.authenticate(from_source.clone()).await.unwrap(),
+            AuthOutcome::Rejected
+        );
+        assert!(matches!(
+            store.authenticate(from_source).await.unwrap(),
+            AuthOutcome::Throttled { .. }
+        ));
+
+        let mut from_other = attempt("dave", "wrong password");
+        from_other.source = "192.0.2.11".parse().unwrap();
+        assert_eq!(
+            store.authenticate(from_other).await.unwrap(),
+            AuthOutcome::Rejected
+        );
         store.close().await;
     }
 }

@@ -1,3 +1,7 @@
+use std::net::SocketAddr;
+
+use axum::extract::ConnectInfo;
+
 use super::*;
 use crate::auth::{AuthStore, COOKIE_NAME, TOKEN_HEADER};
 
@@ -11,10 +15,23 @@ async fn call(
     cookie: Option<&str>,
     body: &str,
 ) -> (StatusCode, HeaderMap, Vec<u8>) {
+    call_from(PEER, router, method, uri, token, cookie, body).await
+}
+
+async fn call_from(
+    peer: &str,
+    router: &Router,
+    method: Method,
+    uri: &str,
+    token: Option<&str>,
+    cookie: Option<&str>,
+    body: &str,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
     let mut builder = Request::builder()
         .method(method)
         .uri(uri)
-        .header(header::CONTENT_TYPE, "application/json");
+        .header(header::CONTENT_TYPE, "application/json")
+        .extension(ConnectInfo::<SocketAddr>(peer.parse().unwrap()));
     if let Some(token) = token {
         builder = builder.header(TOKEN_HEADER, token);
     }
@@ -40,7 +57,24 @@ async fn required_app(name: &str) -> (TestApp, Router, String) {
 }
 
 fn login_body(name: &str) -> String {
-    serde_json::json!({"username": name, "password": PASSWORD}).to_string()
+    login_with(name, PASSWORD)
+}
+
+fn login_with(name: &str, password: &str) -> String {
+    serde_json::json!({"username": name, "password": password}).to_string()
+}
+
+async fn sign_in(router: &Router, name: &str, password: &str) -> (StatusCode, Vec<u8>) {
+    let (status, _, body) = call(
+        router,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        None,
+        &login_with(name, password),
+    )
+    .await;
+    (status, body)
 }
 
 #[tokio::test]
@@ -181,7 +215,8 @@ async fn remote_login_sets_a_secure_cookie() {
         .method(Method::POST)
         .uri("/api/auth/login")
         .header(header::CONTENT_TYPE, "application/json")
-        .header(header::HOST, "tracker.example:45883");
+        .header(header::HOST, "tracker.example:45883")
+        .extension(ConnectInfo::<SocketAddr>(PEER.parse().unwrap()));
     let response = router
         .clone()
         .oneshot(builder.body(Body::from(login_body("eve"))).unwrap())
@@ -196,9 +231,7 @@ async fn remote_login_sets_a_secure_cookie() {
 async fn adding_a_user_switches_mode_without_restart() {
     let app = test_migrated_app().await;
     let path = app.state.config.auth_db_path();
-    let external = AuthStore::open(&path, app.state.config.session_ttl_secs)
-        .await
-        .unwrap();
+    let external = AuthStore::open(&path, &app.state.config).await.unwrap();
     external.create_user("alice", PASSWORD).await.unwrap();
 
     let (status, _, _) = app.post_json("/api/tasks_list", "{}", None).await;
@@ -223,4 +256,104 @@ async fn a_fresh_data_folder_starts_in_local_mode() {
     headers.insert(header::HOST, HeaderValue::from_static("0.0.0.0:45883"));
     assert!(!is_loopback_host(&headers));
     app.stop().await;
+}
+
+#[tokio::test]
+async fn unknown_login_and_wrong_password_share_one_response_and_budget() {
+    let (app, router, _) = required_app("alice").await;
+    let (unknown_status, unknown_body) = sign_in(&router, "ghost", "wrong password").await;
+    let (wrong_status, wrong_body) = sign_in(&router, "alice", "wrong password").await;
+    assert_eq!(unknown_status, StatusCode::UNAUTHORIZED);
+    assert_eq!(wrong_status, StatusCode::UNAUTHORIZED);
+    assert_eq!(unknown_body, wrong_body);
+
+    for _ in 0..9 {
+        let (status, _) = sign_in(&router, "ghost", "wrong password").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, _) = sign_in(&router, "ghost", PASSWORD).await;
+    assert_eq!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "unknown attempts must consume the budget"
+    );
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn throttles_a_user_only_from_the_source_that_failed() {
+    let (app, router, _) = required_app("alice").await;
+    for _ in 0..10 {
+        let (status, _) = sign_in(&router, "alice", "wrong password").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, headers, _) = call(
+        &router,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        None,
+        &login_body("alice"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(header(&headers, "retry-after").parse::<i64>().unwrap() >= 1);
+
+    let (status, _, body) = call_from(
+        "192.0.2.20:41000",
+        &router,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        None,
+        &login_body("alice"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn a_successful_login_clears_the_user_budget() {
+    let (app, router, _) = required_app("alice").await;
+    for _ in 0..2 {
+        for _ in 0..9 {
+            let (status, _) = sign_in(&router, "alice", "wrong password").await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+        }
+        let (status, _) = sign_in(&router, "alice", PASSWORD).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn clearing_attempts_lifts_a_lockout() {
+    let (app, router, _) = required_app("alice").await;
+    for _ in 0..10 {
+        let (status, _) = sign_in(&router, "alice", "wrong password").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(
+        sign_in(&router, "alice", PASSWORD).await.0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+
+    app.state.auth.clear_login_attempts("alice").await.unwrap();
+    assert_eq!(sign_in(&router, "alice", PASSWORD).await.0, StatusCode::OK);
+    app.stop().await;
+}
+
+#[test]
+fn forwarded_source_is_trusted_only_from_a_loopback_peer() {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "x-forwarded-for",
+        HeaderValue::from_static("203.0.113.5, 192.0.2.1"),
+    );
+    let loopback: SocketAddr = PEER.parse().unwrap();
+    let remote: SocketAddr = "192.0.2.20:41000".parse().unwrap();
+    assert_eq!(login_source(&loopback, &headers).to_string(), "192.0.2.1");
+    assert_eq!(login_source(&remote, &headers), remote.ip());
+    assert_eq!(login_source(&loopback, &HeaderMap::new()), loopback.ip());
 }

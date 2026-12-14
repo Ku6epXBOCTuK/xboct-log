@@ -1,7 +1,10 @@
-use std::path::PathBuf;
+use std::{net::SocketAddr, path::PathBuf};
 
-use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
+use axum::{
+    body::{Body, to_bytes},
+    extract::ConnectInfo,
+};
 use serde_json::Value;
 use tower::ServiceExt;
 use xboct_log_core::BackupConfig;
@@ -10,6 +13,7 @@ use super::*;
 use crate::auth::AuthStore;
 
 pub const TEST_INSTANCE_ID: &str = "019b5f6a-7c8d-7e12-8abc-9def01234567";
+pub const PEER: &str = "127.0.0.1:41000";
 
 struct TestApp {
     dir: PathBuf,
@@ -87,9 +91,12 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
         request_log_keep_days: 30,
         idempotency_window_secs: 300,
         session_ttl_secs: 604_800,
+        login_max_per_source: 100,
+        login_max_per_user: 10,
+        login_window_secs: 900,
     };
     let auth = Arc::new(
-        AuthStore::open(dir.join("data/auth.db"), config.session_ttl_secs)
+        AuthStore::open(dir.join("data/auth.db"), &config)
             .await
             .unwrap(),
     );
@@ -167,7 +174,8 @@ impl TestApp {
         let mut builder = Request::builder()
             .method(Method::POST)
             .uri(uri)
-            .header(header::CONTENT_TYPE, "application/json");
+            .header(header::CONTENT_TYPE, "application/json")
+            .extension(ConnectInfo::<SocketAddr>(PEER.parse().unwrap()));
         if let Some(client) = client {
             builder = builder.header(CLIENT_HEADER, client);
         }

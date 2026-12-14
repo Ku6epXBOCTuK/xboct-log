@@ -118,7 +118,7 @@ async fn router(dir: &Path) -> Router {
             .unwrap(),
     );
     let auth = Arc::new(
-        xboct_log_server::auth::AuthStore::open(config.auth_db_path(), config.session_ttl_secs)
+        xboct_log_server::auth::AuthStore::open(config.auth_db_path(), &config)
             .await
             .unwrap(),
     );

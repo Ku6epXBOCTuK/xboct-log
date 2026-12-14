@@ -107,6 +107,7 @@ pub fn document() -> Value {
                     },
                     "401": error_response("The credentials are not valid"),
                     "404": error_response("Authentication is disabled"),
+                    "429": error_response("Too many sign-in attempts"),
                 }
             }
         }),

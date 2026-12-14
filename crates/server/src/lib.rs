@@ -1,12 +1,13 @@
 #![forbid(unsafe_code)]
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::{
     Extension, Json, Router,
     body::{Body, Bytes, to_bytes},
-    extract::{Path, State},
+    extract::{ConnectInfo, Path, State},
     http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode, header},
     middleware::{self, Next},
     response::{
@@ -29,7 +30,9 @@ use xboct_log_core::{
 };
 use xboct_log_ops::{Ctx, dispatch, metadata, system::Health};
 
-use crate::auth::{Auth, AuthMode, AuthStore, COOKIE_NAME, Principal, TOKEN_HEADER};
+use crate::auth::{
+    Auth, AuthMode, AuthOutcome, AuthStore, COOKIE_NAME, LoginAttempt, Principal, TOKEN_HEADER,
+};
 
 pub mod auth;
 pub mod mcp;
@@ -109,10 +112,12 @@ fn ops_router() -> Router<AppState> {
     router
 }
 
-fn parse_body(body: &[u8]) -> xboct_log_core::Result<serde_json::Value> {
-    if body.is_empty() {
-        return Ok(serde_json::json!({}));
-    }
+fn parse_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> xboct_log_core::Result<T> {
+    let body = if body.is_empty() {
+        b"{}".as_slice()
+    } else {
+        body
+    };
     serde_json::from_slice(body)
         .map_err(|error| AppError::validation(format!("the request body is not json: {error}")))
 }
@@ -271,30 +276,39 @@ async fn auth_state(Extension(auth): Extension<Auth>) -> Response {
     .into_response()
 }
 
+#[derive(serde::Deserialize)]
+struct LoginRequest {
+    username: String,
+    password: String,
+}
+
 async fn login(
     State(state): State<AppState>,
     Extension(auth): Extension<Auth>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     if auth.mode == AuthMode::Local {
         return error_response(&AppError::not_found("authentication is disabled"));
     }
-    let input = match parse_body(&body) {
+    let input: LoginRequest = match parse_body(&body) {
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let username = input
-        .get("username")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default();
-    let password = input
-        .get("password")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default();
-    let actor = match state.auth.authenticate(username, password).await {
-        Ok(Some(actor)) => actor,
-        Ok(None) => return error_response(&AppError::unauthorized("invalid username or password")),
+    let attempt = LoginAttempt {
+        source: login_source(&peer, &headers),
+        username: input.username,
+        password: input.password,
+    };
+    let actor = match state.auth.authenticate(attempt).await {
+        Ok(AuthOutcome::Authenticated(actor)) => actor,
+        Ok(AuthOutcome::Rejected) => {
+            return error_response(&AppError::unauthorized("invalid username or password"));
+        }
+        Ok(AuthOutcome::Throttled { retry_after_secs }) => {
+            return throttled_response(retry_after_secs);
+        }
         Err(error) => return error_response(&error),
     };
     let token = match state.auth.create_session(&actor).await {
@@ -360,6 +374,31 @@ fn is_loopback_host(headers: &HeaderMap) -> bool {
         authority.split(':').next().unwrap_or(authority)
     };
     matches!(host, "localhost" | "127.0.0.1" | "::1") || host.starts_with("127.")
+}
+
+// NOTE: only a loopback peer is a trusted proxy; direct clients cannot set the source.
+fn login_source(peer: &SocketAddr, headers: &HeaderMap) -> IpAddr {
+    if peer.ip().is_loopback() {
+        headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| {
+                value
+                    .rsplit(',')
+                    .find_map(|part| part.trim().parse::<IpAddr>().ok())
+            })
+            .unwrap_or_else(|| peer.ip())
+    } else {
+        peer.ip()
+    }
+}
+
+fn throttled_response(retry_after_secs: i64) -> Response {
+    let mut response = error_response(&AppError::rate_limited("too many sign-in attempts"));
+    if let Ok(value) = HeaderValue::from_str(&retry_after_secs.to_string()) {
+        response.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+    response
 }
 
 fn client_label(value: &str) -> Option<String> {

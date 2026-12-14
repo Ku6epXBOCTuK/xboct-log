@@ -24,7 +24,7 @@ pub async fn run(options: User) -> Result<(), String> {
         _ => std::env::var(name).ok().filter(|value| !value.is_empty()),
     })
     .map_err(|error| error.to_string())?;
-    let store = AuthStore::open(config.auth_db_path(), config.session_ttl_secs)
+    let store = AuthStore::open(config.auth_db_path(), &config)
         .await
         .map_err(|error| error.message().to_owned())?;
 
@@ -51,10 +51,15 @@ pub async fn run(options: User) -> Result<(), String> {
         UserAction::Reset { username } => {
             let password = read_password()?;
             match store.reset_password(&username, &password).await {
-                Ok(()) => {
-                    println!("password reset for {username}; sessions revoked");
-                    Ok(())
-                }
+                Ok(()) => match store.clear_login_attempts(&username).await {
+                    Ok(()) => {
+                        println!(
+                            "password reset for {username}; sessions and sign-in attempts cleared"
+                        );
+                        Ok(())
+                    }
+                    Err(error) => Err(error.message().to_owned()),
+                },
                 Err(error) => Err(error.message().to_owned()),
             }
         }

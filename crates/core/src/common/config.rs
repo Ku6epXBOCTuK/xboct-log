@@ -11,6 +11,9 @@ pub struct Config {
     pub request_log_keep_days: i64,
     pub idempotency_window_secs: i64,
     pub session_ttl_secs: i64,
+    pub login_max_per_source: i64,
+    pub login_max_per_user: i64,
+    pub login_window_secs: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +65,9 @@ impl Config {
             request_log_keep_days: request_log_keep_days(&read),
             idempotency_window_secs: idempotency_window_secs(&read),
             session_ttl_secs: session_ttl_secs(&read),
+            login_max_per_source: positive_int(&read, "XBOCT_LOG_LOGIN_MAX_PER_SOURCE", 100),
+            login_max_per_user: positive_int(&read, "XBOCT_LOG_LOGIN_MAX_PER_USER", 10),
+            login_window_secs: positive_int(&read, "XBOCT_LOG_LOGIN_WINDOW_SECS", 900),
         })
     }
 
@@ -126,6 +132,13 @@ fn session_ttl_secs(lookup: &impl Fn(&str) -> Option<String>) -> i64 {
         .and_then(|value| parse_int(&value))
         .unwrap_or(604_800);
     if secs > 0 { secs } else { 604_800 }
+}
+
+fn positive_int(lookup: &impl Fn(&str) -> Option<String>, name: &str, fallback: i64) -> i64 {
+    lookup(name)
+        .and_then(|value| parse_int(&value))
+        .filter(|value| *value > 0)
+        .unwrap_or(fallback)
 }
 
 fn parse_int(value: &str) -> Option<i64> {
@@ -203,6 +216,9 @@ mod tests {
         assert_eq!(config.request_log_keep_days, 30);
         assert_eq!(config.idempotency_window_secs, 300);
         assert_eq!(config.session_ttl_secs, 604_800);
+        assert_eq!(config.login_max_per_source, 100);
+        assert_eq!(config.login_max_per_user, 10);
+        assert_eq!(config.login_window_secs, 900);
     }
 
     #[test]
@@ -244,6 +260,9 @@ mod tests {
             ("XBOCT_LOG_REQUEST_LOG_KEEP_DAYS", "14"),
             ("XBOCT_LOG_IDEMPOTENCY_WINDOW_SECS", "120"),
             ("XBOCT_LOG_SESSION_TTL_SECS", "900"),
+            ("XBOCT_LOG_LOGIN_MAX_PER_SOURCE", "200"),
+            ("XBOCT_LOG_LOGIN_MAX_PER_USER", "5"),
+            ("XBOCT_LOG_LOGIN_WINDOW_SECS", "60"),
         ]))
         .unwrap();
 
@@ -261,6 +280,24 @@ mod tests {
         assert_eq!(config.request_log_keep_days, 14);
         assert_eq!(config.idempotency_window_secs, 120);
         assert_eq!(config.session_ttl_secs, 900);
+        assert_eq!(config.login_max_per_source, 200);
+        assert_eq!(config.login_max_per_user, 5);
+        assert_eq!(config.login_window_secs, 60);
+    }
+
+    #[test]
+    fn replaces_non_positive_login_limits_with_defaults() {
+        let config = Config::from_lookup(lookup(&[
+            ("XBOCT_LOG_DB", "tasks.db"),
+            ("XBOCT_LOG_LOGIN_MAX_PER_SOURCE", "0"),
+            ("XBOCT_LOG_LOGIN_MAX_PER_USER", "-3"),
+            ("XBOCT_LOG_LOGIN_WINDOW_SECS", "never"),
+        ]))
+        .unwrap();
+
+        assert_eq!(config.login_max_per_source, 100);
+        assert_eq!(config.login_max_per_user, 10);
+        assert_eq!(config.login_window_secs, 900);
     }
 
     #[test]
