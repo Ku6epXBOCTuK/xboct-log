@@ -122,14 +122,18 @@ impl AppError {
     }
 }
 
+pub(crate) fn stale_version(entity: &str, expected: &str) -> AppError {
+    AppError::conflict_reason(
+        ConflictReason::StaleVersion,
+        format!("{entity} changed since {expected}"),
+    )
+}
+
 pub fn require_version(entity: &str, current: &str, expected: Option<&str>) -> Result<()> {
     if let Some(expected) = expected
         && expected != current
     {
-        return Err(AppError::conflict_reason(
-            ConflictReason::StaleVersion,
-            format!("{entity} changed since {expected}"),
-        ));
+        return Err(stale_version(entity, expected));
     }
     Ok(())
 }

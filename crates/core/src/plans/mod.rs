@@ -5,6 +5,7 @@ use sqlx::{FromRow, QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 use crate::{
     AppError, Overlay, PlanId, PlanIdRef, PlanKey, Result, Sql,
     common::{NumberSequence, allocate_number_tx, bump_number_tx},
+    error::stale_version,
     fetch::{fetch_by_id, unexpected},
     linkify_stable_refs, require_version,
 };
@@ -309,10 +310,9 @@ pub async fn update_plan(
         }
         None => (current.key.clone(), current.number),
     };
-    bump_number_tx(&mut *conn, NumberSequence::Plan, number).await?;
-    sqlx::query(
+    let written = sqlx::query(
         "UPDATE plans SET name = ?, description = ?, status = ?, closed_at = ?, updated_at = ?
-         WHERE id = ?",
+         WHERE id = ? AND (? IS NULL OR updated_at = ?)",
     )
     .bind(name)
     .bind(description)
@@ -320,8 +320,16 @@ pub async fn update_plan(
     .bind(closed_at)
     .bind(&now)
     .bind(current.id.as_str())
+    .bind(expected_updated_at)
+    .bind(expected_updated_at)
     .execute(&mut *conn)
     .await?;
+    if let Some(expected) = expected_updated_at
+        && written.rows_affected() == 0
+    {
+        return Err(stale_version(&format!("plan {id}"), expected));
+    }
+    bump_number_tx(&mut *conn, NumberSequence::Plan, number).await?;
     sqlx::query("UPDATE plan_keys SET key = ?, number = ? WHERE plan_id = ?")
         .bind(&key)
         .bind(number)

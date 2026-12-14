@@ -1,6 +1,6 @@
 use super::*;
 use crate::common::{NumberSequence, allocate_number_tx};
-use crate::{linkify_stable_refs, require_version};
+use crate::{error::stale_version, linkify_stable_refs, require_version};
 
 fn add_field(parsed: &mut Vec<String>, field: &str) {
     let field = field.trim();
@@ -331,6 +331,28 @@ pub async fn update_document(
         _ => Some(current.closed_at.unwrap_or_else(|| now.clone())),
     };
 
+    let written = sqlx::query(
+        "UPDATE documents SET kind = ?, title = ?, body = ?, status = ?, source_file = ?,
+                              closed_at = ?, updated_at = ?
+         WHERE id = ? AND (? IS NULL OR updated_at = ?)",
+    )
+    .bind(kind.as_str())
+    .bind(title)
+    .bind(&body)
+    .bind(status.as_str())
+    .bind(source_file)
+    .bind(closed_at)
+    .bind(&now)
+    .bind(id.as_str())
+    .bind(expected_updated_at)
+    .bind(expected_updated_at)
+    .execute(&mut *conn)
+    .await?;
+    if let Some(expected) = expected_updated_at
+        && written.rows_affected() == 0
+    {
+        return Err(stale_version(&format!("document {id}"), expected));
+    }
     if body != current.body {
         sqlx::query(
             "INSERT INTO text_revisions (entity, entity_id, field, body, created_at)
@@ -342,21 +364,6 @@ pub async fn update_document(
         .execute(&mut *conn)
         .await?;
     }
-    sqlx::query(
-        "UPDATE documents SET kind = ?, title = ?, body = ?, status = ?, source_file = ?,
-                              closed_at = ?, updated_at = ?
-         WHERE id = ?",
-    )
-    .bind(kind.as_str())
-    .bind(title)
-    .bind(&body)
-    .bind(status.as_str())
-    .bind(source_file)
-    .bind(closed_at)
-    .bind(&now)
-    .bind(id.as_str())
-    .execute(&mut *conn)
-    .await?;
     require_document(&mut *conn, id).await
 }
 

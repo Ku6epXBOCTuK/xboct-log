@@ -7,6 +7,7 @@ use sqlx::FromRow;
 use crate::{
     AppError, PlanId, PlanNoteId, PlanOrder, Result, Sql, TaskKey, TaskUuid, TextRevision,
     common::{monotonic_now_iso, now_iso},
+    error::stale_version,
     fetch::fetch_by_id,
     linkify_stable_refs, require_plan, require_version, resolve_task_id,
 };
@@ -344,6 +345,22 @@ pub async fn edit_plan_note(
     require_version(&format!("plan note {id}"), version, expected_edited_at)?;
     if current.body != body {
         let now = monotonic_now_iso(version);
+        let written = sqlx::query(
+            "UPDATE plan_notes SET body = ?, edited_at = ?
+             WHERE id = ? AND (? IS NULL OR COALESCE(edited_at, created_at) = ?)",
+        )
+        .bind(&body)
+        .bind(&now)
+        .bind(current.id.as_str())
+        .bind(expected_edited_at)
+        .bind(expected_edited_at)
+        .execute(&mut *conn)
+        .await?;
+        if let Some(expected) = expected_edited_at
+            && written.rows_affected() == 0
+        {
+            return Err(stale_version(&format!("plan note {id}"), expected));
+        }
         sqlx::query(
             "INSERT INTO text_revisions (entity, entity_id, field, body, created_at)
              VALUES ('plan_note', ?, 'body', ?, ?)",
@@ -353,12 +370,6 @@ pub async fn edit_plan_note(
         .bind(&now)
         .execute(&mut *conn)
         .await?;
-        sqlx::query("UPDATE plan_notes SET body = ?, edited_at = ? WHERE id = ?")
-            .bind(body)
-            .bind(&now)
-            .bind(current.id.as_str())
-            .execute(&mut *conn)
-            .await?;
     }
     get_plan_note(&mut *conn, &current.id).await
 }
