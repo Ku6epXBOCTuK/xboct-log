@@ -2,6 +2,24 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.25.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/5983e6da2c99394d10b6ba1120fc406b0db6aa44..v0.25.0) - 2026-12-14
+#### Features
+- (**ops**) add transactional MCP batch tool - ([5983e6d](https://github.com/Ku6epXBOCTuK/xboct-log/commit/5983e6da2c99394d10b6ba1120fc406b0db6aa44)) - Ku6epXBOCTuK
+- (**plans**) create plans with an explicit status - ([fe476a8](https://github.com/Ku6epXBOCTuK/xboct-log/commit/fe476a86659d7648136fb0504e44303bb002c73d)) - Ku6epXBOCTuK
+- (**refs**) add stable xboctlog URIs for task and documents references - ([5973cfd](https://github.com/Ku6epXBOCTuK/xboct-log/commit/5973cfd674dba33310d4086482c0b3d0e5217cd4)) - Ku6epXBOCTuK
+#### Bug Fixes
+- (**mcp**) remove stale tag list from handshake and tool docs - ([1d41392](https://github.com/Ku6epXBOCTuK/xboct-log/commit/1d4139245dcbf20ae65c7370c5b3091c0969d1f3)) - Ku6epXBOCTuK
+- (**plans**) decouple plan selection from status filter - ([ba1f69b](https://github.com/Ku6epXBOCTuK/xboct-log/commit/ba1f69baab5d6562d0c89758a542d5d8c62e6529)) - Ku6epXBOCTuK
+- (**state**) keep load actions out of reactive effects - ([16de702](https://github.com/Ku6epXBOCTuK/xboct-log/commit/16de702a2c62311f82de00abe3913de1f6f53896)) - Ku6epXBOCTuK
+- (**state**) preserve view filters and selection across sections - ([6be31a3](https://github.com/Ku6epXBOCTuK/xboct-log/commit/6be31a332c0b8029a876c797c1ff145433432a8a)) - Ku6epXBOCTuK
+- (**tags**) write requested tag names verbatim - ([46baf05](https://github.com/Ku6epXBOCTuK/xboct-log/commit/46baf051ebdb5622afe32fd5b68685bfc95e79da)) - Ku6epXBOCTuK
+- (**ui**) keep documents drafts separate and preview current text - ([fc0ffcf](https://github.com/Ku6epXBOCTuK/xboct-log/commit/fc0ffcf37b4e1b43beccb60babdea61f38388af7)) - Ku6epXBOCTuK
+- (**ui**) preserve drafts on stale plan and documents writes - ([cc5028e](https://github.com/Ku6epXBOCTuK/xboct-log/commit/cc5028ed88add2da6c6e9cd2e426d662bcb5a00c)) - Ku6epXBOCTuK
+#### Refactoring
+- (**core,ops**) unify per-item batch atomicity - ([fba1ffa](https://github.com/Ku6epXBOCTuK/xboct-log/commit/fba1ffa4fe7cf2bd70bcbbb6fb1782653695f774)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.24.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/cfc9c1617e4d490220082791097382a86c42be86..v0.24.0) - 2026-12-12
 #### Features
 - (**mcp**) add anonymized data shape tool and profile-driven seed - ([21af952](https://github.com/Ku6epXBOCTuK/xboct-log/commit/21af952f9fd85833c3c28383a40893db02b3d811)) - Ku6epXBOCTuK
