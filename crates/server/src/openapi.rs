@@ -1,11 +1,12 @@
 use serde_json::{Map, Value, json};
 use xboct_log_core::{ConflictReason, contract_constants};
 use xboct_log_ops::schema::{self, Surface};
-use xboct_log_ops::{metadata, operation_schema};
+use xboct_log_ops::{Kind, metadata, operation_schema};
 
 pub fn document() -> Value {
     let mut paths = Map::new();
     let mut defs = Map::new();
+    let mut operations = Map::new();
     for info in metadata() {
         let Some((_, input, output)) = operation_schema(info.name) else {
             continue;
@@ -40,15 +41,20 @@ pub fn document() -> Value {
                 }
             }),
         );
-        paths[&path]["post"]["x-xboct-kind"] = json!(info.kind);
+        let name = path.strip_prefix("/api/").expect("operation path");
+        let kind = if info.kind == Kind::Query {
+            "query"
+        } else {
+            "command"
+        };
+        operations.insert(name.to_owned(), json!(kind));
     }
 
     paths.insert(
         "/api/auth/state".to_owned(),
         json!({
-            "post": {
+            "get": {
                 "operationId": "auth_state",
-                "x-xboct-kind": "command",
                 "summary": "Report whether authentication is required and if the caller is signed in",
                 "security": [],
                 "responses": {
@@ -73,7 +79,6 @@ pub fn document() -> Value {
         json!({
             "post": {
                 "operationId": "auth_login",
-                "x-xboct-kind": "command",
                 "summary": "Exchange a username and password for a session",
                 "security": [],
                 "requestBody": {
@@ -111,7 +116,6 @@ pub fn document() -> Value {
         json!({
             "post": {
                 "operationId": "auth_logout",
-                "x-xboct-kind": "command",
                 "summary": "Revoke the current session and clear the cookie",
                 "security": [],
                 "responses": {
@@ -159,6 +163,7 @@ pub fn document() -> Value {
             "version": env!("CARGO_PKG_VERSION"),
         },
         "x-xboct-constants": json!(contract_constants()),
+        "x-xboct-operations": Value::Object(operations),
         "security": [
             {"sessionCookie": []},
             {"bearerToken": []},
@@ -199,7 +204,6 @@ fn error_response(description: &str) -> Value {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-    use xboct_log_ops::Kind;
 
     #[test]
     fn describes_every_operation_on_its_own_path() {
@@ -210,12 +214,17 @@ mod tests {
             let path = &paths[&format!("/api/{}", info.name)];
             let post = &path["post"];
             assert_eq!(post["operationId"], info.name);
-            let expected = if info.kind == Kind::Query {
+            let kind = if info.kind == Kind::Query {
                 "query"
             } else {
                 "command"
             };
-            assert_eq!(post["x-xboct-kind"].as_str(), Some(expected));
+            assert_eq!(document["x-xboct-operations"][info.name], json!(kind));
+            assert!(
+                post["x-xboct-kind"].is_null(),
+                "{} keeps x-xboct-kind",
+                info.name
+            );
             let input = &post["requestBody"]["content"]["application/json"]["schema"];
             assert!(input["$schema"].is_null(), "{} keeps $schema", info.name);
             let output = &post["responses"]["200"]["content"]["application/json"]["schema"];
@@ -253,9 +262,23 @@ mod tests {
             "bearer"
         );
         assert_eq!(
-            document["paths"]["/api/auth/state"]["post"]["operationId"],
+            document["paths"]["/api/auth/state"]["get"]["operationId"],
             "auth_state"
         );
+        for (path, method) in [
+            ("/api/auth/state", "get"),
+            ("/api/auth/login", "post"),
+            ("/api/auth/logout", "post"),
+        ] {
+            assert!(
+                document["paths"][path][method]["x-xboct-kind"].is_null(),
+                "{path} keeps x-xboct-kind"
+            );
+            assert!(
+                document["x-xboct-operations"][path.strip_prefix("/api/").unwrap()].is_null(),
+                "{path} is listed as an operation"
+            );
+        }
         assert_eq!(
             document["paths"]["/api/tasks_list"]["post"]["responses"]["401"]["description"],
             "Sign in is required"

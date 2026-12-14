@@ -68,7 +68,7 @@ pub fn app(state: AppState, hook_enabled: bool) -> Router {
                 },
             ),
         )
-        .route("/api/auth/state", post(auth_state))
+        .route("/api/auth/state", get(auth_state))
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
         .route("/api/health", get(health))

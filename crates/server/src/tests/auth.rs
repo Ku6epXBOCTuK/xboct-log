@@ -109,7 +109,7 @@ async fn required_mode_needs_a_session_for_protected_routes() {
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     let (status, _, body) = call(
         &router,
-        Method::POST,
+        Method::GET,
         "/api/auth/state",
         None,
         Some(&token),

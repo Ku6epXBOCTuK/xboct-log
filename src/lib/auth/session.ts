@@ -6,7 +6,6 @@ export interface AuthState {
 
 export async function fetchAuthState(): Promise<AuthState> {
 	const response = await fetch("/api/auth/state", {
-		method: "POST",
 		credentials: "same-origin",
 	});
 	if (!response.ok) {

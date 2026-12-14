@@ -61,14 +61,29 @@ if (
 	);
 }
 
+const registry = document["x-xboct-operations"];
+if (!registry || typeof registry !== "object" || Array.isArray(registry)) {
+	throw new Error("openapi.json: x-xboct-operations is missing");
+}
 const opKind = {};
-for (const [path, item] of Object.entries(document.paths)) {
-	const name = path.startsWith("/api/") ? path.slice("/api/".length) : null;
-	const kind = item.post?.["x-xboct-kind"];
-	if (name === null || (kind !== "query" && kind !== "command")) {
-		throw new Error(`openapi.json: ${path} has no valid x-xboct-kind`);
+for (const [name, kind] of Object.entries(registry)) {
+	if (kind !== "query" && kind !== "command") {
+		throw new Error(
+			`openapi.json: x-xboct-operations.${name} has no valid kind`,
+		);
+	}
+	const path = `/api/${name}`;
+	if (!document.paths[path]?.post) {
+		throw new Error(`openapi.json: operation ${name} has no POST path ${path}`);
 	}
 	opKind[name] = kind;
+}
+for (const [path, item] of Object.entries(document.paths)) {
+	for (const [method, operation] of Object.entries(item)) {
+		if (operation?.["x-xboct-kind"] !== undefined) {
+			throw new Error(`openapi.json: ${path} ${method} has x-xboct-kind`);
+		}
+	}
 }
 
 const names = {
@@ -165,8 +180,12 @@ if (
 const opKindEntries = Object.entries(opKind)
 	.map(([name, kind]) => `${JSON.stringify(name)}: ${JSON.stringify(kind)}`)
 	.join(", ");
+const operationNames = Object.keys(opKind)
+	.map((name) => JSON.stringify(name))
+	.join(" | ");
 
 lines.push(
+	`export type ApiOperation = ${operationNames};`,
 	`export const OP_KIND = {${opKindEntries}} as const;`,
 	`export const ACTIVE_STATUSES = ${list("activeStatuses")};`,
 	`export const CLOSED_STATUSES = ${list("closedStatuses")};`,
