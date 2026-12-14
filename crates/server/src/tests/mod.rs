@@ -93,14 +93,12 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
             .await
             .unwrap(),
     );
-    let auth_mode = auth.mode().await.unwrap();
     let state = AppState {
         db: Arc::new(db),
         config: Arc::new(config),
         events: Arc::new(events),
         sessions: Arc::new(SqliteSessionStore::open(":memory:").await.unwrap()),
         auth,
-        auth_mode,
         instance_id: TEST_INSTANCE_ID.to_owned(),
     };
     let router = app(state.clone(), true);

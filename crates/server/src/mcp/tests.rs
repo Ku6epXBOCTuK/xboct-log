@@ -460,14 +460,12 @@ async fn rest_and_mcp_validate_arguments_identically() {
         .await
         .unwrap(),
     );
-    let auth_mode = auth.mode().await.unwrap();
     let state = crate::AppState {
         db: backlog.db.clone(),
         config: backlog.config.clone(),
         events: backlog.events.clone(),
         sessions: Arc::new(crate::SqliteSessionStore::open(":memory:").await.unwrap()),
         auth,
-        auth_mode,
         instance_id: "test-instance".to_owned(),
     };
     let args = json!({

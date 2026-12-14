@@ -213,7 +213,6 @@ async fn run(options: Options) -> Result<(), String> {
         events: Arc::new(Events::new()),
         sessions: sessions.clone(),
         auth: auth.clone(),
-        auth_mode,
         instance_id,
     };
 

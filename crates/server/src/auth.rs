@@ -4,8 +4,9 @@ use std::{
 };
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use axum::http::Extensions;
 use sha2::{Digest, Sha256};
-use xboct_log_core::{Actor, AppError, Db, Result};
+use xboct_log_core::{ActivitySource, Actor, AppError, Db, RequestMeta, Result};
 
 pub const TOKEN_HEADER: &str = "x-xboct-token";
 pub const COOKIE_NAME: &str = "xboct_session";
@@ -31,8 +32,34 @@ impl AuthMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Authenticated {
+pub struct Principal {
     pub actor: Actor,
+}
+
+#[derive(Debug, Clone)]
+pub struct Auth {
+    pub mode: AuthMode,
+    pub principal: Option<Principal>,
+}
+
+pub(crate) fn from_extensions(extensions: &Extensions) -> Option<&Auth> {
+    extensions.get::<Auth>()
+}
+
+pub(crate) fn request_meta(
+    source: ActivitySource,
+    client: Option<String>,
+    auth: Option<&Auth>,
+    instance_id: &str,
+) -> RequestMeta {
+    RequestMeta {
+        source,
+        client,
+        actor: auth
+            .and_then(|value| value.principal.as_ref())
+            .map(|value| value.actor.clone()),
+        instance_id: Some(instance_id.to_owned()),
+    }
 }
 
 pub struct AuthStore {

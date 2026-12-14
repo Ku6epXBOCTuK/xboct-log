@@ -1,5 +1,5 @@
 use super::*;
-use crate::auth::{COOKIE_NAME, TOKEN_HEADER};
+use crate::auth::{AuthStore, COOKIE_NAME, TOKEN_HEADER};
 
 const PASSWORD: &str = "correct horse battery";
 
@@ -35,11 +35,7 @@ async fn call(
 async fn required_app(name: &str) -> (TestApp, Router, String) {
     let test = test_migrated_app().await;
     let actor = test.state.auth.create_user(name, PASSWORD).await.unwrap();
-    let state = AppState {
-        auth_mode: AuthMode::Required,
-        ..test.state.clone()
-    };
-    let router = crate::app(state, true);
+    let router = crate::app(test.state.clone(), true);
     (test, router, actor.name)
 }
 
@@ -194,6 +190,27 @@ async fn remote_login_sets_a_secure_cookie() {
     let cookie = header(response.headers(), "set-cookie");
     assert!(cookie.contains("Secure"), "{cookie}");
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn adding_a_user_switches_mode_without_restart() {
+    let app = test_migrated_app().await;
+    let path = app.state.config.auth_db_path();
+    let external = AuthStore::open(&path, app.state.config.session_ttl_secs)
+        .await
+        .unwrap();
+    external.create_user("alice", PASSWORD).await.unwrap();
+
+    let (status, _, _) = app.post_json("/api/tasks_list", "{}", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, body) = app.get("/api/auth/state").await;
+    assert_eq!(status, StatusCode::OK);
+    let value: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(value["mode"], "required");
+    assert_eq!(value["authenticated"], false);
+
+    external.close().await;
+    app.stop().await;
 }
 
 #[tokio::test]

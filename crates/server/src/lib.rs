@@ -24,12 +24,12 @@ use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
     APP_NAME, ActivitySource, AppError, AttachmentId, BackupKind, CLIENT_HEADER, Config, Db,
-    Events, RequestMeta, attachment_format, media::AttachmentKind as Kind, read_attachment_file,
+    Events, attachment_format, media::AttachmentKind as Kind, read_attachment_file,
     read_deleted_attachment_file, run_backup,
 };
 use xboct_log_ops::{Ctx, dispatch, metadata, system::Health};
 
-use crate::auth::{AuthMode, AuthStore, Authenticated, COOKIE_NAME, TOKEN_HEADER};
+use crate::auth::{Auth, AuthMode, AuthStore, COOKIE_NAME, Principal, TOKEN_HEADER};
 
 pub mod auth;
 pub mod mcp;
@@ -48,7 +48,6 @@ pub struct AppState {
     pub events: Arc<Events>,
     pub sessions: Arc<dyn SessionStore>,
     pub auth: Arc<AuthStore>,
-    pub auth_mode: AuthMode,
     pub instance_id: String,
 }
 
@@ -61,10 +60,10 @@ pub fn app(state: AppState, hook_enabled: bool) -> Router {
             "/api/hook",
             post(
                 move |State(state): State<AppState>,
-                      Extension(auth): Extension<Option<Authenticated>>,
+                      Extension(auth): Extension<Auth>,
                       headers: HeaderMap,
                       body: Bytes| async move {
-                    hook_endpoint(&state, &headers, auth.as_ref(), &body, hook_enabled).await
+                    hook_endpoint(&state, &headers, &auth, &body, hook_enabled).await
                 },
             ),
         )
@@ -99,10 +98,10 @@ fn ops_router() -> Router<AppState> {
             &path,
             post(
                 move |State(state): State<AppState>,
-                      Extension(auth): Extension<Option<Authenticated>>,
+                      Extension(auth): Extension<Auth>,
                       headers: HeaderMap,
                       body: Bytes| async move {
-                    op_endpoint(&state, &headers, auth.as_ref(), &body, name).await
+                    op_endpoint(&state, &headers, &auth, &body, name).await
                 },
             ),
         );
@@ -118,16 +117,13 @@ fn parse_body(body: &[u8]) -> xboct_log_core::Result<serde_json::Value> {
         .map_err(|error| AppError::validation(format!("the request body is not json: {error}")))
 }
 
-fn request_ctx(state: &AppState, headers: &HeaderMap, auth: Option<&Authenticated>) -> Ctx {
-    let meta = RequestMeta {
-        source: ActivitySource::Ui,
-        client: headers
-            .get(CLIENT_HEADER)
-            .and_then(|value| value.to_str().ok())
-            .and_then(client_label),
-        actor: auth.map(|value| value.actor.clone()),
-        instance_id: Some(state.instance_id.clone()),
-    };
+fn request_ctx(state: &AppState, headers: &HeaderMap, auth: &Auth) -> Ctx {
+    let client = headers
+        .get(CLIENT_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(client_label);
+    let meta =
+        crate::auth::request_meta(ActivitySource::Ui, client, Some(auth), &state.instance_id);
     Ctx::new(
         state.db.clone(),
         state.events.clone(),
@@ -139,7 +135,7 @@ fn request_ctx(state: &AppState, headers: &HeaderMap, auth: Option<&Authenticate
 async fn op_endpoint(
     state: &AppState,
     headers: &HeaderMap,
-    auth: Option<&Authenticated>,
+    auth: &Auth,
     body: &[u8],
     name: &str,
 ) -> Response {
@@ -157,7 +153,7 @@ async fn op_endpoint(
 async fn hook_endpoint(
     state: &AppState,
     headers: &HeaderMap,
-    auth: Option<&Authenticated>,
+    auth: &Auth,
     body: &[u8],
     hook_enabled: bool,
 ) -> Response {
@@ -199,10 +195,14 @@ async fn auth_middleware(
     mut request: Request<Body>,
     next: Next,
 ) -> Response {
-    let authenticated = if state.auth_mode == AuthMode::Required {
+    let mode = match state.auth.mode().await {
+        Ok(mode) => mode,
+        Err(error) => return error_response(&error),
+    };
+    let principal = if mode == AuthMode::Required {
         match request_token(request.headers()) {
             Some(token) => match state.auth.resolve_token(&token).await {
-                Ok(Some(actor)) => Some(Authenticated { actor }),
+                Ok(Some(actor)) => Some(Principal { actor }),
                 Ok(None) => None,
                 Err(error) => return error_response(&error),
             },
@@ -211,13 +211,10 @@ async fn auth_middleware(
     } else {
         None
     };
-    if state.auth_mode == AuthMode::Required
-        && authenticated.is_none()
-        && !is_public_path(request.uri().path())
-    {
+    if mode == AuthMode::Required && principal.is_none() && !is_public_path(request.uri().path()) {
         return error_response(&AppError::unauthorized("sign in required"));
     }
-    request.extensions_mut().insert(authenticated);
+    request.extensions_mut().insert(Auth { mode, principal });
     next.run(request).await
 }
 
@@ -260,25 +257,27 @@ fn request_token(headers: &HeaderMap) -> Option<String> {
         })
 }
 
-async fn auth_state(
-    State(state): State<AppState>,
-    Extension(auth): Extension<Option<Authenticated>>,
-) -> Response {
-    let mode = if state.auth_mode == AuthMode::Required {
+async fn auth_state(Extension(auth): Extension<Auth>) -> Response {
+    let mode = if auth.mode == AuthMode::Required {
         "required"
     } else {
         "local"
     };
     Json(serde_json::json!({
         "mode": mode,
-        "authenticated": auth.is_some(),
-        "username": auth.map(|value| value.actor.name),
+        "authenticated": auth.principal.is_some(),
+        "username": auth.principal.map(|value| value.actor.name),
     }))
     .into_response()
 }
 
-async fn login(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
-    if state.auth_mode == AuthMode::Local {
+async fn login(
+    State(state): State<AppState>,
+    Extension(auth): Extension<Auth>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if auth.mode == AuthMode::Local {
         return error_response(&AppError::not_found("authentication is disabled"));
     }
     let input = match parse_body(&body) {
@@ -462,7 +461,6 @@ async fn health(State(state): State<AppState>) -> Response {
 async fn events(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let events = state.events.clone();
     let auth = state.auth.clone();
-    let mode = state.auth_mode;
     let token = request_token(&headers);
     let mut changes = events.subscribe();
     let mut resets = events.subscribe_reset();
@@ -474,6 +472,10 @@ async fn events(State(state): State<AppState>, headers: HeaderMap) -> Response {
         loop {
             tokio::select! {
                 _ = heartbeat.tick() => {
+                    let mode = match auth.mode().await {
+                        Ok(mode) => mode,
+                        Err(_) => break,
+                    };
                     if mode == AuthMode::Required {
                         let valid = match &token {
                             Some(value) => auth

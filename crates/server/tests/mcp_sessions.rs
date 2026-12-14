@@ -122,7 +122,6 @@ async fn router(dir: &Path) -> Router {
             .await
             .unwrap(),
     );
-    let auth_mode = auth.mode().await.unwrap();
     app(
         AppState {
             db,
@@ -130,7 +129,6 @@ async fn router(dir: &Path) -> Router {
             events: Arc::new(Events::new()),
             sessions,
             auth,
-            auth_mode,
             instance_id: "test-instance".to_owned(),
         },
         true,
