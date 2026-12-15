@@ -1,8 +1,15 @@
 import type { Body, Reply } from "#lib/api/contract.ts";
 import { apiPath, client, unwrap } from "#lib/api/system/client.ts";
 
-export async function fetchAuthState(): Promise<Reply<"auth_state">> {
-	return unwrap<Reply<"auth_state">>(await client.GET(apiPath("auth/state")));
+export type AuthState = Reply<"auth_state">;
+
+export function sessionUsername(auth: AuthState): string | null {
+	if (auth.mode !== "required" || auth.session === null) return null;
+	return auth.session.username;
+}
+
+export async function fetchAuthState(): Promise<AuthState> {
+	return unwrap<AuthState>(await client.GET(apiPath("auth/state")));
 }
 
 export async function login(username: string, password: string): Promise<void> {

@@ -33,7 +33,9 @@ use xboct_log_ops::{Ctx, dispatch, metadata, system::Health};
 use crate::auth::{
     Auth, AuthMode, AuthOutcome, AuthStore, COOKIE_NAME, LoginAttempt, Principal, TOKEN_HEADER,
 };
-use crate::contract::{AuthState, ErrorBody, LoginInput, LoginOutput, LogoutOutput};
+use crate::contract::{
+    AuthState, ErrorBody, LoginInput, LoginOutput, LogoutOutput, Session, SessionSlot,
+};
 
 pub mod auth;
 mod contract;
@@ -263,12 +265,18 @@ fn request_token(headers: &HeaderMap) -> Option<String> {
 }
 
 async fn auth_state(Extension(auth): Extension<Auth>) -> Response {
-    Json(AuthState {
-        mode: auth.mode,
-        authenticated: auth.principal.is_some(),
-        username: auth.principal.map(|value| value.actor.name),
-    })
-    .into_response()
+    let state = match auth.mode {
+        AuthMode::Local => AuthState::Local,
+        AuthMode::Required => AuthState::Required {
+            session: match auth.principal {
+                Some(value) => SessionSlot::SignedIn(Session {
+                    username: value.actor.name,
+                }),
+                None => SessionSlot::SignedOut,
+            },
+        },
+    };
+    Json(state).into_response()
 }
 
 async fn login(
@@ -300,6 +308,11 @@ async fn login(
         }
         Err(error) => return error_response(&error),
     };
+    if let Some(previous) = request_token(&headers)
+        && let Err(error) = state.auth.revoke_token(&previous).await
+    {
+        return error_response(&error);
+    }
     let token = match state.auth.create_session(&actor).await {
         Ok(token) => token,
         Err(error) => return error_response(&error),

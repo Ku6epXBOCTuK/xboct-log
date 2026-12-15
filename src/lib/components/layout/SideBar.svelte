@@ -1,5 +1,7 @@
 <script lang="ts">
 	import IconButton from "@ku6epxboctuk/ui-kit/components/IconButton.svelte";
+	import type { AuthState } from "#lib/api/auth/session.ts";
+	import SessionControl from "#lib/components/auth/SessionControl.svelte";
 	import ProjectSection from "#lib/components/projects/ProjectSection.svelte";
 	import { useBoard } from "#lib/state/board.svelte.ts";
 	import { page } from "$app/state";
@@ -8,6 +10,8 @@
 	import BackupControl from "./BackupControl.svelte";
 	import BrandMark from "./BrandMark.svelte";
 	import PrimaryNav from "./PrimaryNav.svelte";
+
+	let { auth }: { auth: AuthState } = $props();
 
 	const { stats, ui } = useBoard();
 
@@ -45,6 +49,7 @@
 		</div>
 	{/if}
 	<BackupControl />
+	<SessionControl {auth} />
 </aside>
 
 <style>

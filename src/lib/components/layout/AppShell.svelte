@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import type { AuthState } from "#lib/api/auth/session.ts";
 	import SideBar from "#lib/components/layout/SideBar.svelte";
 	import OfflineBanner from "#lib/components/ui/OfflineBanner.svelte";
 	import UpdateBanner from "#lib/components/ui/UpdateBanner.svelte";
@@ -9,7 +10,7 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 
-	let { children }: { children: Snippet } = $props();
+	let { auth, children }: { auth: AuthState; children: Snippet } = $props();
 
 	const requestedTheme = page.url.searchParams.get("theme");
 	const board = createBoard({
@@ -63,7 +64,7 @@
 </script>
 
 <main class={`app-shell ${board.theme.themeClass}`}>
-	<SideBar />
+	<SideBar {auth} />
 
 	{@render children()}
 </main>

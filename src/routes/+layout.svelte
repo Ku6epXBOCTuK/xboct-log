@@ -12,7 +12,7 @@
 	import "../kanban.css";
 	import type { LayoutProps } from "./$types";
 
-	let { children }: LayoutProps = $props();
+	let { data, children }: LayoutProps = $props();
 
 	const isLogin = $derived(page.url.pathname === "/login");
 
@@ -36,5 +36,5 @@
 {#if isLogin}
 	{@render children()}
 {:else}
-	<AppShell {children} />
+	<AppShell auth={data.auth} {children} />
 {/if}

@@ -149,8 +149,7 @@ async fn required_mode_needs_a_session_for_protected_routes() {
     assert_eq!(status, StatusCode::OK);
     let value: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(value["mode"], "required");
-    assert_eq!(value["authenticated"], true);
-    assert_eq!(value["username"], name);
+    assert_eq!(value["session"]["username"], name);
 
     let (status, _, body) = call(
         &router,
@@ -168,6 +167,84 @@ async fn required_mode_needs_a_session_for_protected_routes() {
             .await
             .unwrap();
     assert_eq!(actor.as_deref(), Some(name.as_str()));
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn login_under_another_user_revokes_the_presented_session() {
+    let (app, router, _) = required_app("alice").await;
+    app.state.auth.create_user("bob", PASSWORD).await.unwrap();
+
+    let (_, _, body) = call(
+        &router,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        None,
+        &login_body("alice"),
+    )
+    .await;
+    let first: Value = serde_json::from_slice(&body).unwrap();
+    let alice_token = first["token"].as_str().unwrap().to_owned();
+
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        Some(&alice_token),
+        &login_with("bob", "wrong password"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        Some(&alice_token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "a failed login keeps the old session"
+    );
+
+    let (status, _, body) = call(
+        &router,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        Some(&alice_token),
+        &login_body("bob"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let second: Value = serde_json::from_slice(&body).unwrap();
+    let bob_token = second["token"].as_str().unwrap().to_owned();
+
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        Some(&alice_token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        Some(&bob_token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
     app.stop().await;
 }
 
@@ -240,7 +317,7 @@ async fn adding_a_user_switches_mode_without_restart() {
     assert_eq!(status, StatusCode::OK);
     let value: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(value["mode"], "required");
-    assert_eq!(value["authenticated"], false);
+    assert_eq!(value["session"], Value::Null);
 
     external.close().await;
     app.stop().await;
