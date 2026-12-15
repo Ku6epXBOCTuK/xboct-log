@@ -80,7 +80,26 @@ const registry = document["x-xboct-operations"];
 if (!registry || typeof registry !== "object" || Array.isArray(registry)) {
 	throw new Error("openapi.json: x-xboct-operations is missing");
 }
-const opKind = {};
+const routePolicy = {};
+for (const [path, item] of Object.entries(document.paths)) {
+	const methods = Object.entries(item).filter(([method]) =>
+		["get", "post", "put", "patch", "delete"].includes(method),
+	);
+	if (methods.length !== 1) {
+		throw new Error(`openapi.json: ${path} must describe exactly one method`);
+	}
+	const [method, operation] = methods[0];
+	const kind = operation?.["x-xboct-kind"];
+	if (kind !== "query" && kind !== "command") {
+		throw new Error(
+			`openapi.json: ${method.toUpperCase()} ${path} has no valid x-xboct-kind`,
+		);
+	}
+	const requiresAuth = !(
+		Array.isArray(operation.security) && operation.security.length === 0
+	);
+	routePolicy[path] = { kind, requiresAuth };
+}
 for (const [name, kind] of Object.entries(registry)) {
 	if (kind !== "query" && kind !== "command") {
 		throw new Error(
@@ -91,13 +110,10 @@ for (const [name, kind] of Object.entries(registry)) {
 	if (!document.paths[path]?.post) {
 		throw new Error(`openapi.json: operation ${name} has no POST path ${path}`);
 	}
-	opKind[name] = kind;
-}
-for (const [path, item] of Object.entries(document.paths)) {
-	for (const [method, operation] of Object.entries(item)) {
-		if (operation?.["x-xboct-kind"] !== undefined) {
-			throw new Error(`openapi.json: ${path} ${method} has x-xboct-kind`);
-		}
+	if (routePolicy[path]?.kind !== kind) {
+		throw new Error(
+			`openapi.json: operation ${name} kind disagrees with its route`,
+		);
 	}
 }
 
@@ -192,16 +208,17 @@ if (
 	);
 }
 
-const opKindEntries = Object.entries(opKind)
-	.map(([name, kind]) => `${JSON.stringify(name)}: ${JSON.stringify(kind)}`)
+const routePolicyEntries = Object.entries(routePolicy)
+	.map(
+		([path, policy]) =>
+			`${JSON.stringify(path)}: { kind: ${JSON.stringify(policy.kind)}, requiresAuth: ${policy.requiresAuth} }`,
+	)
 	.join(", ");
-const operationNames = Object.keys(opKind)
-	.map((name) => JSON.stringify(name))
-	.join(" | ");
 
 lines.push(
-	`export type ApiOperation = ${operationNames};`,
-	`export const OP_KIND = {${opKindEntries}} as const;`,
+	`export type RouteKind = "query" | "command";`,
+	`export interface RoutePolicy { readonly kind: RouteKind; readonly requiresAuth: boolean; }`,
+	`export const ROUTE_POLICY = {${routePolicyEntries}} as const satisfies Readonly<Record<string, RoutePolicy>>;`,
 	`export const ACTIVE_STATUSES = ${list("activeStatuses")};`,
 	`export const CLOSED_STATUSES = ${list("closedStatuses")};`,
 	`export const DEFAULT_STATUSES = ${list("defaultStatuses")};`,

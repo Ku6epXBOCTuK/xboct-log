@@ -17,8 +17,8 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use serde_json::{Value, json};
 use xboct_log_core::{
-    ActivitySource, AppError, Attachment, AttachmentContents, AttachmentId, AutoBackup, Config, Db,
-    Document, DocumentIdRef, Events, RequestLogRecord, RequestMeta, RequestOutcome,
+    APP_NAME, ActivitySource, AppError, Attachment, AttachmentContents, AttachmentId, AutoBackup,
+    Config, Db, Document, DocumentIdRef, Events, RequestLogRecord, RequestMeta, RequestOutcome,
     attachment_by_id, attachment_format, list_all_attachments, list_documents,
     read_attachment_file, record_request, require_document, resolve_document_id,
 };
@@ -141,7 +141,7 @@ impl ServerHandler for Backlog {
                 &everyday_arguments(),
             ))
             .with_server_info(rmcp::model::Implementation::new(
-                crate::APP_NAME,
+                APP_NAME,
                 env!("CARGO_PKG_VERSION"),
             ))
     }

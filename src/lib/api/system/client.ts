@@ -1,5 +1,9 @@
 import createClient from "openapi-fetch";
-import { CONFLICT_REASON, OP_KIND } from "#lib/api/enums.ts";
+import {
+	CONFLICT_REASON,
+	ROUTE_POLICY,
+	type RoutePolicy,
+} from "#lib/api/enums.ts";
 import type { components, paths } from "#lib/api/schema.d.ts";
 import { CLIENT_ID } from "#lib/client/id.ts";
 import { createTimedFetch } from "#lib/client/timed-fetch.ts";
@@ -35,15 +39,40 @@ export function isStaleWrite(error: unknown): boolean {
 	);
 }
 
-const kinds: Readonly<Record<string, string | undefined>> = OP_KIND;
+function routePolicy(request: Request): RoutePolicy | undefined {
+	const pathname = new URL(request.url).pathname;
+	return (ROUTE_POLICY as Readonly<Record<string, RoutePolicy | undefined>>)[
+		pathname
+	];
+}
 
 export function canRetry(request: Request): boolean {
-	const op = new URL(request.url).pathname.split("/")[2] ?? "";
-	return kinds[op] === "query";
+	return routePolicy(request)?.kind === "query";
+}
+
+function requiresAuth(request: Request): boolean {
+	return routePolicy(request)?.requiresAuth === true;
+}
+
+function redirectToLogin(): void {
+	if (typeof window !== "undefined") void goto(resolve("/login"));
+}
+
+export function createApiFetch(
+	fetchImpl: (request: Request) => Promise<Response> = createTimedFetch({
+		retryWhen: canRetry,
+	}),
+	redirect: () => void = redirectToLogin,
+): (request: Request) => Promise<Response> {
+	return async (request) => {
+		const response = await fetchImpl(request);
+		if (response.status === 401 && requiresAuth(request)) redirect();
+		return response;
+	};
 }
 
 export const client = createClient<paths>({
-	fetch: createTimedFetch({ retryWhen: canRetry }),
+	fetch: createApiFetch(),
 	headers: { [CLIENT_HEADER]: CLIENT_ID },
 });
 
@@ -61,13 +90,6 @@ type Answer<T> =
 export function unwrap<T>(answer: Answer<T>): T {
 	const { data, error, response } = answer;
 	if (error !== undefined) {
-		if (
-			response.status === 401 &&
-			typeof window !== "undefined" &&
-			window.location.pathname !== "/login"
-		) {
-			void goto(resolve("/login"));
-		}
 		throw new ApiError(
 			response.status,
 			error.kind,

@@ -3,6 +3,15 @@ use serde::Serialize;
 use xboct_log_core::{AppErrorKind, ConflictReason};
 
 #[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Health {
+    pub ok: bool,
+    pub app: &'static str,
+    pub version: &'static str,
+    pub instance_id: String,
+}
+
+#[derive(Serialize, JsonSchema)]
 pub struct Session {
     pub username: String,
 }

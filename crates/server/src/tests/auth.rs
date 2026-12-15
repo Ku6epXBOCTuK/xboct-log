@@ -1,9 +1,11 @@
 use std::net::SocketAddr;
 
 use axum::extract::ConnectInfo;
+use axum::http::HeaderValue;
 
 use super::*;
 use crate::auth::{AuthStore, COOKIE_NAME, TOKEN_HEADER};
+use crate::routes::{is_loopback_host, login_source};
 
 const PASSWORD: &str = "correct horse battery";
 

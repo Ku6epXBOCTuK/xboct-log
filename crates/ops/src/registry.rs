@@ -4,7 +4,7 @@ use serde_json::Value;
 use xboct_log_core::{ActivitySource, AppError, Result, ToolDoc};
 
 use crate::{
-    Call, Ctx, Op, OpInfo, entities, middleware, pipeline, records, schema_of, system, validation,
+    Call, Ctx, Op, OpInfo, entities, middleware, pipeline, records, schema_of, validation,
 };
 
 mod generated_docs {
@@ -163,7 +163,6 @@ pub static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
         Operation::of::<records::documents::PlansDocumentsLink>(),
         Operation::of::<records::documents::PlansDocumentsUnlink>(),
         Operation::of::<entities::hooks::HookClose>(),
-        Operation::of::<system::HealthOp>(),
     ]
 });
 
@@ -171,11 +170,19 @@ pub fn metadata() -> Vec<OpInfo> {
     OPERATIONS.iter().map(|op| op.info.clone()).collect()
 }
 
-pub fn operation_schema(name: &str) -> Option<(&'static str, Value, Value)> {
+pub struct OperationSchema {
+    pub input: Value,
+    pub output: Value,
+}
+
+pub fn operation_schema(name: &str) -> Option<OperationSchema> {
     OPERATIONS
         .iter()
         .find(|op| op.name == name)
-        .map(|op| (op.name, (op.input_schema)(), (op.output_schema)()))
+        .map(|op| OperationSchema {
+            input: (op.input_schema)(),
+            output: (op.output_schema)(),
+        })
 }
 
 pub fn tool_schema(name: &str) -> Option<(Value, Value)> {

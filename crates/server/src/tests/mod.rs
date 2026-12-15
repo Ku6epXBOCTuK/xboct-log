@@ -220,10 +220,16 @@ async fn serves_the_openapi_document_of_the_registry() {
     let value: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(value["openapi"], "3.1.0");
     let paths = value["paths"].as_object().unwrap();
-    assert_eq!(paths.len(), metadata().len() + 3);
+    let operation_paths = metadata().iter().filter(|info| !info.webhook).count();
+    let json_routes = crate::routes::ROUTES
+        .iter()
+        .filter(|route| matches!(route.transport, crate::routes::Transport::Json(_)))
+        .count();
+    assert_eq!(paths.len(), operation_paths + json_routes);
     assert!(paths.contains_key("/api/tasks_list"));
     assert!(paths.contains_key("/api/backups_restore"));
     assert!(paths.contains_key("/api/auth/login"));
+    assert!(paths.contains_key("/api/health"));
 }
 
 mod api;

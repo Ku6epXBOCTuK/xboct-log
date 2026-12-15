@@ -62,10 +62,10 @@ fn message_key(message: &str) -> Option<&str> {
 }
 
 fn allowed_fields(name: &str, path: &Path) -> Vec<String> {
-    let Some((_, root, _)) = crate::operation_schema(name) else {
+    let Some(schemas) = crate::operation_schema(name) else {
         return Vec::new();
     };
-    properties(schema_at(&root, path))
+    properties(schema_at(&schemas.input, path))
 }
 
 fn properties(schema: &Value) -> Vec<String> {

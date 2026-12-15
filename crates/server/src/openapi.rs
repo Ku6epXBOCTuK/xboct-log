@@ -1,25 +1,38 @@
 use serde_json::{Map, Value, json};
 use xboct_log_core::contract_constants;
+use xboct_log_ops::Kind;
 use xboct_log_ops::schema::{self, Surface};
-use xboct_log_ops::{metadata, operation_schema, schema_of};
+use xboct_log_ops::{metadata, operation_schema};
 
-use crate::contract::{AuthState, ErrorBody, LoginInput, LoginOutput, LogoutOutput};
+use crate::contract::ErrorBody;
+use crate::routes::{self, Access, Transport};
 
 pub fn document() -> Value {
     let mut paths = Map::new();
     let mut defs = Map::new();
     let mut operations = Map::new();
     for info in metadata() {
-        let Some((_, input, output)) = operation_schema(info.name) else {
+        let Some(schemas) = operation_schema(info.name) else {
             continue;
         };
+        let kind = kind_name(info.kind);
         let path = if info.webhook {
             "/api/hook".to_owned()
         } else {
             format!("/api/{}", info.name)
         };
+        let name = path
+            .strip_prefix("/api/")
+            .expect("operation path")
+            .to_owned();
+        operations.insert(name, json!(kind));
+        if info.webhook {
+            continue;
+        }
+        let input = schema::publish(schemas.input, Surface::OpenApi { defs: &mut defs });
+        let output = schema::publish(schemas.output, Surface::OpenApi { defs: &mut defs });
         paths.insert(
-            path.clone(),
+            path,
             json!({
                 "post": {
                     "operationId": info.name,
@@ -27,12 +40,12 @@ pub fn document() -> Value {
                     "description": info.doc.body,
                     "requestBody": {
                         "required": true,
-                        "content": {"application/json": {"schema": schema::publish(input, Surface::OpenApi { defs: &mut defs })}},
+                        "content": {"application/json": {"schema": input}},
                     },
                     "responses": {
                         "200": {
                             "description": "The result of the operation",
-                            "content": {"application/json": {"schema": schema::publish(output, Surface::OpenApi { defs: &mut defs })}},
+                            "content": {"application/json": {"schema": output}},
                         },
                         "400": error_response("The input is not valid"),
                         "401": error_response("Sign in is required"),
@@ -40,85 +53,53 @@ pub fn document() -> Value {
                         "409": error_response("The change clashes with the current state"),
                         "500": error_response("The operation failed"),
                     },
+                    "x-xboct-kind": kind,
                 }
             }),
         );
-        let name = path.strip_prefix("/api/").expect("operation path");
-        operations.insert(name.to_owned(), json!(info.kind));
     }
 
-    let auth_state = schema::publish(
-        schema_of::<AuthState>(),
-        Surface::OpenApi { defs: &mut defs },
-    );
-    let login_input = schema::publish(
-        schema_of::<LoginInput>(),
-        Surface::OpenApi { defs: &mut defs },
-    );
-    let login_output = schema::publish(
-        schema_of::<LoginOutput>(),
-        Surface::OpenApi { defs: &mut defs },
-    );
-    let logout_output = schema::publish(
-        schema_of::<LogoutOutput>(),
-        Surface::OpenApi { defs: &mut defs },
-    );
-
-    paths.insert(
-        "/api/auth/state".to_owned(),
-        json!({
-            "get": {
-                "operationId": "auth_state",
-                "summary": "Report whether authentication is required and if the caller is signed in",
-                "security": [],
-                "responses": {
-                    "200": {
-                        "description": "The current authentication state",
-                        "content": {"application/json": {"schema": auth_state}},
-                    }
-                }
-            }
-        }),
-    );
-    paths.insert(
-        "/api/auth/login".to_owned(),
-        json!({
-            "post": {
-                "operationId": "auth_login",
-                "summary": "Exchange a username and password for a session",
-                "security": [],
-                "requestBody": {
+    for route in routes::ROUTES {
+        let Transport::Json(api) = &route.transport else {
+            continue;
+        };
+        let Some(method) = route.method.openapi() else {
+            continue;
+        };
+        let mut operation = Map::new();
+        operation.insert("operationId".to_owned(), json!(api.operation_id));
+        operation.insert("summary".to_owned(), json!(api.summary));
+        if let Some(request) = api.request {
+            let input = schema::publish(request(), Surface::OpenApi { defs: &mut defs });
+            operation.insert(
+                "requestBody".to_owned(),
+                json!({
                     "required": true,
-                    "content": {"application/json": {"schema": login_input}},
-                },
-                "responses": {
-                    "200": {
-                        "description": "The session cookie is set; the token is also returned for MCP clients",
-                        "content": {"application/json": {"schema": login_output}},
-                    },
-                    "401": error_response("The credentials are not valid"),
-                    "404": error_response("Authentication is disabled"),
-                    "429": error_response("Too many sign-in attempts"),
-                }
-            }
-        }),
-    );
-    paths.insert(
-        "/api/auth/logout".to_owned(),
-        json!({
-            "post": {
-                "operationId": "auth_logout",
-                "summary": "Revoke the current session and clear the cookie",
-                "security": [],
-                "responses": {
-                    "200": {
-                        "description": "The session is revoked",
-                        "content": {"application/json": {"schema": logout_output}},
-                    }
-                }
-            }
-        }),
-    );
+                    "content": {"application/json": {"schema": input}},
+                }),
+            );
+        }
+        let output = schema::publish((api.response)(), Surface::OpenApi { defs: &mut defs });
+        let mut responses = Map::new();
+        responses.insert(
+            "200".to_owned(),
+            json!({
+                "description": "The result of the operation",
+                "content": {"application/json": {"schema": output}},
+            }),
+        );
+        for (status, description) in api.errors {
+            responses.insert(status.to_string(), error_response(description));
+        }
+        operation.insert("responses".to_owned(), Value::Object(responses));
+        if route.access == Access::Public {
+            operation.insert("security".to_owned(), json!([]));
+        }
+        operation.insert("x-xboct-kind".to_owned(), json!(api.kind.as_str()));
+        let mut path_item = Map::new();
+        path_item.insert(method.to_owned(), Value::Object(operation));
+        paths.insert(route.path.to_owned(), Value::Object(path_item));
+    }
 
     let error = schema::publish(
         schema_of::<ErrorBody>(),
@@ -130,7 +111,7 @@ pub fn document() -> Value {
         schemas.entry(name).or_insert(schema);
     }
 
-    let document = json!({
+    json!({
         "openapi": "3.1.0",
         "info": {
             "title": "xboct-log",
@@ -159,8 +140,18 @@ pub fn document() -> Value {
             },
             "schemas": Value::Object(schemas),
         },
-    });
-    document
+    })
+}
+
+fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Query => "query",
+        Kind::Command => "command",
+    }
+}
+
+fn schema_of<T: schemars::JsonSchema>() -> Value {
+    xboct_log_ops::schema_of::<T>()
 }
 
 fn error_response(description: &str) -> Value {
@@ -178,28 +169,31 @@ fn error_response(description: &str) -> Value {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-    use xboct_log_ops::Kind;
 
     #[test]
     fn describes_every_operation_on_its_own_path() {
         let document = document();
         let paths = document["paths"].as_object().unwrap();
-        assert_eq!(paths.len(), metadata().len() + 3);
+        let operation_paths = metadata().iter().filter(|info| !info.webhook).count();
+        let json_routes = routes::ROUTES
+            .iter()
+            .filter(|route| matches!(route.transport, Transport::Json(_)))
+            .count();
+        assert_eq!(paths.len(), operation_paths + json_routes);
         for info in metadata() {
-            let path = &paths[&format!("/api/{}", info.name)];
-            let post = &path["post"];
-            assert_eq!(post["operationId"], info.name);
             let kind = if info.kind == Kind::Query {
                 "query"
             } else {
                 "command"
             };
             assert_eq!(document["x-xboct-operations"][info.name], json!(kind));
-            assert!(
-                post["x-xboct-kind"].is_null(),
-                "{} keeps x-xboct-kind",
-                info.name
-            );
+            if info.webhook {
+                continue;
+            }
+            let path = &paths[&format!("/api/{}", info.name)];
+            let post = &path["post"];
+            assert_eq!(post["operationId"], info.name);
+            assert_eq!(post["x-xboct-kind"], json!(kind));
             let input = &post["requestBody"]["content"]["application/json"]["schema"];
             assert!(input["$schema"].is_null(), "{} keeps $schema", info.name);
             let output = &post["responses"]["200"]["content"]["application/json"]["schema"];
@@ -236,28 +230,47 @@ mod tests {
             document["components"]["securitySchemes"]["bearerToken"]["scheme"],
             "bearer"
         );
-        assert_eq!(
-            document["paths"]["/api/auth/state"]["get"]["operationId"],
-            "auth_state"
-        );
-        for (path, method) in [
-            ("/api/auth/state", "get"),
-            ("/api/auth/login", "post"),
-            ("/api/auth/logout", "post"),
-        ] {
-            assert!(
-                document["paths"][path][method]["x-xboct-kind"].is_null(),
-                "{path} keeps x-xboct-kind"
-            );
-            assert!(
-                document["x-xboct-operations"][path.strip_prefix("/api/").unwrap()].is_null(),
-                "{path} is listed as an operation"
-            );
+        assert_eq!(document["x-xboct-operations"].get("health"), None);
+        for name in ["auth_state", "auth_login", "auth_logout"] {
+            assert_eq!(document["x-xboct-operations"].get(name), None);
         }
         assert_eq!(
             document["paths"]["/api/tasks_list"]["post"]["responses"]["401"]["description"],
             "Sign in is required"
         );
+    }
+
+    #[test]
+    fn json_routes_follow_their_descriptors() {
+        let document = document();
+        for route in routes::ROUTES {
+            let Transport::Json(api) = &route.transport else {
+                continue;
+            };
+            let method = route.method.openapi().unwrap();
+            let operation = &document["paths"][route.path][method];
+            assert_eq!(operation["operationId"], api.operation_id);
+            assert_eq!(operation["x-xboct-kind"], api.kind.as_str());
+            if route.access == Access::Public {
+                assert_eq!(operation["security"], json!([]), "{}", route.path);
+            } else {
+                assert!(operation.get("security").is_none(), "{}", route.path);
+            }
+        }
+        let paths = &document["paths"];
+        assert_eq!(paths["/api/health"]["get"]["operationId"], "health");
+        assert!(paths["/api/health"].get("post").is_none());
+        assert_eq!(paths["/api/health"]["get"]["x-xboct-kind"], "query");
+        assert_eq!(paths["/api/auth/state"]["get"]["operationId"], "auth_state");
+        assert_eq!(
+            paths["/api/auth/login"]["post"]["operationId"],
+            "auth_login"
+        );
+        assert_eq!(
+            paths["/api/auth/logout"]["post"]["operationId"],
+            "auth_logout"
+        );
+        assert_eq!(paths["/api/hook"]["post"]["operationId"], "hook");
     }
 
     #[test]
@@ -398,7 +411,7 @@ mod tests {
                 &format!("{name}.items"),
             ),
             (None, None) => {}
-            _ => panic!("{name}: items differ between REST and MCP"),
+            _ => panic!("{name}: items differs between REST and MCP"),
         }
     }
 }

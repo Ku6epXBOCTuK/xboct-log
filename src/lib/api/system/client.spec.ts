@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CONFLICT_REASON } from "#lib/api/enums.ts";
 import {
 	ApiError,
+	apiPath,
 	canRetry,
+	createApiFetch,
 	createTimedFetch,
 	isStaleWrite,
 	unwrap,
@@ -102,6 +104,15 @@ describe("createTimedFetch", () => {
 		expect(canRetry(new Request("http://localhost/api/tasks_create"))).toBe(
 			false,
 		);
+		expect(
+			canRetry(new Request(`http://localhost${apiPath("auth/state")}`)),
+		).toBe(true);
+		expect(
+			canRetry(new Request(`http://localhost${apiPath("auth/login")}`)),
+		).toBe(false);
+		expect(
+			canRetry(new Request(`http://localhost${apiPath("auth/logout")}`)),
+		).toBe(false);
 		expect(canRetry(new Request("http://localhost/api/unknown"))).toBe(false);
 	});
 
@@ -137,6 +148,57 @@ describe("createTimedFetch", () => {
 		).rejects.toMatchObject({ name: "TimeoutError" });
 		expect(base).toHaveBeenCalledTimes(1);
 		expect(events).toEqual([false]);
+	});
+});
+
+describe("createApiFetch", () => {
+	function unauthorized() {
+		return vi.fn(async () => new Response(null, { status: 401 }));
+	}
+
+	it("redirects after an unauthorized protected response", async () => {
+		const redirect = vi.fn();
+		const apiFetch = createApiFetch(unauthorized(), redirect);
+
+		const response = await apiFetch(
+			new Request(`http://localhost${apiPath("tasks_list")}`, {
+				method: "POST",
+			}),
+		);
+
+		expect(response.status).toBe(401);
+		expect(redirect).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not redirect after an unauthorized public response", async () => {
+		for (const path of [
+			apiPath("auth/state"),
+			apiPath("auth/login"),
+			apiPath("auth/logout"),
+			apiPath("health"),
+		]) {
+			const redirect = vi.fn();
+			const apiFetch = createApiFetch(unauthorized(), redirect);
+
+			const response = await apiFetch(new Request(`http://localhost${path}`));
+
+			expect(response.status).toBe(401);
+			expect(redirect).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not redirect after an accepted protected response", async () => {
+		const redirect = vi.fn();
+		const fetchImpl = vi.fn(async () => new Response(null, { status: 200 }));
+		const apiFetch = createApiFetch(fetchImpl, redirect);
+
+		await apiFetch(
+			new Request(`http://localhost${apiPath("tasks_list")}`, {
+				method: "POST",
+			}),
+		);
+
+		expect(redirect).not.toHaveBeenCalled();
 	});
 });
 
