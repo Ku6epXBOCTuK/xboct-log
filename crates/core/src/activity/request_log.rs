@@ -3,9 +3,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use sqlx::{QueryBuilder, Sqlite};
+use sqlx::{FromRow, QueryBuilder, Sqlite};
 
-use crate::{AppError, Db, Limit, Offset, RequestMeta, Result, Sql};
+use crate::{ActivitySource, AppError, Db, Limit, LoggedContext, Offset, RequestMeta, Result, Sql};
 
 const OMITTED_VALUE: &str = "<omitted>";
 const OMITTED_FIELDS: [&str; 1] = ["content_base64"];
@@ -24,55 +24,102 @@ impl RequestStatus {
             RequestStatus::Error => "error",
         }
     }
+}
 
-    fn parse(raw: &str) -> Self {
-        if raw == "error" {
-            RequestStatus::Error
-        } else {
-            RequestStatus::Ok
+impl TryFrom<String> for RequestStatus {
+    type Error = AppError;
+
+    fn try_from(raw: String) -> Result<Self> {
+        match raw.as_str() {
+            "ok" => Ok(RequestStatus::Ok),
+            "error" => Ok(RequestStatus::Error),
+            _ => Err(AppError::unexpected(format!(
+                "unknown request status: {raw}"
+            ))),
         }
     }
 }
 
 #[derive(Debug, Clone)]
-pub struct RequestLogEntry {
-    pub meta: RequestMeta,
+pub enum RequestOutcome {
+    Ok,
+    Error { kind: String, message: String },
+}
+
+impl RequestOutcome {
+    fn status(&self) -> RequestStatus {
+        match self {
+            RequestOutcome::Ok => RequestStatus::Ok,
+            RequestOutcome::Error { .. } => RequestStatus::Error,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema, FromRow)]
+pub struct RequestLogRecord {
+    #[sqlx(rename = "created_at")]
+    pub ts: String,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub context: LoggedContext,
     pub op: String,
+    pub params_hash: String,
+    #[sqlx(json)]
     pub params: Value,
+    #[sqlx(try_from = "String")]
     pub status: RequestStatus,
     pub error_kind: Option<String>,
     pub error_message: Option<String>,
     pub duration_ms: i64,
+}
+
+impl RequestLogRecord {
+    pub fn new(
+        meta: &RequestMeta,
+        op: impl Into<String>,
+        params: Value,
+        outcome: RequestOutcome,
+        duration_ms: i64,
+        now: DateTime<Local>,
+    ) -> Self {
+        let op = op.into();
+        let status = outcome.status();
+        let (error_kind, error_message) = match outcome {
+            RequestOutcome::Ok => (None, None),
+            RequestOutcome::Error { kind, message } => (Some(kind), Some(message)),
+        };
+        Self {
+            ts: now
+                .with_timezone(&chrono::Utc)
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            context: LoggedContext::from(meta),
+            params_hash: params_hash(&op, &params),
+            params: omit_payloads(&params),
+            op,
+            status,
+            error_kind,
+            error_message,
+            duration_ms,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct RequestLogFilter {
     pub op: Option<String>,
     pub status: Option<RequestStatus>,
+    pub source: Option<ActivitySource>,
     pub client: Option<String>,
     pub actor: Option<String>,
+    pub instance_id: Option<String>,
     pub params_hash: Option<String>,
     pub from: Option<String>,
     pub to: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct RequestLogItem {
-    pub ts: String,
-    pub client: Option<String>,
-    pub actor: Option<String>,
-    pub op: String,
-    pub params_hash: String,
-    pub params: Value,
-    pub status: RequestStatus,
-    pub error_kind: Option<String>,
-    pub error_message: Option<String>,
-    pub duration_ms: i64,
-}
-
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RequestLogPage {
-    pub items: Vec<RequestLogItem>,
+    pub items: Vec<RequestLogRecord>,
     pub total: i64,
 }
 
@@ -123,34 +170,55 @@ pub fn params_hash(op: &str, params: &Value) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-pub async fn record_request(db: &Db, entry: &RequestLogEntry, now: DateTime<Local>) -> Result<u64> {
+pub async fn record_request(db: &Db, record: &RequestLogRecord) -> Result<u64> {
     if !db.table_exists("request_log").await? {
         return Ok(0);
     }
-    let created_at = now
-        .with_timezone(&chrono::Utc)
-        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let params = omit_payloads(&entry.params);
-    let hash = params_hash(&entry.op, &params);
+    let RequestLogRecord {
+        ts,
+        context:
+            LoggedContext {
+                source,
+                client,
+                actor,
+                instance_id,
+            },
+        op,
+        params_hash,
+        params,
+        status,
+        error_kind,
+        error_message,
+        duration_ms,
+    } = record;
     let raw =
-        serde_json::to_string(&params).map_err(|error| AppError::unexpected(error.to_string()))?;
+        serde_json::to_string(params).map_err(|error| AppError::unexpected(error.to_string()))?;
     let result = sqlx::query(
-        "INSERT INTO request_log (created_at, client, op, params_hash, params, status, error_kind, error_message, duration_ms, actor)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO request_log (created_at, source, client, actor, instance_id, op, params_hash, params, status, error_kind, error_message, duration_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(created_at)
-    .bind(entry.meta.client.as_deref())
-    .bind(&entry.op)
-    .bind(hash)
+    .bind(ts)
+    .bind(source.as_str())
+    .bind(client.as_deref())
+    .bind(actor.as_deref())
+    .bind(instance_id.as_deref())
+    .bind(op)
+    .bind(params_hash)
     .bind(raw)
-    .bind(entry.status.as_str())
-    .bind(&entry.error_kind)
-    .bind(&entry.error_message)
-    .bind(entry.duration_ms)
-    .bind(entry.meta.actor.as_ref().map(|value| value.name.as_str()))
+    .bind(status.as_str())
+    .bind(error_kind)
+    .bind(error_message)
+    .bind(duration_ms)
     .execute(db.pool())
     .await?;
     Ok(result.rows_affected())
+}
+
+fn request_log_columns() -> String {
+    format!(
+        "SELECT created_at, {}, op, params_hash, params, status, error_kind, error_message, duration_ms FROM request_log WHERE 1 = 1",
+        LoggedContext::select_columns()
+    )
 }
 
 fn push_filters(query: &mut QueryBuilder<Sqlite>, filter: &RequestLogFilter) {
@@ -160,11 +228,19 @@ fn push_filters(query: &mut QueryBuilder<Sqlite>, filter: &RequestLogFilter) {
     if let Some(status) = &filter.status {
         query.push(" AND status = ").push_bind(status.as_str());
     }
+    if let Some(source) = &filter.source {
+        query.push(" AND source = ").push_bind(source.as_str());
+    }
     if let Some(client) = &filter.client {
         query.push(" AND client = ").push_bind(client.as_str());
     }
     if let Some(actor) = &filter.actor {
         query.push(" AND actor = ").push_bind(actor.as_str());
+    }
+    if let Some(instance_id) = &filter.instance_id {
+        query
+            .push(" AND instance_id = ")
+            .push_bind(instance_id.as_str());
     }
     if let Some(hash) = &filter.params_hash {
         query.push(" AND params_hash = ").push_bind(hash.as_str());
@@ -174,38 +250,6 @@ fn push_filters(query: &mut QueryBuilder<Sqlite>, filter: &RequestLogFilter) {
     }
     if let Some(to) = &filter.to {
         query.push(" AND created_at <= ").push_bind(to.as_str());
-    }
-}
-
-type Row = (
-    String,
-    Option<String>,
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    i64,
-    Option<String>,
-);
-
-fn parse_params(raw: &str) -> Value {
-    serde_json::from_str(raw).unwrap_or(Value::Null)
-}
-
-fn to_item(row: Row) -> RequestLogItem {
-    RequestLogItem {
-        ts: row.0,
-        client: row.1,
-        actor: row.9,
-        op: row.2,
-        params_hash: row.3,
-        params: parse_params(&row.4),
-        status: RequestStatus::parse(&row.5),
-        error_kind: row.6,
-        error_message: row.7,
-        duration_ms: row.8,
     }
 }
 
@@ -227,20 +271,15 @@ pub async fn search_request_log(
     push_filters(&mut count, filter);
     let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
-    let mut query = QueryBuilder::<Sqlite>::new(
-        "SELECT created_at, client, op, params_hash, params, status, error_kind, error_message, duration_ms, actor FROM request_log WHERE 1 = 1",
-    );
+    let mut query = QueryBuilder::<Sqlite>::new(request_log_columns());
     push_filters(&mut query, filter);
     query
         .push(" ORDER BY id DESC LIMIT ")
         .push_bind(limit.get())
         .push(" OFFSET ")
         .push_bind(offset.get());
-    let rows: Vec<Row> = query.build_query_as().fetch_all(&mut *conn).await?;
-    Ok(RequestLogPage {
-        items: rows.into_iter().map(to_item).collect(),
-        total,
-    })
+    let items = query.build_query_as().fetch_all(&mut *conn).await?;
+    Ok(RequestLogPage { items, total })
 }
 
 pub async fn export_request_log(
@@ -256,19 +295,16 @@ pub async fn export_request_log(
             count: 0,
         });
     }
-    let mut query = QueryBuilder::<Sqlite>::new(
-        "SELECT created_at, client, op, params_hash, params, status, error_kind, error_message, duration_ms, actor FROM request_log WHERE 1 = 1",
-    );
+    let mut query = QueryBuilder::<Sqlite>::new(request_log_columns());
     push_filters(&mut query, filter);
     query
         .push(" ORDER BY id ASC LIMIT ")
         .push_bind(limit.get())
         .push(" OFFSET ")
         .push_bind(offset.get());
-    let rows: Vec<Row> = query.build_query_as().fetch_all(&mut *conn).await?;
+    let items: Vec<RequestLogRecord> = query.build_query_as().fetch_all(&mut *conn).await?;
     let mut content = String::new();
-    for row in rows {
-        let item = to_item(row);
+    for item in items {
         let line = serde_json::to_string(&item)
             .map_err(|error| AppError::unexpected(error.to_string()))?;
         content.push_str(&line);
@@ -297,7 +333,7 @@ pub async fn prune_request_log(db: &Db, keep_days: i64, now: DateTime<Local>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Actor, DEFAULT_LIMIT, MAX_LIMIT, validate_limit, validate_offset};
+    use crate::{DEFAULT_LIMIT, MAX_LIMIT, validate_limit, validate_offset};
     use chrono::TimeZone;
     use serde_json::json;
     use xboct_log_test_support::scratch_dir;
@@ -324,19 +360,17 @@ mod tests {
         db
     }
 
-    fn entry(op: &str, params: Value) -> RequestLogEntry {
-        RequestLogEntry {
-            meta: RequestMeta {
-                client: Some("test/1".to_string()),
-                ..RequestMeta::default()
-            },
-            op: op.to_string(),
-            params,
-            status: RequestStatus::Ok,
-            error_kind: None,
-            error_message: None,
-            duration_ms: 12,
-        }
+    fn meta() -> RequestMeta {
+        RequestMeta::new(
+            ActivitySource::Mcp,
+            Some("test/1".to_string()),
+            None,
+            "test-instance".to_string(),
+        )
+    }
+
+    fn record(op: &str, params: Value, now: DateTime<Local>) -> RequestLogRecord {
+        RequestLogRecord::new(&meta(), op, params, RequestOutcome::Ok, 12, now)
     }
 
     #[test]
@@ -375,20 +409,34 @@ mod tests {
         );
     }
 
+    #[test]
+    fn rejects_unknown_source_and_status() {
+        assert!(ActivitySource::try_from("unknown".to_string()).is_err());
+        assert!(RequestStatus::try_from("unknown".to_string()).is_err());
+        assert_eq!(
+            RequestStatus::try_from("error".to_string()).unwrap(),
+            RequestStatus::Error
+        );
+    }
+
     #[tokio::test]
     async fn records_searches_and_exports_calls() {
         let db = db().await;
-        record_request(&db, &entry("tasks_list", json!({"limit": 5})), at(4, 1))
+        record_request(&db, &record("tasks_list", json!({"limit": 5}), at(4, 1)))
             .await
             .unwrap();
-        let mut failed = entry(
+        let failed = RequestLogRecord::new(
+            &meta(),
             "tasks_update",
             json!({"task_id": "LOG-1", "description": "private text", "status": "bad"}),
+            RequestOutcome::Error {
+                kind: "validation".to_string(),
+                message: "unknown status".to_string(),
+            },
+            12,
+            at(4, 2),
         );
-        failed.status = RequestStatus::Error;
-        failed.error_kind = Some("validation".to_string());
-        failed.error_message = Some("unknown status".to_string());
-        record_request(&db, &failed, at(4, 2)).await.unwrap();
+        record_request(&db, &failed).await.unwrap();
 
         let filter = RequestLogFilter {
             status: Some(RequestStatus::Error),
@@ -400,6 +448,11 @@ mod tests {
             .unwrap();
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].op, "tasks_update");
+        assert_eq!(page.items[0].context.source, ActivitySource::Mcp);
+        assert_eq!(
+            page.items[0].context.instance_id.as_deref(),
+            Some("test-instance")
+        );
         assert_eq!(page.items[0].params["description"], json!("private text"));
         assert_eq!(page.items[0].error_kind.as_deref(), Some("validation"));
         assert_eq!(
@@ -431,10 +484,10 @@ mod tests {
     #[tokio::test]
     async fn stores_the_actor_and_filters_by_it() {
         let db = db().await;
-        let mut authored = entry("tasks_list", json!({"limit": 5}));
-        authored.meta.actor = Some(Actor::new("u-1", "Alice"));
-        record_request(&db, &authored, at(4, 1)).await.unwrap();
-        record_request(&db, &entry("tasks_list", json!({})), at(4, 2))
+        let mut authored = record("tasks_list", json!({"limit": 5}), at(4, 1));
+        authored.context.actor = Some("Alice".to_string());
+        record_request(&db, &authored).await.unwrap();
+        record_request(&db, &record("tasks_list", json!({}), at(4, 2)))
             .await
             .unwrap();
 
@@ -447,8 +500,51 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(page.total, 1);
-        assert_eq!(page.items[0].actor.as_deref(), Some("Alice"));
-        assert_eq!(page.items[0].client.as_deref(), Some("test/1"));
+        assert_eq!(page.items[0].context.actor.as_deref(), Some("Alice"));
+        assert_eq!(page.items[0].context.client.as_deref(), Some("test/1"));
+    }
+
+    #[tokio::test]
+    async fn stores_context_and_filters_by_source_and_instance() {
+        let db = db().await;
+        let other_meta =
+            RequestMeta::new(ActivitySource::Ui, None, None, "other-instance".to_string());
+        let other = RequestLogRecord::new(
+            &other_meta,
+            "tasks_list",
+            json!({}),
+            RequestOutcome::Ok,
+            12,
+            at(4, 2),
+        );
+        record_request(&db, &record("tasks_list", json!({}), at(4, 1)))
+            .await
+            .unwrap();
+        record_request(&db, &other).await.unwrap();
+
+        let (limit, offset) = parts(DEFAULT_LIMIT, MAX_LIMIT);
+        let filter = RequestLogFilter {
+            source: Some(ActivitySource::Ui),
+            ..RequestLogFilter::default()
+        };
+        let page = search_request_log(&db, &filter, limit, offset)
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].context.source, ActivitySource::Ui);
+
+        let filter = RequestLogFilter {
+            instance_id: Some("test-instance".to_string()),
+            ..RequestLogFilter::default()
+        };
+        let page = search_request_log(&db, &filter, limit, offset)
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(
+            page.items[0].context.instance_id.as_deref(),
+            Some("test-instance")
+        );
     }
 
     #[tokio::test]
@@ -456,11 +552,11 @@ mod tests {
         let db = db().await;
         record_request(
             &db,
-            &entry(
+            &record(
                 "attachments_add",
                 json!({"title": "visible", "body": "visible text", "content_base64": "binary"}),
+                at(4, 1),
             ),
-            at(4, 1),
         )
         .await
         .unwrap();
@@ -477,10 +573,10 @@ mod tests {
     #[tokio::test]
     async fn prunes_calls_older_than_the_window() {
         let db = db().await;
-        record_request(&db, &entry("tasks_list", json!({})), at(1, 1))
+        record_request(&db, &record("tasks_list", json!({}), at(1, 1)))
             .await
             .unwrap();
-        record_request(&db, &entry("tasks_list", json!({})), at(20, 1))
+        record_request(&db, &record("tasks_list", json!({}), at(20, 1)))
             .await
             .unwrap();
 
@@ -490,5 +586,50 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(page.total, 1);
+    }
+
+    async fn insert_raw(db: &Db, source: &str, params: &str) {
+        sqlx::query(
+            "INSERT INTO request_log (created_at, source, client, actor, instance_id, op, params_hash, params, status, error_kind, error_message, duration_ms)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind("2026-01-04T01:00:00.000Z")
+        .bind(source)
+        .bind(None::<String>)
+        .bind(None::<String>)
+        .bind("test-instance")
+        .bind("tasks_list")
+        .bind("hash")
+        .bind(params)
+        .bind("ok")
+        .bind(None::<String>)
+        .bind(None::<String>)
+        .bind(1_i64)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_stored_json_and_unknown_source() {
+        let db = db().await;
+        insert_raw(&db, "mcp", "not json").await;
+        let (limit, offset) = parts(DEFAULT_LIMIT, MAX_LIMIT);
+        assert!(
+            search_request_log(&db, &RequestLogFilter::default(), limit, offset)
+                .await
+                .is_err()
+        );
+
+        sqlx::query("DELETE FROM request_log")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        insert_raw(&db, "ghost", "{}").await;
+        assert!(
+            search_request_log(&db, &RequestLogFilter::default(), limit, offset)
+                .await
+                .is_err()
+        );
     }
 }

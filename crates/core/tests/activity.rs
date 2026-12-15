@@ -349,7 +349,7 @@ async fn records_activity_and_reports_its_total() {
     let mut tx = db.begin().await.expect("transaction");
     record_activity(
         &mut tx,
-        &RequestMeta::default(),
+        &RequestMeta::new(ActivitySource::Ui, None, None, "test-instance".to_string()),
         "tasks_create",
         &[ActivityEntry::task(
             TaskKey::parse(&id).unwrap(),
@@ -389,12 +389,12 @@ async fn stores_the_actor_and_filters_by_it() {
     let mut tx = db.begin().await.expect("transaction");
     record_activity(
         &mut tx,
-        &RequestMeta {
-            source: ActivitySource::Mcp,
-            client: Some("test/1".to_string()),
-            actor: Some(Actor::new("u-1", "Alice")),
-            ..RequestMeta::default()
-        },
+        &RequestMeta::new(
+            ActivitySource::Mcp,
+            Some("test/1".to_string()),
+            Some(Actor::new("u-1", "Alice")),
+            "test-instance".to_string(),
+        ),
         "tasks_create",
         &[ActivityEntry::task(
             TaskKey::parse(&id).unwrap(),
@@ -417,7 +417,7 @@ async fn stores_the_actor_and_filters_by_it() {
     .await
     .expect("search");
     assert_eq!(page.total, 1);
-    assert_eq!(page.items[0].actor.as_deref(), Some("Alice"));
+    assert_eq!(page.items[0].context.actor.as_deref(), Some("Alice"));
 
     let missing = search_activity(
         &db,
@@ -433,5 +433,5 @@ async fn stores_the_actor_and_filters_by_it() {
     let history = list_activity(&db, "task", "LOG-1", None, None)
         .await
         .expect("history");
-    assert_eq!(history.items[0].actor.as_deref(), Some("Alice"));
+    assert_eq!(history.items[0].context.actor.as_deref(), Some("Alice"));
 }

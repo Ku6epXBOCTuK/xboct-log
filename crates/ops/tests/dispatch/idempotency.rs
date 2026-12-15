@@ -17,7 +17,7 @@ async fn context(window: Option<&str>) -> Ctx {
         Arc::new(db),
         Arc::new(Events::new()),
         Arc::new(config),
-        RequestMeta::default(),
+        RequestMeta::fixture(),
     )
 }
 
@@ -89,7 +89,7 @@ async fn a_replay_of_a_create_with_extras_keeps_one_task() {
         Arc::new(db),
         Arc::new(Events::new()),
         Arc::new(config),
-        RequestMeta::default(),
+        RequestMeta::fixture(),
     );
     let project = seed(&ctx).await;
     call(

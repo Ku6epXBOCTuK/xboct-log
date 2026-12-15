@@ -27,7 +27,7 @@ async fn streams_sync_change_and_reset_over_sse() {
 
     app.state
         .events
-        .publish_change(Entity::Tasks, "tasks_update", &RequestMeta::default());
+        .publish_change(Entity::Tasks, "tasks_update", &RequestMeta::fixture());
     assert_eq!(
         next_frame(&mut stream).await,
         "event: change\ndata: {\"seq\":1,\"entity\":\"tasks\",\"op\":\"tasks_update\",\"source\":\"ui\",\"client\":null}\n\n"
@@ -61,7 +61,7 @@ async fn resyncs_a_lagged_sse_client_without_reloading_the_app() {
     for _ in 0..3 {
         app.state
             .events
-            .publish_change(Entity::Tasks, "tasks_update", &RequestMeta::default());
+            .publish_change(Entity::Tasks, "tasks_update", &RequestMeta::fixture());
     }
 
     assert_eq!(

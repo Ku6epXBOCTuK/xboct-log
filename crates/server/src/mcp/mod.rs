@@ -18,9 +18,9 @@ use rmcp::service::RequestContext;
 use serde_json::{Value, json};
 use xboct_log_core::{
     ActivitySource, AppError, Attachment, AttachmentContents, AttachmentId, AutoBackup, Config, Db,
-    Document, DocumentIdRef, Events, RequestLogEntry, RequestMeta, RequestStatus, attachment_by_id,
-    attachment_format, list_all_attachments, list_documents, read_attachment_file, record_request,
-    require_document, resolve_document_id,
+    Document, DocumentIdRef, Events, RequestLogRecord, RequestMeta, RequestOutcome,
+    attachment_by_id, attachment_format, list_all_attachments, list_documents,
+    read_attachment_file, record_request, require_document, resolve_document_id,
 };
 use xboct_log_ops::{Ctx, Kind, OpInfo, OpScope, dispatch, metadata, schema_of, tool_schema};
 
@@ -165,9 +165,9 @@ impl ServerHandler for Backlog {
         let meta = request_meta(&context, &self.instance_id);
 
         let (name, arguments, tool_result) = self.call_named(&requested, arguments, &meta).await;
-        let (status, error_kind, error_message) = match failure_details(&tool_result) {
-            Some((kind, message)) => (RequestStatus::Error, Some(kind), Some(message)),
-            None => (RequestStatus::Ok, None, None),
+        let outcome = match failure_details(&tool_result) {
+            Some((kind, message)) => RequestOutcome::Error { kind, message },
+            None => RequestOutcome::Ok,
         };
         let result: CallToolResponse = tool_result.into();
 
@@ -175,17 +175,16 @@ impl ServerHandler for Backlog {
             let _ = context.peer.notify_resource_list_changed().await;
         }
 
-        let entry = RequestLogEntry {
-            meta,
-            op: name.to_string(),
-            params: arguments,
-            status,
-            error_kind,
-            error_message,
-            duration_ms: started.elapsed().as_millis() as i64,
-        };
-        if let Err(error) = record_request(&self.db, &entry, Local::now()).await {
-            tracing::warn!(?error, op = %entry.op, "request log write failed");
+        let record = RequestLogRecord::new(
+            &meta,
+            &name,
+            arguments,
+            outcome,
+            started.elapsed().as_millis() as i64,
+            Local::now(),
+        );
+        if let Err(error) = record_request(&self.db, &record).await {
+            tracing::warn!(?error, op = %record.op, "request log write failed");
         }
         Ok(result)
     }

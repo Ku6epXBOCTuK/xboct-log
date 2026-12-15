@@ -1,8 +1,9 @@
 <script lang="ts">
-	import ActivityFields from "#lib/components/activity/ActivityFields.svelte";
-	import ActivitySource from "#lib/components/activity/ActivitySource.svelte";
+	import { CONTEXT_COLUMNS } from "#lib/activity/context-fields.ts";
 	import { activityOpLabel } from "#lib/activity/labels.ts";
 	import type { ActivityRowItem } from "#lib/activity/rows.ts";
+	import ActivityFields from "#lib/components/activity/ActivityFields.svelte";
+	import ActivitySource from "#lib/components/activity/ActivitySource.svelte";
 	import { formatDateTime } from "#lib/tasks/presentation/display.ts";
 
 	interface Props {
@@ -15,9 +16,15 @@
 
 <tr>
 	<td class="when">{formatDateTime(item.ts)}</td>
-	<td>
-		<ActivitySource source={item.source} client={item.client} />
-	</td>
+	{#each CONTEXT_COLUMNS as column (column.field)}
+		{#if column.field === "source"}
+			<td>
+				<ActivitySource source={item.source} client={item.client} />
+			</td>
+		{:else}
+			<td class={column.field}>{column.display.value(item) ?? ""}</td>
+		{/if}
+	{/each}
 	<td class="op">
 		{activityOpLabel(item.op)}
 	</td>

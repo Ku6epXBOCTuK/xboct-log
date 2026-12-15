@@ -26,9 +26,11 @@
 		data,
 		"activity",
 		async (offset) => {
-			const { source, op, entity, from, to } = view.current;
+			const { source, client, actor, op, entity, from, to } = view.current;
 			const result = await listActivityLog({
 				source: source === "" ? undefined : (source as ActivitySource),
+				client: client === "" ? undefined : client,
+				actor: actor === "" ? undefined : actor,
 				op: op === "" ? undefined : (op as ActivityOp),
 				entity: entity === "" ? undefined : (entity as ActivityEntity),
 				project_id: filters.activeProject ?? undefined,
@@ -61,6 +63,8 @@
 	const hasFilters = $derived(
 		filters.activeProject !== null ||
 			view.current.source !== "" ||
+			view.current.client !== "" ||
+			view.current.actor !== "" ||
 			view.current.op !== "" ||
 			view.current.entity !== "" ||
 			view.current.from !== "" ||
@@ -81,6 +85,8 @@
 		activeProject={filters.activeProject}
 		{ops}
 		bind:source={view.current.source}
+		bind:client={view.current.client}
+		bind:actor={view.current.actor}
 		bind:op={view.current.op}
 		bind:entity={view.current.entity}
 		bind:from={view.current.from}

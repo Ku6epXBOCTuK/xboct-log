@@ -96,6 +96,8 @@ export async function run({ client, data, check }) {
 			(item) => item.params?.title === "Root task",
 		);
 		assert.ok(rootCall, "the create call is absent from the log");
+		assert.equal(rootCall.source, "mcp");
+		assert.ok(typeof rootCall.instance_id === "string");
 		assert.equal(rootCall.params.description, "first description");
 		assert.deepEqual(rootCall.params.tags, ["e2e-renamed"]);
 
@@ -119,6 +121,11 @@ export async function run({ client, data, check }) {
 		);
 		assert.ok(exported.count >= 1);
 		assert.equal(exported.content.trim().split("\n").length, exported.count);
+		for (const line of exported.content.trim().split("\n")) {
+			const item = JSON.parse(line);
+			assert.equal(item.source, "mcp");
+			assert.ok(typeof item.instance_id === "string");
+		}
 	});
 	await check("data_shape", async () => {
 		const shape = ok(await client.callTool("data_shape", {}), "data_shape");

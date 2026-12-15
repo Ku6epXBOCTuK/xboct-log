@@ -5,8 +5,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    ActivityEntity, AppError, Db, DocumentIdRef, PlanIdRef, ProjectId, RequestMeta, Result,
-    ScopeId, TagName, TaskKey, TaskUuid, Tx,
+    ActivityEntity, ActivityRecord, AppError, Db, DocumentIdRef, PlanIdRef, ProjectId, RequestMeta,
+    Result, ScopeId, TagName, TaskKey, TaskUuid, Tx,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,38 +124,17 @@ pub async fn record_activity(
     if entries.is_empty() || !crate::sql::table_exists(&mut **tx, "activity").await? {
         return Ok(0);
     }
-    let created_at = now
-        .with_timezone(&chrono::Utc)
-        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let task_ids = task_ids_by_key(tx, entries).await?;
     for entry in entries {
         let entity_task_id = match &entry.entity_task_id {
-            Some(id) => Some(id.clone()),
+            Some(id) => Some(id.as_str().to_owned()),
             None => task_ids
                 .get(&entry.entity_id.as_text())
-                .map(|id| TaskUuid::parse(id))
+                .map(|id| TaskUuid::parse(id).map(|uuid| uuid.as_str().to_owned()))
                 .transpose()?,
         };
-        let fields = serde_json::to_string(&entry.fields)
-            .map_err(|error| crate::AppError::unexpected(error.to_string()))?;
-        let changes = serde_json::to_string(&entry.changes)
-            .map_err(|error| crate::AppError::unexpected(error.to_string()))?;
-        sqlx::query(
-            "INSERT INTO activity (created_at, source, client, op, entity, entity_id, entity_task_id, fields, changes, actor)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&created_at)
-        .bind(meta.source.as_str())
-        .bind(meta.client.as_deref())
-        .bind(op)
-        .bind(entry.entity.as_str())
-        .bind(entry.entity_id.as_text())
-        .bind(entity_task_id.as_ref().map(TaskUuid::as_str))
-        .bind(fields)
-        .bind(changes)
-        .bind(meta.actor.as_ref().map(|value| value.name.as_str()))
-        .execute(&mut **tx)
-        .await?;
+        let record = ActivityRecord::new(meta, op, entry, entity_task_id, now);
+        record.insert(tx).await?;
     }
     Ok(entries.len() as u64)
 }

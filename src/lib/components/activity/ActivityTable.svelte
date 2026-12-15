@@ -1,6 +1,7 @@
 <script lang="ts">
-	import ActivityRow from "#lib/components/activity/ActivityRow.svelte";
+	import { CONTEXT_COLUMNS } from "#lib/activity/context-fields.ts";
 	import type { ActivityRowItem } from "#lib/activity/rows.ts";
+	import ActivityRow from "#lib/components/activity/ActivityRow.svelte";
 
 	interface Props {
 		items: ActivityRowItem[];
@@ -14,7 +15,9 @@
 	<thead>
 		<tr>
 			<th class="when-col">When</th>
-			<th class="source-col">Source</th>
+			{#each CONTEXT_COLUMNS as column (column.field)}
+				<th class={`${column.field}-col`}>{column.display.title}</th>
+			{/each}
 			<th class="op-col">Operation</th>
 			{#if showEntity}
 				<th class="entity-col">Entity</th>
@@ -53,6 +56,7 @@
 
 	.when-col,
 	.source-col,
+	.actor-col,
 	.op-col {
 		width: 1%;
 		white-space: nowrap;

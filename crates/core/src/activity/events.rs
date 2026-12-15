@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch};
 
-use super::RequestMeta;
+use super::{LoggedContext, RequestMeta};
+use crate::{AppError, Result};
 
 const CHANNEL_CAPACITY: usize = 1024;
 
@@ -53,6 +54,21 @@ impl ActivitySource {
     }
 }
 
+impl TryFrom<String> for ActivitySource {
+    type Error = AppError;
+
+    fn try_from(raw: String) -> Result<Self> {
+        match raw.as_str() {
+            "ui" => Ok(ActivitySource::Ui),
+            "mcp" => Ok(ActivitySource::Mcp),
+            "cli" => Ok(ActivitySource::Cli),
+            _ => Err(AppError::unexpected(format!(
+                "unknown activity source: {raw}"
+            ))),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ChangeEvent {
     pub seq: u64,
@@ -64,12 +80,18 @@ pub struct ChangeEvent {
 
 impl ChangeEvent {
     fn from_meta(seq: u64, entity: Entity, op: impl Into<String>, meta: &RequestMeta) -> Self {
+        let LoggedContext {
+            source,
+            client,
+            actor: _,
+            instance_id: _,
+        } = LoggedContext::from(meta);
         Self {
             seq,
             entity,
             op: op.into(),
-            source: meta.source,
-            client: meta.client.clone(),
+            source,
+            client,
         }
     }
 }
@@ -150,11 +172,12 @@ mod tests {
     use super::*;
 
     fn meta(source: ActivitySource, client: Option<&str>) -> RequestMeta {
-        RequestMeta {
+        RequestMeta::new(
             source,
-            client: client.map(str::to_owned),
-            ..RequestMeta::default()
-        }
+            client.map(str::to_owned),
+            None,
+            "test-instance".to_string(),
+        )
     }
 
     #[test]
@@ -169,6 +192,15 @@ mod tests {
         assert_eq!(entity_of("tags_inventory"), Some(Entity::Tags));
         assert_eq!(entity_of("backup_create"), None);
         assert_eq!(entity_of("activity_list"), None);
+    }
+
+    #[test]
+    fn rejects_an_unknown_source_instead_of_defaulting_it() {
+        assert!(ActivitySource::try_from("unknown".to_string()).is_err());
+        assert_eq!(
+            ActivitySource::try_from("cli".to_string()).unwrap(),
+            ActivitySource::Cli
+        );
     }
 
     #[test]

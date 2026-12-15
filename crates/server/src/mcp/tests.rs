@@ -181,7 +181,7 @@ async fn tags_dictionary_reflects_created_tags() {
         .unwrap();
 
     let (_, _, result) = backlog
-        .call_named("tags_dictionary", json!({}), &RequestMeta::default())
+        .call_named("tags_dictionary", json!({}), &RequestMeta::fixture())
         .await;
     assert_eq!(result.is_error, None);
     let payload = result.structured_content.unwrap();
@@ -197,7 +197,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_tool_description",
             json!({"query": "restore deleted task"}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     assert_eq!(name, "xboct_log_tool_description");
@@ -215,7 +215,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_tool_description",
             json!({"query": "attachment file"}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     let payload = result.structured_content.unwrap();
@@ -231,7 +231,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_tool_description",
             json!({"query": "tasks_delete"}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     let payload = result.structured_content.unwrap();
@@ -249,7 +249,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_tool_description",
             json!({"query": "tasks_create"}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     let payload = result.structured_content.unwrap();
@@ -260,7 +260,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_tool_description",
             json!({"query": "tasks_get"}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     let payload = result.structured_content.unwrap();
@@ -272,7 +272,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_call",
             json!({"tool": "request_log_list", "args": {}}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     assert_eq!(name, "request_log_list");
@@ -283,7 +283,7 @@ async fn tool_description_and_call_reach_rare_tools() {
         .call_named(
             "xboct_log_call",
             json!({"tool": "tasks_delete"}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     assert_eq!(result.is_error, Some(true));
@@ -338,7 +338,7 @@ async fn a_failed_batch_reports_the_step_through_mcp() {
             json!({"calls": [
                 {"tool": "tasks_close", "args": {"task_id": "LOG-999", "reason": "fixed"}}
             ]}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     assert_eq!(
@@ -388,7 +388,7 @@ async fn call_named_rejects_relationship_fields_in_batch_items() {
         .call_named(
             "tasks_update_many",
             json!({"items": [{"task_id": "LOG-1", "blocked_by": ["LOG-2"]}]}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     let (kind, message) = failure_details(&result).expect("validation error");
@@ -405,7 +405,7 @@ async fn call_named_reports_open_blockers_when_setting_a_status() {
         .call_named(
             "projects_create",
             json!({"name": "Log", "prefix": "LOG"}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     assert_eq!(created.is_error, None, "projects_create failed");
@@ -427,7 +427,7 @@ async fn call_named_reports_open_blockers_when_setting_a_status() {
             json!({"task_id": "LOG-2", "blocked_by": "LOG-1"}),
         ),
     ] {
-        let (_, _, result) = backlog.call_named(op, args, &RequestMeta::default()).await;
+        let (_, _, result) = backlog.call_named(op, args, &RequestMeta::fixture()).await;
         assert_eq!(result.is_error, None, "{op} failed");
     }
 
@@ -435,7 +435,7 @@ async fn call_named_reports_open_blockers_when_setting_a_status() {
         .call_named(
             "tasks_update",
             json!({"task_id": "LOG-2", "status": "in-progress"}),
-            &RequestMeta::default(),
+            &RequestMeta::fixture(),
         )
         .await;
     let (kind, message) = failure_details(&result).expect("validation error");
@@ -489,7 +489,7 @@ async fn rest_and_mcp_validate_arguments_identically() {
     let rest: Value = serde_json::from_slice(&bytes).unwrap();
 
     let (_, _, result) = backlog
-        .call_named("tasks_create", args, &RequestMeta::default())
+        .call_named("tasks_create", args, &RequestMeta::fixture())
         .await;
     let (mcp_kind, mcp_message) = failure_details(&result).expect("validation error");
     assert_eq!(rest["kind"], mcp_kind);

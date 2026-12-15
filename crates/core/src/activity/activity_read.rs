@@ -1,15 +1,16 @@
 use schemars::JsonSchema;
 
-use serde::Deserialize;
+use chrono::{DateTime, Local};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::{QueryBuilder, Sqlite};
+use sqlx::{FromRow, QueryBuilder, Sqlite};
 
 use crate::{
-    ActivitySource, DEFAULT_LIMIT, MAX_LIMIT, ProjectId, Result, Sql, validate_limit,
-    validate_offset,
+    ActivityEntry, ActivitySource, AppError, DEFAULT_LIMIT, LoggedContext, MAX_LIMIT, ProjectId,
+    RequestMeta, Result, Sql, Tx, validate_limit, validate_offset,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ActivityEntity {
     Task,
@@ -45,6 +46,12 @@ pub struct ActivitySearch {
     #[schemars(description = "Name of the user who made the change.")]
     #[serde(default)]
     pub actor: Option<String>,
+    #[schemars(description = "MCP client label of the call that made the change.")]
+    #[serde(default)]
+    pub client: Option<String>,
+    #[schemars(description = "Instance id of the call that made the change.")]
+    #[serde(default)]
+    pub instance_id: Option<String>,
     #[schemars(description = "Entity type of the changed object.")]
     #[serde(default)]
     pub entity: Option<ActivityEntity>,
@@ -67,70 +74,113 @@ pub struct ActivitySearch {
     pub offset: Option<i64>,
 }
 
-fn parse_fields(raw: &str) -> Vec<String> {
-    match serde_json::from_str::<Value>(raw) {
-        Ok(Value::Array(items)) => items
-            .into_iter()
-            .filter_map(|item| match item {
-                Value::String(text) => Some(text),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn parse_changes(raw: Option<&str>) -> Vec<Value> {
-    let Some(raw) = raw else {
-        return Vec::new();
-    };
-    if raw.trim().is_empty() {
-        return Vec::new();
-    }
-    match serde_json::from_str::<Value>(raw) {
-        Ok(Value::Array(items)) => items
-            .into_iter()
-            .filter(|item| item.get("field").and_then(Value::as_str).is_some())
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize, JsonSchema)]
-pub struct ActivityItem {
+#[derive(Debug, Clone, Serialize, JsonSchema, FromRow)]
+pub struct ActivityRecord {
+    #[sqlx(rename = "created_at")]
     pub ts: String,
-    pub source: String,
-    pub client: Option<String>,
-    pub actor: Option<String>,
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub context: LoggedContext,
     pub op: String,
     pub entity: String,
     pub entity_id: String,
+    #[serde(skip)]
+    pub entity_task_id: Option<String>,
+    #[sqlx(json)]
     pub fields: Vec<String>,
+    #[sqlx(json)]
     pub changes: Vec<Value>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, JsonSchema)]
-pub struct HistoryItem {
-    pub ts: String,
-    pub source: String,
-    pub client: Option<String>,
-    pub actor: Option<String>,
-    pub op: String,
-    pub fields: Vec<String>,
-    pub changes: Vec<Value>,
+impl ActivityRecord {
+    pub fn new(
+        meta: &RequestMeta,
+        op: impl Into<String>,
+        entry: &ActivityEntry,
+        entity_task_id: Option<String>,
+        now: DateTime<Local>,
+    ) -> Self {
+        let ActivityEntry {
+            entity,
+            entity_id,
+            entity_task_id: _,
+            fields,
+            changes,
+        } = entry;
+        Self {
+            ts: now
+                .with_timezone(&chrono::Utc)
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            context: LoggedContext::from(meta),
+            op: op.into(),
+            entity: entity.as_str().to_owned(),
+            entity_id: entity_id.as_text(),
+            entity_task_id,
+            fields: fields.clone(),
+            changes: changes.clone(),
+        }
+    }
+
+    pub async fn insert(&self, tx: &mut Tx) -> Result<u64> {
+        let Self {
+            ts,
+            context:
+                LoggedContext {
+                    source,
+                    client,
+                    actor,
+                    instance_id,
+                },
+            op,
+            entity,
+            entity_id,
+            entity_task_id,
+            fields,
+            changes,
+        } = self;
+        let fields = serde_json::to_string(fields)
+            .map_err(|error| AppError::unexpected(error.to_string()))?;
+        let changes = serde_json::to_string(changes)
+            .map_err(|error| AppError::unexpected(error.to_string()))?;
+        let result = sqlx::query(
+            "INSERT INTO activity (created_at, source, client, actor, instance_id, op, entity, entity_id, entity_task_id, fields, changes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(ts)
+        .bind(source.as_str())
+        .bind(client.as_deref())
+        .bind(actor.as_deref())
+        .bind(instance_id.as_deref())
+        .bind(op)
+        .bind(entity)
+        .bind(entity_id)
+        .bind(entity_task_id.as_deref())
+        .bind(fields)
+        .bind(changes)
+        .execute(&mut **tx)
+        .await?;
+        Ok(result.rows_affected())
+    }
 }
 
-#[derive(Debug, serde::Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct ActivityPage {
-    pub items: Vec<ActivityItem>,
+    pub items: Vec<ActivityRecord>,
     pub total: i64,
     pub ops: Vec<String>,
 }
 
-#[derive(Debug, serde::Serialize, JsonSchema)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct HistoryPage {
-    pub items: Vec<HistoryItem>,
+    pub items: Vec<ActivityRecord>,
     pub total: i64,
+}
+
+fn activity_columns() -> String {
+    format!(
+        "SELECT created_at, {}, op, entity, entity_id, entity_task_id, fields, changes FROM activity WHERE 1 = 1",
+        LoggedContext::select_columns()
+    )
 }
 
 fn push_search(query: &mut QueryBuilder<Sqlite>, search: &ActivitySearch) {
@@ -142,6 +192,14 @@ fn push_search(query: &mut QueryBuilder<Sqlite>, search: &ActivitySearch) {
     }
     if let Some(actor) = &search.actor {
         query.push(" AND actor = ").push_bind(actor.as_str());
+    }
+    if let Some(client) = &search.client {
+        query.push(" AND client = ").push_bind(client.as_str());
+    }
+    if let Some(instance_id) = &search.instance_id {
+        query
+            .push(" AND instance_id = ")
+            .push_bind(instance_id.as_str());
     }
     if let Some(entity) = &search.entity {
         query.push(" AND entity = ").push_bind(entity.as_str());
@@ -190,28 +248,6 @@ fn push_history(query: &mut QueryBuilder<Sqlite>, entity: &str, entity_id: &str)
     }
 }
 
-type SearchRow = (
-    String,
-    String,
-    Option<String>,
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-);
-
-type HistoryRow = (
-    String,
-    String,
-    Option<String>,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-);
-
 pub async fn search_activity(mut sql: impl Sql, search: &ActivitySearch) -> Result<ActivityPage> {
     let mut conn = sql.conn().await?;
     if !crate::sql::table_exists(&mut *conn, "activity").await? {
@@ -228,30 +264,14 @@ pub async fn search_activity(mut sql: impl Sql, search: &ActivitySearch) -> Resu
     push_search(&mut count, search);
     let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
-    let mut query = QueryBuilder::<Sqlite>::new(
-        "SELECT created_at, source, client, op, entity, entity_id, fields, changes, actor FROM activity WHERE 1 = 1",
-    );
+    let mut query = QueryBuilder::<Sqlite>::new(activity_columns());
     push_search(&mut query, search);
     query
         .push(" ORDER BY id DESC LIMIT ")
         .push_bind(limit.get())
         .push(" OFFSET ")
         .push_bind(offset.get());
-    let rows: Vec<SearchRow> = query.build_query_as().fetch_all(&mut *conn).await?;
-    let items: Vec<ActivityItem> = rows
-        .into_iter()
-        .map(|row| ActivityItem {
-            ts: row.0,
-            source: row.1,
-            client: row.2,
-            actor: row.8,
-            op: row.3,
-            entity: row.4,
-            entity_id: row.5,
-            fields: parse_fields(&row.6),
-            changes: parse_changes(row.7.as_deref()),
-        })
-        .collect();
+    let items = query.build_query_as().fetch_all(&mut *conn).await?;
 
     let ops: Vec<String> = sqlx::query_scalar("SELECT DISTINCT op FROM activity ORDER BY op")
         .fetch_all(&mut *conn)
@@ -280,28 +300,14 @@ pub async fn list_activity(
     push_history(&mut count, entity, entity_id);
     let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
-    let mut query = QueryBuilder::<Sqlite>::new(
-        "SELECT created_at, source, client, op, fields, changes, actor FROM activity WHERE 1 = 1",
-    );
+    let mut query = QueryBuilder::<Sqlite>::new(activity_columns());
     push_history(&mut query, entity, entity_id);
     query
         .push(" ORDER BY id DESC LIMIT ")
         .push_bind(limit.get())
         .push(" OFFSET ")
         .push_bind(offset.get());
-    let rows: Vec<HistoryRow> = query.build_query_as().fetch_all(&mut *conn).await?;
-    let items: Vec<HistoryItem> = rows
-        .into_iter()
-        .map(|row| HistoryItem {
-            ts: row.0,
-            source: row.1,
-            client: row.2,
-            actor: row.6,
-            op: row.3,
-            fields: parse_fields(&row.4),
-            changes: parse_changes(row.5.as_deref()),
-        })
-        .collect();
+    let items = query.build_query_as().fetch_all(&mut *conn).await?;
     Ok(HistoryPage { items, total })
 }
 
@@ -309,4 +315,58 @@ pub fn validate_activity_search(search: &ActivitySearch) -> Result<()> {
     validate_limit(search.limit, DEFAULT_LIMIT, MAX_LIMIT)?;
     validate_offset(search.offset)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Db;
+    use xboct_log_test_support::scratch_dir;
+
+    async fn db() -> Db {
+        let db = Db::open(scratch_dir("activity_records").join("tasks.db"))
+            .await
+            .unwrap();
+        db.migrate().await.unwrap();
+        db
+    }
+
+    async fn insert_raw(db: &Db, source: &str, fields: &str, changes: &str) {
+        sqlx::query(
+            "INSERT INTO activity (created_at, source, op, entity, entity_id, fields, changes)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind("2026-01-04T01:00:00.000Z")
+        .bind(source)
+        .bind("tasks_update")
+        .bind("task")
+        .bind("LOG-1")
+        .bind(fields)
+        .bind(changes)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn rejects_malformed_stored_json_and_unknown_source() {
+        let db = db().await;
+        insert_raw(&db, "ui", "not json", "[]").await;
+        assert!(
+            list_activity(&db, "task", "LOG-1", None, None)
+                .await
+                .is_err()
+        );
+
+        sqlx::query("DELETE FROM activity")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        insert_raw(&db, "ghost", "[]", "[]").await;
+        assert!(
+            search_activity(&db, &ActivitySearch::default())
+                .await
+                .is_err()
+        );
+    }
 }

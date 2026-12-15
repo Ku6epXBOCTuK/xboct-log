@@ -102,7 +102,7 @@ pub(crate) fn request_meta(
         actor: auth
             .and_then(|value| value.principal.as_ref())
             .map(|value| value.actor.clone()),
-        instance_id: Some(instance_id.to_owned()),
+        instance_id: instance_id.to_owned(),
     }
 }
 

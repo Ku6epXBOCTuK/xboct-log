@@ -25,7 +25,7 @@ async fn context() -> Ctx {
         Arc::new(db),
         Arc::new(Events::new()),
         Arc::new(config),
-        RequestMeta::default(),
+        RequestMeta::fixture(),
     )
 }
 

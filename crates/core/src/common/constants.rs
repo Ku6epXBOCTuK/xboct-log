@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::workspace::projects::{
     INBOX_PROJECT_ID, INBOX_PROJECT_PREFIX, RESERVED_PROJECT_PREFIXES,
 };
-use crate::{ClosedReason, ConflictReason, Priority, Status};
+use crate::{ClosedReason, ConflictReason, LoggedContext, Priority, Status};
 
 pub const APP_NAME: &str = "xboct-log";
 pub const BLOCKED_REASON_MAX_LENGTH: usize = 200;
@@ -28,6 +28,7 @@ pub struct ContractConstants {
     pub reserved_project_prefixes: Vec<&'static str>,
     pub blocked_reason_max_length: usize,
     pub client_header: &'static str,
+    pub context_fields: Vec<&'static str>,
 }
 
 pub fn contract_constants() -> ContractConstants {
@@ -61,6 +62,7 @@ pub fn contract_constants() -> ContractConstants {
         reserved_project_prefixes: RESERVED_PROJECT_PREFIXES.to_vec(),
         blocked_reason_max_length: BLOCKED_REASON_MAX_LENGTH,
         client_header: CLIENT_HEADER,
+        context_fields: LoggedContext::FIELDS.to_vec(),
     }
 }
 

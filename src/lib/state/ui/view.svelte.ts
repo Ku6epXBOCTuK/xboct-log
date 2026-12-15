@@ -12,6 +12,8 @@ export interface TagView {
 
 export interface ActivityView {
 	source: string;
+	client: string;
+	actor: string;
 	op: string;
 	entity: string;
 	from: string;
@@ -32,6 +34,8 @@ export const DEFAULT_TAG_VIEW: TagView = { query: "" };
 
 export const DEFAULT_ACTIVITY_VIEW: ActivityView = {
 	source: "",
+	client: "",
+	actor: "",
 	op: "",
 	entity: "",
 	from: "",

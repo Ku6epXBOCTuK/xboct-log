@@ -16,6 +16,8 @@
 		projects: Project[];
 		activeProject: string | null;
 		source?: string;
+		client?: string;
+		actor?: string;
 		op?: string;
 		entity?: string;
 		from?: string;
@@ -28,6 +30,8 @@
 		projects,
 		activeProject,
 		source = $bindable(""),
+		client = $bindable(""),
+		actor = $bindable(""),
 		op = $bindable(""),
 		entity = $bindable(""),
 		from = $bindable(""),
@@ -90,6 +94,8 @@
 
 	function clear() {
 		source = "";
+		client = "";
+		actor = "";
 		op = "";
 		entity = "";
 		from = "";
@@ -129,6 +135,22 @@
 			onselect={(choice) => (source = choice.value)}
 			ariaLabel="Filter by source"
 		/>
+	</FilterBlock>
+	<FilterBlock
+		label="client"
+		active={client !== ""}
+		onreset={() => (client = "")}
+	>
+		<label class="date-field">
+			<span>Client</span>
+			<TextInput class="date-input" bind:value={client} />
+		</label>
+	</FilterBlock>
+	<FilterBlock label="actor" active={actor !== ""} onreset={() => (actor = "")}>
+		<label class="date-field">
+			<span>Actor</span>
+			<TextInput class="date-input" bind:value={actor} />
+		</label>
 	</FilterBlock>
 	<FilterBlock label="operation" active={op !== ""} onreset={() => (op = "")}>
 		<SingleSelect

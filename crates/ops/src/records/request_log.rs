@@ -2,9 +2,9 @@ use crate::CommandOutcome;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use xboct_log_core::{
-    DEFAULT_LIMIT, Limit, MAX_LIMIT, Offset, RequestLogExport as ExportResult, RequestLogFilter,
-    RequestLogPage, RequestStatus, Result, export_request_log, search_request_log, validate_limit,
-    validate_offset,
+    ActivitySource, DEFAULT_LIMIT, Limit, MAX_LIMIT, Offset, RequestLogExport as ExportResult,
+    RequestLogFilter, RequestLogPage, RequestStatus, Result, export_request_log,
+    search_request_log, validate_limit, validate_offset,
 };
 
 use crate::{Kind, Op};
@@ -21,12 +21,18 @@ pub struct RequestLogListInput {
     #[schemars(description = "Only successful or only failed calls.")]
     #[serde(default)]
     pub status: Option<RequestStatus>,
+    #[schemars(description = "Surface of the call: ui, mcp or cli.")]
+    #[serde(default)]
+    pub source: Option<ActivitySource>,
     #[schemars(description = "MCP client label.")]
     #[serde(default)]
     pub client: Option<String>,
     #[schemars(description = "Name of the authenticated user.")]
     #[serde(default)]
     pub actor: Option<String>,
+    #[schemars(description = "Instance id of the call.")]
+    #[serde(default)]
+    pub instance_id: Option<String>,
     #[schemars(description = "Fingerprint of the tool name and parameters, for repeated calls.")]
     #[serde(default)]
     pub params_hash: Option<String>,
@@ -56,12 +62,18 @@ pub struct RequestLogExportInput {
     #[schemars(description = "Only successful or only failed calls.")]
     #[serde(default)]
     pub status: Option<RequestStatus>,
+    #[schemars(description = "Surface of the call: ui, mcp or cli.")]
+    #[serde(default)]
+    pub source: Option<ActivitySource>,
     #[schemars(description = "MCP client label.")]
     #[serde(default)]
     pub client: Option<String>,
     #[schemars(description = "Name of the authenticated user.")]
     #[serde(default)]
     pub actor: Option<String>,
+    #[schemars(description = "Instance id of the call.")]
+    #[serde(default)]
+    pub instance_id: Option<String>,
     #[schemars(description = "Fingerprint of the tool name and parameters, for repeated calls.")]
     #[serde(default)]
     pub params_hash: Option<String>,
@@ -99,8 +111,10 @@ impl RequestLogListInput {
         let filter = RequestLogFilter {
             op: self.op,
             status: self.status,
+            source: self.source,
             client: self.client,
             actor: self.actor,
+            instance_id: self.instance_id,
             params_hash: self.params_hash,
             from: self.from,
             to: self.to,
@@ -115,8 +129,10 @@ impl RequestLogExportInput {
         let filter = RequestLogFilter {
             op: self.op,
             status: self.status,
+            source: self.source,
             client: self.client,
             actor: self.actor,
+            instance_id: self.instance_id,
             params_hash: self.params_hash,
             from: self.from,
             to: self.to,

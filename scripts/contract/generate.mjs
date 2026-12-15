@@ -61,6 +61,21 @@ if (
 	);
 }
 
+const contextFields = constants.contextFields;
+if (!Array.isArray(contextFields) || contextFields.length === 0) {
+	throw new Error("openapi.json: x-xboct-constants.contextFields is missing");
+}
+for (const schema of ["ActivityRecord", "RequestLogRecord"]) {
+	const properties = schemas[schema]?.properties;
+	for (const field of contextFields) {
+		if (!properties || !(field in properties)) {
+			throw new Error(
+				`openapi.json: ${schema} does not log the call context field ${field}`,
+			);
+		}
+	}
+}
+
 const registry = document["x-xboct-operations"];
 if (!registry || typeof registry !== "object" || Array.isArray(registry)) {
 	throw new Error("openapi.json: x-xboct-operations is missing");
@@ -199,6 +214,8 @@ lines.push(
 	`export const RESERVED_PROJECT_PREFIXES = ${list("reservedProjectPrefixes")};`,
 	`export const BLOCKED_REASON_MAX_LENGTH = ${scalar("blockedReasonMaxLength")};`,
 	`export const CLIENT_HEADER = ${scalar("clientHeader")};`,
+	`export const CALL_CONTEXT_FIELDS = ${list("contextFields")};`,
+	`export type CallContextField = (typeof CALL_CONTEXT_FIELDS)[number];`,
 );
 writeFileSync(enums, `${lines.join("\n")}\n`);
 

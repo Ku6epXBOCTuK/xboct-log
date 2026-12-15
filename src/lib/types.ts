@@ -85,12 +85,12 @@ export type ActivityChange = components["schemas"]["FieldDelta"] & {
 };
 
 export type ActivityItem = Omit<
-	components["schemas"]["ActivityItem"],
+	components["schemas"]["ActivityRecord"],
 	"entity" | "entity_id" | "changes"
 > & { changes: ActivityChange[] };
 
 export type ActivityLogItem = Omit<
-	components["schemas"]["ActivityItem"],
+	components["schemas"]["ActivityRecord"],
 	"changes"
 > & { changes: ActivityChange[] };
 

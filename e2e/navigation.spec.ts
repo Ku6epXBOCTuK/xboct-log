@@ -47,6 +47,7 @@ test("the tags and activity pages show recorded data", async ({ page }) => {
 
 	await page.goto("/activity");
 	await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
+	await expect(page.getByRole("columnheader", { name: "Actor" })).toBeVisible();
 	await expect(page.getByText("Task created").first()).toBeVisible();
 });
 

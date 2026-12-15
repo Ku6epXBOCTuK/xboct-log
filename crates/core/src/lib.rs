@@ -27,10 +27,12 @@ pub use generated_descriptions::*;
 pub use activity::activity_read;
 pub use activity::events;
 pub use activity::request_log;
-pub use activity::{ActivityEntry, EntityId, RequestMeta, prune_activity, record_activity};
+pub use activity::{
+    ActivityEntry, EntityId, LoggedContext, RequestMeta, prune_activity, record_activity,
+};
 pub use activity_read::{
-    ActivityEntity, ActivityItem, ActivityPage, ActivitySearch, HistoryItem, HistoryPage,
-    list_activity, search_activity, validate_activity_search,
+    ActivityEntity, ActivityPage, ActivityRecord, ActivitySearch, HistoryPage, list_activity,
+    search_activity, validate_activity_search,
 };
 pub use actor::Actor;
 pub use assignees::{
@@ -108,7 +110,7 @@ pub use projects::{
     resolve_project_ref, update_project,
 };
 pub use request_log::{
-    RequestLogEntry, RequestLogExport, RequestLogFilter, RequestLogItem, RequestLogPage,
+    RequestLogExport, RequestLogFilter, RequestLogPage, RequestLogRecord, RequestOutcome,
     RequestStatus, export_request_log, omit_payloads, params_hash, prune_request_log,
     record_request, search_request_log,
 };
