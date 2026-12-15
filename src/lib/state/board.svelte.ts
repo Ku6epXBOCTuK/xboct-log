@@ -1,4 +1,4 @@
-import { getContext, setContext } from "svelte";
+import { createContext } from "svelte";
 import { createDataLayer } from "#lib/data/data.svelte.ts";
 import { listHref } from "#lib/navigation/href.ts";
 import { parsePath } from "#lib/navigation/paths.ts";
@@ -258,16 +258,4 @@ export function createBoard(input: BoardInput) {
 
 export type Board = ReturnType<typeof createBoard>;
 
-const BOARD_KEY = Symbol("xboct-log:board");
-
-export function provideBoard(board: Board) {
-	setContext(BOARD_KEY, board);
-}
-
-export function useBoard(): Board {
-	const board = getContext<Board | undefined>(BOARD_KEY);
-	if (!board) {
-		throw new Error("board context is not provided");
-	}
-	return board;
-}
+export const [useBoard, provideBoard] = createContext<Board>();

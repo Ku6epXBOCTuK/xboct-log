@@ -1,4 +1,4 @@
-import { getContext, setContext } from "svelte";
+import { createContext } from "svelte";
 
 export interface CommentRow {
 	readonly busy: boolean;
@@ -9,16 +9,4 @@ export interface CommentRow {
 	remove(id: string): void;
 }
 
-const COMMENT_ROW_KEY = Symbol("xboct-log:comment-row");
-
-export function provideCommentRow(row: CommentRow) {
-	setContext(COMMENT_ROW_KEY, row);
-}
-
-export function useCommentRow(): CommentRow {
-	const row = getContext<CommentRow | undefined>(COMMENT_ROW_KEY);
-	if (!row) {
-		throw new Error("comment row context is not provided");
-	}
-	return row;
-}
+export const [useCommentRow, provideCommentRow] = createContext<CommentRow>();

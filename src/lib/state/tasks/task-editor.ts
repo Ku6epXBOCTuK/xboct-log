@@ -1,4 +1,4 @@
-import { getContext, setContext } from "svelte";
+import { createContext } from "svelte";
 import type { TagPicker } from "#lib/state/tags/tags.svelte.ts";
 import type { TaskFieldValues, TaskPatch } from "#lib/tasks/fields/fields.ts";
 import type { LinkField, TaskLinkDraft } from "#lib/tasks/relations/links.ts";
@@ -48,16 +48,5 @@ export interface TaskEditorSlot {
 	readonly current: TaskEditor;
 }
 
-const TASK_EDITOR_KEY = Symbol("xboct-log:task-editor");
-
-export function provideTaskEditor(slot: TaskEditorSlot) {
-	setContext(TASK_EDITOR_KEY, slot);
-}
-
-export function useTaskEditorSlot(): TaskEditorSlot {
-	const slot = getContext<TaskEditorSlot | undefined>(TASK_EDITOR_KEY);
-	if (!slot) {
-		throw new Error("task editor context is not provided");
-	}
-	return slot;
-}
+export const [useTaskEditorSlot, provideTaskEditor] =
+	createContext<TaskEditorSlot>();

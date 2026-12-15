@@ -1,4 +1,4 @@
-import { getContext, setContext } from "svelte";
+import { createContext } from "svelte";
 import type {
 	TagInventoryEntry,
 	TagStore,
@@ -106,16 +106,4 @@ export function createTagPage(tags: TagStore, view: ViewState<TagView>) {
 
 export type TagPage = ReturnType<typeof createTagPage>;
 
-const TAG_PAGE_KEY = Symbol("xboct-log:tag-page");
-
-export function provideTagPage(page: TagPage) {
-	setContext(TAG_PAGE_KEY, page);
-}
-
-export function useTagPage(): TagPage {
-	const page = getContext<TagPage | undefined>(TAG_PAGE_KEY);
-	if (!page) {
-		throw new Error("tag page context is not provided");
-	}
-	return page;
-}
+export const [useTagPage, provideTagPage] = createContext<TagPage>();
