@@ -1,8 +1,23 @@
-import type { ApiOperation } from "./enums.ts";
 import type { operations } from "./schema.d.ts";
 
-export type Body<K extends ApiOperation> =
+type JsonBodyOperation = {
+	[K in keyof operations]: operations[K] extends {
+		requestBody: { content: { "application/json": unknown } };
+	}
+		? K
+		: never;
+}[keyof operations];
+
+export type Body<K extends JsonBodyOperation> =
 	operations[K]["requestBody"]["content"]["application/json"];
 
-export type Reply<K extends ApiOperation> =
+type JsonReplyOperation = {
+	[K in keyof operations]: operations[K] extends {
+		responses: { 200: { content: { "application/json": unknown } } };
+	}
+		? K
+		: never;
+}[keyof operations];
+
+export type Reply<K extends JsonReplyOperation> =
 	operations[K]["responses"][200]["content"]["application/json"];

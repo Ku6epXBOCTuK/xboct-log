@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
 	import TextInput from "@ku6epxboctuk/ui-kit/components/TextInput.svelte";
-	import { login } from "#lib/auth/session.ts";
+	import { login } from "#lib/api/auth/session.ts";
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
 	import { messageOf } from "#lib/tasks/presentation/display.ts";
 	import { goto } from "$app/navigation";
