@@ -38,6 +38,7 @@ impl crate::Op for BackupCreate {
     const SCOPE: crate::OpScope = crate::OpScope::External;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = EmptyInput;
     type Output = BackupCreated;
@@ -69,6 +70,7 @@ impl crate::Op for BackupListOp {
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = EmptyInput;
     type Output = BackupList;
@@ -96,6 +98,7 @@ impl crate::Op for BackupsInspect {
     const SCOPE: crate::OpScope = crate::OpScope::External;
     const MCP: bool = false;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = TargetInput;
     type Output = SnapshotInfo;
@@ -121,6 +124,7 @@ impl crate::Op for BackupsRestore {
     const SCOPE: crate::OpScope = crate::OpScope::External;
     const MCP: bool = false;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = TargetInput;
     type Output = RestoreOutcome;

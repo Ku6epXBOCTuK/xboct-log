@@ -20,6 +20,14 @@ impl Op for TasksClose {
     type Input = CloseInput;
     type Output = Closed;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        async move { call.authorize_task_write(&task_id).await }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -52,6 +60,14 @@ impl Op for TasksDelete {
     type Input = DeleteInput;
     type Output = Deleted;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        async move { call.authorize_task_write(&task_id).await }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -75,6 +91,14 @@ impl Op for TasksRestore {
 
     type Input = DeleteInput;
     type Output = Task;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        async move { call.authorize_task_write_any(&task_id).await }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,
@@ -110,6 +134,18 @@ impl Op for TasksMove {
 
     type Input = MoveInput;
     type Output = Task;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        let project = input.project_id.clone();
+        async move {
+            call.authorize_task_write(&task_id).await?;
+            call.authorize_project_write(project.as_str())
+        }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,

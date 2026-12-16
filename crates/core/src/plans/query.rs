@@ -75,7 +75,11 @@ pub(super) fn push_counts(qb: &mut QueryBuilder<Sqlite>) {
         .push(") THEN 1 ELSE 0 END), 0) AS closed_tasks");
 }
 
-pub async fn query_plans(mut sql: impl Sql, query: &PlanQuery) -> Result<Vec<PlanWithCounts>> {
+pub async fn query_plans(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    query: &PlanQuery,
+) -> Result<Vec<PlanWithCounts>> {
     let mut conn = sql.conn().await?;
     let term = query
         .q
@@ -93,9 +97,22 @@ pub async fn query_plans(mut sql: impl Sql, query: &PlanQuery) -> Result<Vec<Pla
     push_counts(&mut qb);
     qb.push(
         " FROM plan_members pm JOIN tasks t ON t.id = pm.task_id
-         WHERE t.deleted_at IS NULL GROUP BY pm.plan_id) c ON c.plan_id = p.id
-         WHERE 1 = 1",
+         WHERE t.deleted_at IS NULL",
     );
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    qb.push(" GROUP BY pm.plan_id) c ON c.plan_id = p.id WHERE 1 = 1");
+    if !scope.is_all() {
+        if scope.is_empty() {
+            qb.push(" AND 0");
+        } else {
+            qb.push(
+                " AND EXISTS (SELECT 1 FROM plan_members pmv JOIN tasks tv ON tv.id = pmv.task_id
+                 WHERE pmv.plan_id = p.id AND tv.deleted_at IS NULL",
+            );
+            scope.push_project_filter(&mut qb, crate::access::ProjectColumn::PlanVisibleTask);
+            qb.push(")");
+        }
+    }
     if let Some(statuses) = &query.status {
         let values: Vec<&str> = statuses
             .clone()
@@ -127,14 +144,18 @@ pub async fn query_plans(mut sql: impl Sql, query: &PlanQuery) -> Result<Vec<Pla
         .collect())
 }
 
-pub async fn query_plan_items(mut sql: impl Sql, query: &PlanItemsQuery) -> Result<TaskList> {
+pub async fn query_plan_items(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    query: &PlanItemsQuery,
+) -> Result<TaskList> {
     let mut conn = sql.conn().await?;
     let plan_id = resolve_plan_id(&mut *conn, &query.plan_id).await?;
-    require_plan(&mut *conn, &plan_id).await?;
+    require_plan(&mut *conn, scope, &plan_id).await?;
     let order = PlanOrder::load(&mut *conn, &plan_id).await?;
     let mut tasks = Vec::new();
     for key in order.keys() {
-        let task = get_task(&mut *conn, key.as_str()).await?;
+        let task = get_task(&mut *conn, scope, key.as_str()).await?;
         if (task.is_epic && query.include_epics != Some(true))
             || (query.unfinished != Some(false) && task.status.is_closed())
         {

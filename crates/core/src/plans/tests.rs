@@ -37,10 +37,14 @@ async fn creates_updates_and_soft_deletes_a_plan() {
     assert_eq!(plan.status, PlanStatus::Backlog);
     assert!(plan.closed_at.is_none());
     assert_eq!(
-        query_plans(&db, &PlanQuery::default())
-            .await
-            .expect("list")
-            .len(),
+        query_plans(
+            &db,
+            &crate::Access::local().read_scope(),
+            &PlanQuery::default()
+        )
+        .await
+        .expect("list")
+        .len(),
         1
     );
 
@@ -66,14 +70,19 @@ async fn creates_updates_and_soft_deletes_a_plan() {
 
     delete_plan(&db, &plan.id).await.expect("delete");
     assert!(
-        query_plans(&db, &PlanQuery::default())
-            .await
-            .expect("list")
-            .is_empty()
+        query_plans(
+            &db,
+            &crate::Access::local().read_scope(),
+            &PlanQuery::default()
+        )
+        .await
+        .expect("list")
+        .is_empty()
     );
     assert_eq!(
         query_plans(
             &db,
+            &crate::Access::local().read_scope(),
             &PlanQuery {
                 deleted_only: Some(true),
                 ..PlanQuery::default()
@@ -87,15 +96,20 @@ async fn creates_updates_and_soft_deletes_a_plan() {
 
     restore_plan(&db, &plan.id).await.expect("restore");
     assert_eq!(
-        query_plans(&db, &PlanQuery::default())
-            .await
-            .expect("list")
-            .len(),
+        query_plans(
+            &db,
+            &crate::Access::local().read_scope(),
+            &PlanQuery::default()
+        )
+        .await
+        .expect("list")
+        .len(),
         1
     );
     assert!(
         query_plans(
             &db,
+            &crate::Access::local().read_scope(),
             &PlanQuery {
                 deleted_only: Some(true),
                 ..PlanQuery::default()
@@ -142,7 +156,7 @@ async fn a_parallel_update_with_one_version_has_one_loser() {
     let stale = outcomes.into_iter().find_map(Result::err).expect("loser");
     assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
 
-    let stored = get_plan(&db, &plan.id)
+    let stored = get_plan(&db, &crate::Access::local().read_scope(), &plan.id)
         .await
         .expect("stored")
         .expect("plan");
@@ -186,12 +200,18 @@ async fn counts_tasks_and_epics_separately() {
         .await
         .expect("item");
     }
-    let counts = plan_counts(&db, &plan.id).await.expect("counts");
+    let counts = plan_counts(&db, &crate::Access::local().read_scope(), &plan.id)
+        .await
+        .expect("counts");
     assert_eq!(counts.tasks, 2);
     assert_eq!(counts.closed_tasks, 1);
-    let listed = query_plans(&db, &PlanQuery::default())
-        .await
-        .expect("all plans");
+    let listed = query_plans(
+        &db,
+        &crate::Access::local().read_scope(),
+        &PlanQuery::default(),
+    )
+    .await
+    .expect("all plans");
     let found = listed
         .iter()
         .find(|entry| entry.plan.id == plan.id)
@@ -203,7 +223,9 @@ async fn counts_tasks_and_epics_separately() {
         .await
         .expect("empty plan");
     assert_eq!(
-        plan_counts(&db, &empty.id).await.expect("empty counts"),
+        plan_counts(&db, &crate::Access::local().read_scope(), &empty.id)
+            .await
+            .expect("empty counts"),
         PlanCounts::default()
     );
 }
@@ -222,12 +244,27 @@ async fn plan_keys_are_accepted_everywhere() {
     assert_eq!((plan.key.as_str(), plan.number), ("PL-1", 1));
     let key = resolve(&db, "PL-1").await.expect("key");
     let trimmed = resolve(&db, " pl-1 ").await.expect("trimmed key");
-    assert_eq!(require_plan(&db, &key).await.expect("key").id, plan.id);
     assert_eq!(
-        require_plan(&db, &trimmed).await.expect("trimmed").id,
+        require_plan(&db, &crate::Access::local().read_scope(), &key)
+            .await
+            .expect("key")
+            .id,
         plan.id
     );
-    assert_eq!(require_plan(&db, &plan.id).await.expect("uuid").id, plan.id);
+    assert_eq!(
+        require_plan(&db, &crate::Access::local().read_scope(), &trimmed)
+            .await
+            .expect("trimmed")
+            .id,
+        plan.id
+    );
+    assert_eq!(
+        require_plan(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("uuid")
+            .id,
+        plan.id
+    );
     assert_eq!(
         resolve(&db, "1").await.expect_err("bare number").kind(),
         crate::AppErrorKind::Validation
@@ -257,13 +294,25 @@ async fn plan_keys_are_accepted_everywhere() {
     add_plan_items(&db, &key, std::slice::from_ref(&task_key))
         .await
         .expect("add item by key");
-    assert_eq!(list_plan_items(&db, &key).await.expect("items").len(), 1);
-    assert_eq!(plan_counts(&db, &key).await.expect("counts").tasks, 1);
+    assert_eq!(
+        list_plan_items(&db, &crate::Access::local().read_scope(), &key)
+            .await
+            .expect("items")
+            .len(),
+        1
+    );
+    assert_eq!(
+        plan_counts(&db, &crate::Access::local().read_scope(), &key)
+            .await
+            .expect("counts")
+            .tasks,
+        1
+    );
     remove_plan_item(&db, &key, &task_key)
         .await
         .expect("remove item by key");
     assert!(
-        list_plan_items(&db, &plan.id)
+        list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("items")
             .is_empty()
@@ -274,6 +323,7 @@ async fn plan_keys_are_accepted_everywhere() {
         .expect("document");
     let document_id = resolve_document_id(
         &db,
+        &crate::Access::local().read_scope(),
         &DocumentIdRef::try_from(document.key.as_str()).expect("document key"),
     )
     .await
@@ -282,14 +332,17 @@ async fn plan_keys_are_accepted_everywhere() {
         .await
         .expect("link by plan key");
     assert_eq!(
-        documents_for_plan(&db, &key).await.expect("linked").len(),
+        documents_for_plan(&db, &crate::Access::local().read_scope(), &key)
+            .await
+            .expect("linked")
+            .len(),
         1
     );
     unlink_document_from_plan(&db, &key, &document_id)
         .await
         .expect("unlink by plan key");
     assert!(
-        documents_for_plan(&db, &plan.id)
+        documents_for_plan(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("linked")
             .is_empty()
@@ -310,7 +363,10 @@ async fn plan_keys_are_accepted_everywhere() {
     assert_eq!(renamed.key, "PL-7");
     let renamed_key = resolve(&db, "PL-7").await.expect("new key");
     assert_eq!(
-        require_plan(&db, &renamed_key).await.expect("new key").id,
+        require_plan(&db, &crate::Access::local().read_scope(), &renamed_key)
+            .await
+            .expect("new key")
+            .id,
         plan.id
     );
     assert_eq!(
@@ -370,13 +426,22 @@ async fn query_plans_filters_sorts_and_counts() {
     }
 
     assert_eq!(
-        names(query_plans(&db, &PlanQuery::default()).await.expect("all")),
+        names(
+            query_plans(
+                &db,
+                &crate::Access::local().read_scope(),
+                &PlanQuery::default()
+            )
+            .await
+            .expect("all")
+        ),
         ["Alpha", "Beta", "Gamma", "Привет"]
     );
     assert_eq!(
         names(
             query_plans(
                 &db,
+                &crate::Access::local().read_scope(),
                 &PlanQuery {
                     status: Some(crate::OneOrList::One(PlanStatus::Active)),
                     ..PlanQuery::default()
@@ -391,6 +456,7 @@ async fn query_plans_filters_sorts_and_counts() {
         names(
             query_plans(
                 &db,
+                &crate::Access::local().read_scope(),
                 &PlanQuery {
                     status: Some(crate::OneOrList::Many(vec![
                         PlanStatus::Backlog,
@@ -408,6 +474,7 @@ async fn query_plans_filters_sorts_and_counts() {
         names(
             query_plans(
                 &db,
+                &crate::Access::local().read_scope(),
                 &PlanQuery {
                     q: Some("ПРИВЕТ".into()),
                     ..PlanQuery::default()
@@ -422,6 +489,7 @@ async fn query_plans_filters_sorts_and_counts() {
         names(
             query_plans(
                 &db,
+                &crate::Access::local().read_scope(),
                 &PlanQuery {
                     q: Some("pl-1".into()),
                     ..PlanQuery::default()
@@ -435,6 +503,7 @@ async fn query_plans_filters_sorts_and_counts() {
     assert_eq!(
         query_plans(
             &db,
+            &crate::Access::local().read_scope(),
             &PlanQuery {
                 q: Some("   ".into()),
                 ..PlanQuery::default()
@@ -449,6 +518,7 @@ async fn query_plans_filters_sorts_and_counts() {
         names(
             query_plans(
                 &db,
+                &crate::Access::local().read_scope(),
                 &PlanQuery {
                     q: Some("a".into()),
                     status: Some(crate::OneOrList::One(PlanStatus::Active)),
@@ -475,6 +545,7 @@ async fn query_plans_filters_sorts_and_counts() {
         .expect("member");
     let alpha = query_plans(
         &db,
+        &crate::Access::local().read_scope(),
         &PlanQuery {
             q: Some("alpha".into()),
             ..PlanQuery::default()
@@ -488,16 +559,21 @@ async fn query_plans_filters_sorts_and_counts() {
 
     delete_plan(&db, &gamma.id).await.expect("delete");
     assert_eq!(
-        query_plans(&db, &PlanQuery::default())
-            .await
-            .expect("active")
-            .len(),
+        query_plans(
+            &db,
+            &crate::Access::local().read_scope(),
+            &PlanQuery::default()
+        )
+        .await
+        .expect("active")
+        .len(),
         3
     );
     assert_eq!(
         names(
             query_plans(
                 &db,
+                &crate::Access::local().read_scope(),
                 &PlanQuery {
                     include_deleted: Some(true),
                     ..PlanQuery::default()
@@ -512,6 +588,7 @@ async fn query_plans_filters_sorts_and_counts() {
         names(
             query_plans(
                 &db,
+                &crate::Access::local().read_scope(),
                 &PlanQuery {
                     deleted_only: Some(true),
                     ..PlanQuery::default()
@@ -589,7 +666,7 @@ async fn query_plan_items_filters_and_pages_members() {
             .collect()
     }
 
-    let default = query_plan_items(&db, &query(&plan.id))
+    let default = query_plan_items(&db, &crate::Access::local().read_scope(), &query(&plan.id))
         .await
         .expect("default");
     assert_eq!(keys(&default), ["LOG-3"]);
@@ -598,6 +675,7 @@ async fn query_plan_items_filters_and_pages_members() {
 
     let full = query_plan_items(
         &db,
+        &crate::Access::local().read_scope(),
         &PlanItemsQuery {
             unfinished: Some(false),
             include_epics: Some(true),
@@ -612,6 +690,7 @@ async fn query_plan_items_filters_and_pages_members() {
 
     let first_page = query_plan_items(
         &db,
+        &crate::Access::local().read_scope(),
         &PlanItemsQuery {
             unfinished: Some(false),
             include_epics: Some(true),
@@ -626,6 +705,7 @@ async fn query_plan_items_filters_and_pages_members() {
 
     let last_page = query_plan_items(
         &db,
+        &crate::Access::local().read_scope(),
         &PlanItemsQuery {
             unfinished: Some(false),
             include_epics: Some(true),

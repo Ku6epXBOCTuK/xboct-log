@@ -212,6 +212,55 @@ pub async fn resolve_task_id_str(mut sql: impl Sql, id: &str) -> Result<TaskKey>
     resolve_task_id(&mut *conn, &key).await
 }
 
+pub async fn resolve_task_id_str_scoped(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    id: &str,
+) -> Result<TaskKey> {
+    let mut conn = sql.conn().await?;
+    let trimmed = id.trim();
+    if is_bare_number(trimmed) {
+        let number: i64 = trimmed
+            .parse()
+            .map_err(|error: std::num::ParseIntError| AppError::validation(error.to_string()))?;
+        let candidates = ids_by_number(&mut *conn, number, false).await?;
+        if candidates.is_empty() {
+            return Err(AppError::validation(format!(
+                "task id must be 'PREFIX-NUMBER' - no task {number} in the backlog"
+            )));
+        }
+        return Err(AppError::validation(format!(
+            "task id must be 'PREFIX-NUMBER' - use {}",
+            candidates.join(", ")
+        )));
+    }
+    let key = TaskKey::parse(trimmed)?;
+    resolve_task_id_scoped(&mut *conn, scope, &key).await
+}
+
+pub async fn resolve_task_id_scoped(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    key: &TaskKey,
+) -> Result<TaskKey> {
+    let mut conn = sql.conn().await?;
+    if let Some(found) = lookup_task(&mut *conn, key.as_str()).await? {
+        let visible = crate::access::project_of_task(&mut *conn, &found)
+            .await?
+            .is_some_and(|project| scope.allows(project.as_str()));
+        if visible {
+            return Ok(found);
+        }
+        return Err(AppError::not_found(format!("task {key} not found")));
+    }
+    let hint = hint_for_full_id(&mut *conn, key.as_str()).await?;
+    let message = match hint {
+        Some(hint) => format!("task {key} not found - {hint}"),
+        None => format!("task {key} not found"),
+    };
+    Err(AppError::not_found(message))
+}
+
 pub async fn resolve_task_id(mut sql: impl Sql, key: &TaskKey) -> Result<TaskKey> {
     let mut conn = sql.conn().await?;
     if let Some(found) = lookup_task(&mut *conn, key.as_str()).await? {

@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 
+pub mod access;
 pub mod activity;
 pub mod actor;
 pub mod attachments;
@@ -24,6 +25,10 @@ mod generated_descriptions {
 
 pub use generated_descriptions::*;
 
+pub use access::{
+    Access, InstanceRole, Principal, ProjectRole, ReadScope, project_of_attachment,
+    project_of_comment, project_of_document, project_of_scope, project_of_task, project_of_task_id,
+};
 pub use activity::activity_read;
 pub use activity::events;
 pub use activity::request_log;
@@ -106,8 +111,8 @@ pub use projects::{
     INBOX_PROJECT_ID, INBOX_PROJECT_PREFIX, NewProject, Project, ProjectDetails, ProjectPatch,
     ProjectWithCounts, RESERVED_PROJECT_PREFIXES, ScopeCount, create_project, ensure_inbox,
     get_project, list_projects, normalize_prefix, normalize_repo, optional_repo, project_by_repo,
-    project_details, project_prefix_error, project_with_counts, repo_error, require_repo,
-    resolve_project_ref, update_project,
+    project_details, project_exists, project_prefix_error, project_with_counts, repo_error,
+    require_repo, resolve_project_ref, update_project,
 };
 pub use request_log::{
     RequestLogExport, RequestLogFilter, RequestLogPage, RequestLogRecord, RequestOutcome,
@@ -143,8 +148,9 @@ pub use tasks::{
     create_task, delete_task, get_task, get_tasks_by_ids, link_report, list_revisions, list_tasks,
     move_task, now_iso, parse_search_query, prepare_task, remove_blocker, remove_link,
     remove_link_in_tx, remove_link_outcome, resolve_task_id, resolve_task_id_any,
-    resolve_task_id_any_str, resolve_task_id_str, restore_task, task_options, task_stats,
-    update_task, update_task_detailed, warnings_for,
+    resolve_task_id_any_str, resolve_task_id_scoped, resolve_task_id_str,
+    resolve_task_id_str_scoped, restore_task, task_options, task_stats, update_task,
+    update_task_detailed, warnings_for,
 };
 pub use workspace::assignees;
 pub use workspace::comments;

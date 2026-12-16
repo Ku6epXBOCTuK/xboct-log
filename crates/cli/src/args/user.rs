@@ -1,6 +1,6 @@
 use super::*;
 
-const USAGE: &str = "usage: xboct-log user list|add <name>|reset <name> [--data <dir>]";
+const USAGE: &str = "usage: xboct-log user list|add <name> [--admin]|reset <name>|promote <name>|demote <name>|grant <name> <project_id> <read|write>|revoke <name> <project_id> [--data <dir>]";
 
 pub(super) fn parse_user(
     args: &[String],
@@ -14,21 +14,78 @@ pub(super) fn parse_user(
         let argument = args[index].as_str();
         match argument {
             "list" => action = Some(UserAction::List),
-            "add" | "reset" => {
+            "add" => {
+                let name = args
+                    .get(index + 1)
+                    .filter(|value| !value.starts_with('-'))
+                    .ok_or_else(|| format!("add needs a username\n{USAGE}"))?;
+                let admin = args.get(index + 2).is_some_and(|value| value == "--admin");
+                action = Some(UserAction::Add {
+                    username: name.clone(),
+                    role: if admin {
+                        InstanceRole::Admin
+                    } else {
+                        InstanceRole::Member
+                    },
+                });
+                index += if admin { 2 } else { 1 };
+            }
+            "reset" => {
+                let name = args
+                    .get(index + 1)
+                    .filter(|value| !value.starts_with('-'))
+                    .ok_or_else(|| format!("reset needs a username\n{USAGE}"))?;
+                action = Some(UserAction::Reset {
+                    username: name.clone(),
+                });
+                index += 1;
+            }
+            "promote" | "demote" => {
                 let name = args
                     .get(index + 1)
                     .filter(|value| !value.starts_with('-'))
                     .ok_or_else(|| format!("{argument} needs a username\n{USAGE}"))?;
-                action = Some(if argument == "add" {
-                    UserAction::Add {
-                        username: name.clone(),
-                    }
-                } else {
-                    UserAction::Reset {
-                        username: name.clone(),
-                    }
+                action = Some(UserAction::SetRole {
+                    username: name.clone(),
+                    role: if argument == "promote" {
+                        InstanceRole::Admin
+                    } else {
+                        InstanceRole::Member
+                    },
                 });
                 index += 1;
+            }
+            "grant" => {
+                let name = args.get(index + 1).ok_or_else(|| {
+                    format!("grant needs a username, project_id and role\n{USAGE}")
+                })?;
+                let project = args.get(index + 2).ok_or_else(|| {
+                    format!("grant needs a username, project_id and role\n{USAGE}")
+                })?;
+                let role = args.get(index + 3).ok_or_else(|| {
+                    format!("grant needs a username, project_id and role\n{USAGE}")
+                })?;
+                let role = ProjectRole::try_from(role.as_str())
+                    .map_err(|error| format!("{error}\n{USAGE}"))?;
+                action = Some(UserAction::Grant {
+                    username: name.clone(),
+                    project_id: project.clone(),
+                    role,
+                });
+                index += 3;
+            }
+            "revoke" => {
+                let name = args
+                    .get(index + 1)
+                    .ok_or_else(|| format!("revoke needs a username and project_id\n{USAGE}"))?;
+                let project = args
+                    .get(index + 2)
+                    .ok_or_else(|| format!("revoke needs a username and project_id\n{USAGE}"))?;
+                action = Some(UserAction::Revoke {
+                    username: name.clone(),
+                    project_id: project.clone(),
+                });
+                index += 2;
             }
             "--data" => {
                 data = Some(PathBuf::from(value_after(args, &mut index, "--data")?));
@@ -78,7 +135,8 @@ mod tests {
             invocation,
             Invocation::User(User {
                 action: UserAction::Add {
-                    username: "alice".to_string()
+                    username: "alice".to_string(),
+                    role: InstanceRole::Member,
                 },
                 data: Some(PathBuf::from("C:/data")),
             })
@@ -103,5 +161,49 @@ mod tests {
         assert!(error.contains("needs a username"), "{error}");
         let error = parse_user(&strings(&["user", "reset", "bob"]), None, None).unwrap_err();
         assert!(error.contains("--data"), "{error}");
+    }
+
+    #[test]
+    fn parses_roles_into_enums() {
+        let invocation = parse_user(
+            &strings(&["user", "add", "alice", "--admin", "--data", "C:/data"]),
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            invocation,
+            Invocation::User(User {
+                action: UserAction::Add {
+                    username: "alice".to_string(),
+                    role: InstanceRole::Admin,
+                },
+                data: Some(PathBuf::from("C:/data")),
+            })
+        );
+        let invocation = parse_user(
+            &strings(&["user", "grant", "bob", "ALP", "write", "--data", "C:/data"]),
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            invocation,
+            Invocation::User(User {
+                action: UserAction::Grant {
+                    username: "bob".to_string(),
+                    project_id: "ALP".to_string(),
+                    role: ProjectRole::Write,
+                },
+                data: Some(PathBuf::from("C:/data")),
+            })
+        );
+        let error = parse_user(
+            &strings(&["user", "grant", "bob", "ALP", "owner", "--data", "C:/data"]),
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(error.contains("role must be read or write"), "{error}");
     }
 }

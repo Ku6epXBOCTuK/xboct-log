@@ -34,8 +34,10 @@ impl Op for TasksOptions {
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             validate_limit(input.limit, 50, 5000)?;
+            let scope = ctx.read_scope();
             xboct_log_core::task_options(
                 &mut *ctx,
+                &scope,
                 input.project_id.as_ref().map(ProjectId::as_str),
                 input.q.as_deref(),
                 input.limit,
@@ -65,7 +67,11 @@ impl Op for TasksStats {
         ctx: &mut crate::Call<'_>,
         _input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async { xboct_log_core::task_stats(&mut *ctx).await }).await
+        crate::plain(async {
+            let scope = ctx.read_scope();
+            xboct_log_core::task_stats(&mut *ctx, &scope).await
+        })
+        .await
     }
 }
 
@@ -108,8 +114,10 @@ impl Op for TasksRevisionsList {
                 ));
             }
             validate_limit(input.limit, 50, 200)?;
+            let scope = ctx.read_scope();
             xboct_log_core::list_revisions(
                 &mut *ctx,
+                &scope,
                 &input.task_id,
                 input.field.as_deref(),
                 input.limit,
@@ -176,7 +184,8 @@ impl Op for TasksDeletedList {
                 query["q"] = json!(q);
             }
             let filters: xboct_log_core::TaskFilters = serde_json::from_value(query)?;
-            list_tasks(&mut *ctx, &filters).await
+            let scope = ctx.read_scope();
+            list_tasks(&mut *ctx, &scope, &filters).await
         })
         .await
     }
@@ -210,7 +219,8 @@ impl Op for TasksGetMany {
                 .iter()
                 .map(|key| key.as_str().to_string())
                 .collect();
-            let many = xboct_log_core::get_tasks_by_ids(&mut *ctx, &ids).await?;
+            let scope = ctx.read_scope();
+            let many = xboct_log_core::get_tasks_by_ids(&mut *ctx, &scope, &ids).await?;
             Ok(many)
         })
         .await

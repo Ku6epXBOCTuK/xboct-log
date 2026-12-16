@@ -302,6 +302,7 @@ pub async fn add_link_in_tx(
 
 pub async fn link_report(
     mut sql: impl Sql,
+    scope: &crate::ReadScope,
     key: &TaskKey,
     field: TaskField,
     outcome: LinkOutcome,
@@ -318,7 +319,7 @@ pub async fn link_report(
         .into_iter()
         .filter(|link| exclude_key.is_none_or(|excluded| link.task_id != *excluded))
         .collect();
-    let task = get_task(&mut *conn, key.as_str()).await?;
+    let task = get_task(&mut *conn, scope, key.as_str()).await?;
     Ok(Linked {
         task,
         changes,
@@ -459,5 +460,5 @@ pub async fn remove_blocker(
 
 pub async fn link_task(mut sql: impl Sql, key: &TaskKey) -> Result<Task> {
     let mut conn = sql.conn().await?;
-    get_task(&mut *conn, key.as_str()).await
+    super::sql::get_task_unscoped(&mut *conn, key.as_str()).await
 }

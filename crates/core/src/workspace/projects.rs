@@ -7,13 +7,14 @@ pub use rules::{
     normalize_prefix, normalize_repo, optional_repo, project_prefix_error, repo_error,
     require_repo, slugify_project_slug,
 };
+pub(crate) use store::project_by_id;
 pub use store::{
-    ensure_inbox, get_project, list_projects, project_by_repo, project_details,
+    ensure_inbox, get_project, list_projects, project_by_repo, project_details, project_exists,
     project_with_counts, resolve_project_ref,
 };
 
 use self::rules::archive_base;
-use self::store::{archive_counter, project_by_id, repo_conflict, repo_owner, unique_slug};
+use self::store::{archive_counter, repo_conflict, repo_owner, unique_slug};
 use crate::common::{SqliteWriteResult, now_iso};
 use crate::ids::ProjectId;
 use crate::{AppError, Result, Sql};
@@ -153,7 +154,7 @@ pub async fn update_project(mut sql: impl Sql, id: &str, patch: ProjectPatch) ->
     .await
     .conflict_with("project repository already exists")?;
 
-    get_project(&mut *conn, id)
+    project_by_id(&mut conn, id)
         .await?
         .ok_or_else(|| AppError::unexpected(format!("project {id} disappeared after update")))
 }

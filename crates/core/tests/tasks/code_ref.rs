@@ -40,7 +40,13 @@ async fn code_reference_keeps_its_symbol_when_unrelated_fields_change() {
     )
     .await
     .expect("update");
-    let stored = get_task(&db, created.task.id.as_str()).await.expect("get");
+    let stored = get_task(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        created.task.id.as_str(),
+    )
+    .await
+    .expect("get");
     assert_eq!(
         stored.code_path.as_deref(),
         Some("crates/core/src/tasks/model.rs")
@@ -97,6 +103,7 @@ async fn code_reference_is_filterable_selectable_and_reported_as_a_change() {
     .expect("create");
     let page = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(json!({
             "code_path": "tasks/code_ref.rs",
             "fields": ["id", "code_path", "code_symbol"]

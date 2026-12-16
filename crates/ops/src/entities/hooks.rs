@@ -64,6 +64,25 @@ impl Op for HookClose {
     type Input = HookCloseInput;
     type Output = BatchSummary;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let remote = input.remote.clone();
+        async move {
+            let remote = require_repo(&remote)?;
+            let project = project_by_repo(&mut *call, &remote).await?.ok_or_else(|| {
+                AppError::not_found(format!(
+                    "no project with repository '{remote}'; set repo on the target project with projects_update"
+                ))
+            })?;
+            let access = call.access.clone();
+            access.check_write(project.id.as_str(), || {
+                AppError::not_found(format!("no project with repository '{remote}'"))
+            })
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,

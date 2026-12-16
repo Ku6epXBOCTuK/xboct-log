@@ -22,9 +22,13 @@ async fn links_tasks_and_releases_blockers() {
     )
     .await
     .expect("relate");
-    let first = get_task(&db, "LOG-1").await.expect("read first");
+    let first = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-1")
+        .await
+        .expect("read first");
     assert_eq!(first.relates_to, vec!["LOG-2"]);
-    let second = get_task(&db, "LOG-2").await.expect("read second");
+    let second = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+        .await
+        .expect("read second");
     assert_eq!(second.relates_to, vec!["LOG-1"]);
 
     add_link(
@@ -68,13 +72,17 @@ async fn links_tasks_and_releases_blockers() {
     add_blocker(&db, &TaskKey::from("LOG-1"), &TaskKey::from("LOG-2"))
         .await
         .expect("blocker");
-    let blocked = get_task(&db, "LOG-1").await.expect("read blocked");
+    let blocked = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-1")
+        .await
+        .expect("read blocked");
     assert_eq!(blocked.blocked_by, vec!["LOG-2"]);
 
     remove_blocker(&db, &TaskKey::from("LOG-1"), &TaskKey::from("LOG-2"))
         .await
         .expect("release");
-    let released = get_task(&db, "LOG-1").await.expect("read released");
+    let released = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-1")
+        .await
+        .expect("read released");
     assert!(released.blocked_by.is_empty());
     assert_eq!(released.status, Status::Backlog);
 
@@ -109,7 +117,10 @@ async fn an_open_blocker_blocks_the_task_and_its_dependents() {
         .await
         .expect("blocker");
     assert_eq!(
-        get_task(&db, "LOG-2").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+            .await
+            .expect("read")
+            .status,
         Status::Blocked
     );
 
@@ -117,7 +128,10 @@ async fn an_open_blocker_blocks_the_task_and_its_dependents() {
         .await
         .expect("cascade blocker");
     assert_eq!(
-        get_task(&db, "LOG-3").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+            .await
+            .expect("read")
+            .status,
         Status::Blocked
     );
 
@@ -157,7 +171,10 @@ async fn a_closed_or_missing_blocker_does_not_block_and_done_is_not_reopened() {
         .await
         .expect("blocker");
     assert_eq!(
-        get_task(&db, "LOG-2").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+            .await
+            .expect("read")
+            .status,
         Status::Backlog
     );
 
@@ -172,7 +189,10 @@ async fn a_closed_or_missing_blocker_does_not_block_and_done_is_not_reopened() {
         .await
         .expect("blocker");
     assert_eq!(
-        get_task(&db, "LOG-3").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+            .await
+            .expect("read")
+            .status,
         Status::Cancelled
     );
 }
@@ -210,11 +230,17 @@ async fn updating_a_blocker_releases_and_reblocks_the_whole_chain() {
     assert_eq!(released[0]["task_id"], "LOG-2");
     assert_eq!(released[0]["changes"][0]["to"], "backlog");
     assert_eq!(
-        get_task(&db, "LOG-2").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+            .await
+            .expect("read")
+            .status,
         Status::Backlog
     );
     assert_eq!(
-        get_task(&db, "LOG-3").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+            .await
+            .expect("read")
+            .status,
         Status::Blocked
     );
 
@@ -230,11 +256,17 @@ async fn updating_a_blocker_releases_and_reblocks_the_whole_chain() {
     assert_eq!(reopened["released"][0]["task_id"], "LOG-2");
     assert_eq!(reopened["released"][0]["changes"][0]["to"], "blocked");
     assert_eq!(
-        get_task(&db, "LOG-2").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+            .await
+            .expect("read")
+            .status,
         Status::Blocked
     );
     assert_eq!(
-        get_task(&db, "LOG-3").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+            .await
+            .expect("read")
+            .status,
         Status::Blocked
     );
 }
@@ -267,11 +299,17 @@ async fn closing_a_blocker_releases_its_dependent_and_keeps_the_links() {
     assert_eq!(released.len(), 1);
     assert_eq!(released[0]["task_id"], "LOG-2");
     assert_eq!(
-        get_task(&db, "LOG-2").await.expect("read").blocked_by,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+            .await
+            .expect("read")
+            .blocked_by,
         vec!["LOG-1"]
     );
     assert_eq!(
-        get_task(&db, "LOG-3").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+            .await
+            .expect("read")
+            .status,
         Status::Blocked
     );
 }
@@ -302,7 +340,9 @@ async fn a_manual_block_with_an_external_reason_is_untouched_by_other_links() {
         .await
         .expect("remove");
 
-    let task = get_task(&db, "LOG-3").await.expect("read");
+    let task = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+        .await
+        .expect("read");
     assert_eq!(task.status, Status::Blocked);
     assert_eq!(task.blocked_reason.as_deref(), Some("waiting on a vendor"));
 }
@@ -340,7 +380,9 @@ async fn closing_a_blocker_keeps_an_independent_manual_block() {
     );
     assert!(closed["released"].as_array().expect("released").is_empty());
 
-    let task = get_task(&db, "LOG-2").await.expect("read dependent");
+    let task = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+        .await
+        .expect("read dependent");
     assert_eq!(task.status, Status::Blocked);
     assert_eq!(task.blocked_reason.as_deref(), Some("waiting on a vendor"));
     assert_eq!(task.blocked_by, vec!["LOG-1"]);
@@ -383,7 +425,9 @@ async fn closing_a_blocker_releases_a_task_blocked_without_a_saved_status() {
     assert_eq!(released[0]["changes"][0]["from"], "blocked");
     assert_eq!(released[0]["changes"][0]["to"], "open");
 
-    let task = get_task(&db, "LOG-2").await.expect("read dependent");
+    let task = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+        .await
+        .expect("read dependent");
     assert_eq!(task.status, Status::Open);
     assert!(task.blocked_reason.is_none());
     assert_eq!(task.blocked_by, vec!["LOG-1"]);

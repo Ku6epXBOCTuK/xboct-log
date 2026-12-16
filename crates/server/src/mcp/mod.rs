@@ -17,10 +17,10 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use serde_json::{Value, json};
 use xboct_log_core::{
-    APP_NAME, ActivitySource, AppError, Attachment, AttachmentContents, AttachmentId, AutoBackup,
-    Config, Db, Document, DocumentIdRef, Events, RequestLogRecord, RequestMeta, RequestOutcome,
-    attachment_by_id, attachment_format, list_all_attachments, list_documents,
-    read_attachment_file, record_request, require_document, resolve_document_id,
+    APP_NAME, Access, ActivitySource, AppError, Attachment, AttachmentContents, AttachmentId,
+    AutoBackup, Config, Db, Document, DocumentIdRef, Events, ReadScope, RequestLogRecord,
+    RequestMeta, RequestOutcome, attachment_by_id, attachment_format, list_all_attachments,
+    list_documents, read_attachment_file, record_request, require_document, resolve_document_id,
 };
 use xboct_log_ops::{Ctx, Kind, OpInfo, OpScope, dispatch, metadata, schema_of, tool_schema};
 
@@ -95,13 +95,14 @@ impl Backlog {
         }
     }
 
-    fn context(&self, meta: RequestMeta) -> Ctx {
+    fn context(&self, meta: RequestMeta, access: Access) -> Ctx {
         Ctx {
             auto_backup: self.auto_backup.clone(),
             ..Ctx::new(
                 self.db.clone(),
                 self.events.clone(),
                 self.config.clone(),
+                access,
                 meta,
             )
         }
@@ -111,19 +112,24 @@ impl Backlog {
         self.config.resolved_media_dir()
     }
 
-    async fn attachments(&self) -> Result<Vec<Attachment>, AppError> {
-        list_all_attachments(&self.db, &self.media_dir()).await
+    async fn attachments(&self, scope: &ReadScope) -> Result<Vec<Attachment>, AppError> {
+        list_all_attachments(&self.db, scope, &self.media_dir()).await
+    }
+
+    async fn documents(&self, scope: &ReadScope) -> Result<Vec<Document>, AppError> {
+        list_documents(&self.db, scope, None).await
     }
 
     async fn read_attachment(
         &self,
         id: &AttachmentId,
+        scope: &ReadScope,
     ) -> Result<(Attachment, AttachmentContents), AppError> {
         let media_dir = self.media_dir();
-        let attachment = attachment_by_id(&self.db, &media_dir, id)
+        let attachment = attachment_by_id(&self.db, scope, &media_dir, id)
             .await?
             .ok_or_else(|| AppError::not_found(format!("no attachment with the id {id}")))?;
-        let contents = read_attachment_file(&self.db, &media_dir, id).await?;
+        let contents = read_attachment_file(&self.db, &media_dir, id, scope).await?;
         Ok((attachment, contents))
     }
 }
@@ -162,9 +168,12 @@ impl ServerHandler for Backlog {
         let started = Instant::now();
         let requested = request.name.clone();
         let arguments = Value::Object(request.arguments.unwrap_or_default());
-        let meta = request_meta(&context, &self.instance_id);
+        let access = access_for_context(&context).map_err(internal)?;
+        let meta = request_meta(&context, &self.instance_id, &access);
 
-        let (name, arguments, tool_result) = self.call_named(&requested, arguments, &meta).await;
+        let (name, arguments, tool_result) = self
+            .call_named_as(&requested, arguments, &meta, access)
+            .await;
         let outcome = match failure_details(&tool_result) {
             Some((kind, message)) => RequestOutcome::Error { kind, message },
             None => RequestOutcome::Ok,
@@ -192,8 +201,10 @@ impl ServerHandler for Backlog {
     async fn list_resources(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, McpError> {
+        let access = access_for_context(&context).map_err(internal)?;
+        let scope = access.read_scope();
         let mut resources = vec![
             Resource::new(ATTACHMENT_INDEX_URI, "attachments")
                 .with_title(mcp_text::RESOURCES_TITLE)
@@ -205,7 +216,7 @@ impl ServerHandler for Backlog {
                 .with_mime_type("application/json"),
         ];
         for attachment in self
-            .attachments()
+            .attachments(&scope)
             .await
             .map_err(internal)?
             .into_iter()
@@ -213,7 +224,7 @@ impl ServerHandler for Backlog {
         {
             resources.push(attachment_resource(&attachment));
         }
-        for document in list_documents(&self.db, None).await.map_err(internal)? {
+        for document in self.documents(&scope).await.map_err(internal)? {
             resources.push(document_resource(&document));
         }
         Ok(ListResourcesResult::with_all_items(resources))
@@ -240,11 +251,14 @@ impl ServerHandler for Backlog {
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
         let uri = request.uri;
+        let access = access_for_context(&context).map_err(internal)?;
+        let scope = access.read_scope();
         if uri == DOCUMENT_INDEX_URI {
-            let listed: Vec<Value> = list_documents(&self.db, None)
+            let listed: Vec<Value> = self
+                .documents(&scope)
                 .await
                 .map_err(internal)?
                 .into_iter()
@@ -279,18 +293,22 @@ impl ServerHandler for Backlog {
                     Some(json!({ "uri": uri, "error": error.message() })),
                 )
             })?;
-            let id = resolve_document_id(&self.db, &id).await.map_err(|error| {
-                McpError::resource_not_found(
-                    uri.clone(),
-                    Some(json!({ "uri": uri, "error": error.message() })),
-                )
-            })?;
-            let document = require_document(&self.db, &id).await.map_err(|error| {
-                McpError::resource_not_found(
-                    uri.clone(),
-                    Some(json!({ "uri": uri, "error": error.message() })),
-                )
-            })?;
+            let id = resolve_document_id(&self.db, &scope, &id)
+                .await
+                .map_err(|error| {
+                    McpError::resource_not_found(
+                        uri.clone(),
+                        Some(json!({ "uri": uri, "error": error.message() })),
+                    )
+                })?;
+            let document = require_document(&self.db, &scope, &id)
+                .await
+                .map_err(|error| {
+                    McpError::resource_not_found(
+                        uri.clone(),
+                        Some(json!({ "uri": uri, "error": error.message() })),
+                    )
+                })?;
             return Ok(
                 ReadResourceResult::new(vec![ResourceContents::TextResourceContents {
                     uri: uri.clone(),
@@ -303,7 +321,7 @@ impl ServerHandler for Backlog {
         }
         if uri == ATTACHMENT_INDEX_URI {
             let listed: Vec<Attachment> = self
-                .attachments()
+                .attachments(&scope)
                 .await
                 .map_err(internal)?
                 .into_iter()
@@ -330,7 +348,7 @@ impl ServerHandler for Backlog {
                 Some(json!({ "uri": uri, "error": error.message() })),
             )
         })?;
-        let (attachment, contents) = self.read_attachment(&id).await.map_err(|error| {
+        let (attachment, contents) = self.read_attachment(&id, &scope).await.map_err(|error| {
             McpError::resource_not_found(
                 uri.clone(),
                 Some(json!({ "uri": uri, "error": error.message() })),

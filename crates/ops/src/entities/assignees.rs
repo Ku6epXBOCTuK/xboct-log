@@ -26,7 +26,8 @@ impl Op for AssigneesList {
         _input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let items = list_assignees(&mut *ctx).await?;
+            let scope = ctx.read_scope();
+            let items = list_assignees(&mut *ctx, &scope).await?;
             Ok(Items { items })
         })
         .await
@@ -47,6 +48,7 @@ impl Op for AssigneesCreate {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = CreateInput;
     type Output = AssigneeRecord;
@@ -75,6 +77,7 @@ impl Op for AssigneesRename {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = RenameInput;
     type Output = AssigneeRecord;
@@ -107,6 +110,7 @@ impl Op for AssigneesDelete {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = DeleteInput;
     type Output = DeleteOutput;

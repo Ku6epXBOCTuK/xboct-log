@@ -1,7 +1,6 @@
 use super::rows::blocking_info_for;
 use super::*;
 use crate::tasks::model::ChildrenCounts;
-use crate::tasks::resolve::resolve_task_id_str;
 
 pub(crate) fn fields_of(filters: &TaskFilters) -> Option<Vec<String>> {
     parse_fields(filters.fields.as_ref())
@@ -100,11 +99,15 @@ pub(crate) fn pick_fields(task: Task, fields: Option<&[String]>) -> TaskListEntr
     )
 }
 
-pub async fn list_tasks(mut sql: impl Sql, filters: &TaskFilters) -> Result<TaskList> {
+pub async fn list_tasks(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    filters: &TaskFilters,
+) -> Result<TaskList> {
     let mut conn = sql.conn().await?;
     filters.validate()?;
     let (limit, offset) = filters.pagination()?;
-    list_tasks_unchecked(&mut *conn, filters, limit, offset).await
+    list_tasks_unchecked(&mut *conn, filters, limit, offset, scope).await
 }
 
 pub(crate) async fn list_tasks_unchecked(
@@ -112,6 +115,7 @@ pub(crate) async fn list_tasks_unchecked(
     filters: &TaskFilters,
     limit: Limit,
     offset: Offset,
+    scope: &crate::ReadScope,
 ) -> Result<TaskList> {
     let mut conn = sql.conn().await?;
     let resolved_filters;
@@ -140,7 +144,8 @@ pub(crate) async fn list_tasks_unchecked(
 
     let mut count = QueryBuilder::new("SELECT COUNT(*) FROM tasks");
     push_from(&mut count, filters);
-    push_where(&mut count, filters);
+    count.push(" WHERE 1 = 1");
+    push_where(&mut count, filters, scope);
     let total: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
 
     let mut query = QueryBuilder::new(
@@ -157,7 +162,8 @@ pub(crate) async fn list_tasks_unchecked(
         query.push("NULL AS scope_name FROM tasks");
     }
     push_from(&mut query, filters);
-    push_where(&mut query, filters);
+    query.push(" WHERE 1 = 1");
+    push_where(&mut query, filters, scope);
     push_order(&mut query, filters);
     query
         .push(" LIMIT ")
@@ -296,14 +302,34 @@ pub(crate) async fn task_by_key(mut sql: impl Sql, key: &str) -> Result<Option<T
     Ok(Some(task))
 }
 
-pub async fn get_task(mut sql: impl Sql, id: &str) -> Result<Task> {
+pub async fn get_task(mut sql: impl Sql, scope: &crate::ReadScope, id: &str) -> Result<Task> {
+    let mut conn = sql.conn().await?;
+    if let Some(task) = task_by_key(&mut *conn, id).await?
+        && task.deleted_at.is_none()
+    {
+        if !scope.allows(task.project_id.as_str()) {
+            return Err(AppError::not_found(format!("task {id} not found")));
+        }
+        return Ok(task);
+    }
+    let key = super::super::resolve::resolve_task_id_str_scoped(&mut *conn, scope, id).await?;
+    let task = task_by_key(&mut *conn, key.as_str())
+        .await?
+        .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))?;
+    if !scope.allows(task.project_id.as_str()) {
+        return Err(AppError::not_found(format!("task {key} not found")));
+    }
+    Ok(task)
+}
+
+pub(crate) async fn get_task_unscoped(mut sql: impl Sql, id: &str) -> Result<Task> {
     let mut conn = sql.conn().await?;
     if let Some(task) = task_by_key(&mut *conn, id).await?
         && task.deleted_at.is_none()
     {
         return Ok(task);
     }
-    let key = resolve_task_id_str(&mut *conn, id).await?;
+    let key = super::super::resolve::resolve_task_id_str(&mut *conn, id).await?;
     task_by_key(&mut *conn, key.as_str())
         .await?
         .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))

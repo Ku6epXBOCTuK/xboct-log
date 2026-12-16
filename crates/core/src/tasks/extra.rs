@@ -8,11 +8,11 @@ use std::{
 };
 
 use crate::ids::{ProjectId, TaskKey};
-use crate::{AppError, Result, Sql, validate_limit, validate_offset};
+use crate::{AppError, ReadScope, Result, Sql, validate_limit, validate_offset};
 
 use super::filters::TaskFilters;
 use super::model::{ChildrenCounts, EpicSummary, Status, Task, TaskList, TaskListEntry, TaskStats};
-use super::resolve::resolve_task_id;
+use super::resolve::resolve_task_id_scoped;
 use super::search::SearchQuery;
 use super::sql::{count_children_by_epic, list_tasks_unchecked, task_by_key};
 
@@ -23,30 +23,62 @@ fn entry_id(item: &TaskListEntry) -> &str {
     }
 }
 
+async fn count_status_rows(
+    conn: &mut sqlx::SqliteConnection,
+    project_id: Option<&str>,
+    is_epic: bool,
+    scope: &ReadScope,
+) -> Result<BTreeMap<Status, i64>> {
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT status, COUNT(*) FROM tasks WHERE is_epic = ",
+    );
+    qb.push_bind(i64::from(is_epic));
+    qb.push(" AND deleted_at IS NULL");
+    if let Some(project) = project_id {
+        qb.push(" AND project_id = ").push_bind(project);
+    }
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::ProjectId);
+    qb.push(" GROUP BY status");
+    let rows: Vec<(String, i64)> = qb.build_query_as().fetch_all(&mut *conn).await?;
+    let mut counts: BTreeMap<Status, i64> = Status::ALL.iter().map(|status| (*status, 0)).collect();
+    for (status, count) in rows {
+        let status = Status::parse_db(&status, "task status statistics")?;
+        counts.insert(status, count);
+    }
+    Ok(counts)
+}
+
 pub async fn count_by_status(
     mut sql: impl Sql,
+    scope: &ReadScope,
     project_id: Option<&str>,
     is_epic: bool,
 ) -> Result<BTreeMap<Status, i64>> {
     let mut conn = sql.conn().await?;
-    crate::common::count_by_status(&mut *conn, project_id, is_epic).await
+    count_status_rows(&mut conn, project_id, is_epic, scope).await
 }
 
-pub async fn count_tasks_by_status(mut sql: impl Sql) -> Result<BTreeMap<Status, i64>> {
+pub async fn count_tasks_by_status(
+    mut sql: impl Sql,
+    scope: &ReadScope,
+) -> Result<BTreeMap<Status, i64>> {
     let mut conn = sql.conn().await?;
-    count_by_status(&mut *conn, None, false).await
+    count_status_rows(&mut conn, None, false, scope).await
 }
 
 async fn list_epics_for_stats(
     mut sql: impl Sql,
     children: &BTreeMap<TaskKey, ChildrenCounts>,
+    scope: &ReadScope,
 ) -> Result<Vec<EpicSummary>> {
     let mut conn = sql.conn().await?;
-    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
-        "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_key, project_id, title, status FROM tasks WHERE is_epic = 1 AND deleted_at IS NULL ORDER BY number ASC",
-    )
-    .fetch_all(&mut *conn)
-    .await?;
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_key, project_id, title, status FROM tasks WHERE is_epic = 1 AND deleted_at IS NULL",
+    );
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::ProjectId);
+    qb.push(" ORDER BY number ASC");
+    let rows: Vec<(String, String, String, String)> =
+        qb.build_query_as().fetch_all(&mut *conn).await?;
     rows.into_iter()
         .map(|(key, project_id, title, status)| {
             let id = TaskKey::parse(&key)?;
@@ -62,16 +94,17 @@ async fn list_epics_for_stats(
         .collect()
 }
 
-pub async fn task_stats(mut sql: impl Sql) -> Result<TaskStats> {
+pub async fn task_stats(mut sql: impl Sql, scope: &ReadScope) -> Result<TaskStats> {
     let mut conn = sql.conn().await?;
-    let tasks = count_tasks_by_status(&mut *conn).await?;
+    let tasks = count_status_rows(&mut conn, None, false, scope).await?;
     let children = count_children_by_epic(&mut *conn).await?;
-    let epics = list_epics_for_stats(&mut *conn, &children).await?;
+    let epics = list_epics_for_stats(&mut *conn, &children, scope).await?;
     Ok(TaskStats { tasks, epics })
 }
 
 pub async fn task_options(
     mut sql: impl Sql,
+    scope: &ReadScope,
     project_id: Option<&str>,
     query: Option<&str>,
     limit: Option<i64>,
@@ -129,7 +162,7 @@ pub async fn task_options(
     for value in inputs {
         let filters: TaskFilters = serde_json::from_value(value)?;
         filters.validate()?;
-        let page = list_tasks_unchecked(&mut *conn, &filters, limit, offset).await?;
+        let page = list_tasks_unchecked(&mut *conn, &filters, limit, offset, scope).await?;
         total += page.total;
         matched.extend(page.items);
     }
@@ -194,12 +227,13 @@ pub struct RevisionsPage {
 
 pub async fn list_revisions(
     mut sql: impl Sql,
+    scope: &ReadScope,
     task_id: &TaskKey,
     field: Option<&str>,
     limit: Option<i64>,
 ) -> Result<RevisionsPage> {
     let mut conn = sql.conn().await?;
-    let key = resolve_task_id(&mut *conn, task_id).await?;
+    let key = resolve_task_id_scoped(&mut *conn, scope, task_id).await?;
     let rows: Vec<(i64, String, String, Option<String>, String, String)> = sqlx::query_as(
         "SELECT r.id, (SELECT key FROM task_keys WHERE task_id = tasks.id) AS task_id, r.field, r.ref_id, r.body, r.created_at FROM task_revisions r JOIN tasks ON tasks.id = r.task_id WHERE tasks.id = (SELECT task_id FROM task_keys WHERE key = ?) ORDER BY r.id ASC",
     )
@@ -223,7 +257,11 @@ pub struct TaskMany {
     pub missing: Vec<String>,
 }
 
-pub async fn get_tasks_by_ids(mut sql: impl Sql, ids: &[String]) -> Result<TaskMany> {
+pub async fn get_tasks_by_ids(
+    mut sql: impl Sql,
+    scope: &ReadScope,
+    ids: &[String],
+) -> Result<TaskMany> {
     let mut conn = sql.conn().await?;
     if ids.is_empty() {
         return Err(AppError::validation("task_ids needs at least one id"));
@@ -243,7 +281,11 @@ pub async fn get_tasks_by_ids(mut sql: impl Sql, ids: &[String]) -> Result<TaskM
         match resolved {
             Some(key) => {
                 let task = read_task(&mut *conn, &key).await?;
-                items.push(task);
+                if scope.allows(task.project_id.as_str()) {
+                    items.push(task);
+                } else {
+                    missing.push(id.clone());
+                }
             }
             None => missing.push(id.clone()),
         }

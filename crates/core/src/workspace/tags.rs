@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 
 use serde::Serialize;
-use sqlx::{FromRow, Row, sqlite::SqliteRow};
+use sqlx::{FromRow, QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 
 use crate::common::{SqliteWriteResult, Status, now_iso};
 use crate::fetch::fetch_by_id;
@@ -104,21 +104,30 @@ pub async fn get_tag(mut sql: impl Sql, raw: &str) -> Result<Option<TagRecord>> 
     .await
 }
 
-pub async fn list_dictionary(mut sql: impl Sql) -> Result<Vec<TagCount>> {
+pub async fn list_dictionary(mut sql: impl Sql, scope: &crate::ReadScope) -> Result<Vec<TagCount>> {
     let mut conn = sql.conn().await?;
     let active = serde_json::to_string(&Status::ACTIVE.map(Status::as_str))?;
-    let rows = sqlx::query_as::<_, TagCountRow>(
-        "SELECT tags.name AS tag, COUNT(tasks.id) AS count,
-            SUM(CASE WHEN tasks.status IN (SELECT value FROM json_each(?)) THEN 1 ELSE 0 END) AS active
-         FROM tags
-         LEFT JOIN task_tags tt ON tt.tag = tags.name
-         LEFT JOIN tasks ON tasks.id = tt.task_id AND tasks.deleted_at IS NULL
-         WHERE tags.archived = 0
+    let mut qb = QueryBuilder::<Sqlite>::new(
+        "SELECT tags.name AS tag,
+            (SELECT COUNT(*) FROM task_tags tt JOIN tasks t ON t.id = tt.task_id
+             WHERE tt.tag = tags.name AND t.deleted_at IS NULL",
+    );
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    qb.push(
+        ") AS count,
+            (SELECT COUNT(*) FROM task_tags tt JOIN tasks t ON t.id = tt.task_id
+             WHERE tt.tag = tags.name AND t.deleted_at IS NULL
+               AND t.status IN (SELECT value FROM json_each(",
+    );
+    qb.push_bind(active);
+    qb.push("))");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    qb.push(
+        ") AS active
+         FROM tags WHERE tags.archived = 0
          GROUP BY tags.name ORDER BY count DESC, tag ASC",
-    )
-    .bind(active)
-    .fetch_all(&mut *conn)
-    .await?;
+    );
+    let rows: Vec<TagCountRow> = qb.build_query_as().fetch_all(&mut *conn).await?;
     Ok(rows
         .into_iter()
         .map(|row| TagCount {
@@ -129,7 +138,11 @@ pub async fn list_dictionary(mut sql: impl Sql) -> Result<Vec<TagCount>> {
         .collect())
 }
 
-pub async fn list_tags(mut sql: impl Sql, query: &TagQuery) -> Result<Vec<TagCount>> {
+pub async fn list_tags(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    query: &TagQuery,
+) -> Result<Vec<TagCount>> {
     let mut conn = sql.conn().await?;
     let active = serde_json::to_string(&Status::ACTIVE.map(Status::as_str))?;
     let project_ids: Vec<&str> = query.project_ids.iter().map(ProjectId::as_str).collect();
@@ -141,26 +154,30 @@ pub async fn list_tags(mut sql: impl Sql, query: &TagQuery) -> Result<Vec<TagCou
         .collect();
     let statuses = serde_json::to_string(&statuses)?;
 
-    let rows = sqlx::query_as::<_, TagCountRow>(
+    let mut qb = QueryBuilder::<Sqlite>::new(
         "SELECT tt.tag AS tag, COUNT(*) AS count,
-            SUM(CASE WHEN tasks.status IN (SELECT value FROM json_each(?)) THEN 1 ELSE 0 END) AS active
+            SUM(CASE WHEN t.status IN (SELECT value FROM json_each(",
+    );
+    qb.push_bind(active);
+    qb.push(
+        ")) THEN 1 ELSE 0 END) AS active
          FROM task_tags tt
-         JOIN tasks ON tasks.id = tt.task_id
-         WHERE tasks.deleted_at IS NULL
+         JOIN tasks t ON t.id = tt.task_id
+         WHERE t.deleted_at IS NULL
             AND tt.tag NOT IN (SELECT name FROM tags WHERE archived = 1)
-            AND (json_array_length(?) = 0
-                 OR tasks.project_id COLLATE NOCASE IN (SELECT value FROM json_each(?)))
-            AND (json_array_length(?) = 0
-                 OR tasks.status IN (SELECT value FROM json_each(?)))
-         GROUP BY tt.tag ORDER BY count DESC, tag ASC",
-    )
-    .bind(&active)
-    .bind(&project_ids)
-    .bind(&project_ids)
-    .bind(&statuses)
-    .bind(&statuses)
-    .fetch_all(&mut *conn)
-    .await?;
+            AND (json_array_length(",
+    );
+    qb.push_bind(project_ids.clone());
+    qb.push(") = 0 OR t.project_id COLLATE NOCASE IN (SELECT value FROM json_each(");
+    qb.push_bind(project_ids);
+    qb.push("))) AND (json_array_length(");
+    qb.push_bind(statuses.clone());
+    qb.push(") = 0 OR t.status IN (SELECT value FROM json_each(");
+    qb.push_bind(statuses);
+    qb.push(")))");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    qb.push(" GROUP BY tt.tag ORDER BY count DESC, tag ASC");
+    let rows: Vec<TagCountRow> = qb.build_query_as().fetch_all(&mut *conn).await?;
     Ok(rows
         .into_iter()
         .map(|row| TagCount {
@@ -171,30 +188,45 @@ pub async fn list_tags(mut sql: impl Sql, query: &TagQuery) -> Result<Vec<TagCou
         .collect())
 }
 
-pub async fn list_tag_inventory(mut sql: impl Sql) -> Result<Vec<TagInventoryEntry>> {
+pub async fn list_tag_inventory(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+) -> Result<Vec<TagInventoryEntry>> {
     let mut conn = sql.conn().await?;
     let active = serde_json::to_string(&Status::ACTIVE.map(Status::as_str))?;
-    let rows = sqlx::query_as::<_, TagInventoryRow>(
+    let mut qb = QueryBuilder::<Sqlite>::new(
         "SELECT tags.name AS name, tags.archived AS archived,
                 tags.created_at AS created_at,
                 (SELECT COUNT(*) FROM task_tags tt
-                    JOIN tasks ON tasks.id = tt.task_id
-                    WHERE tt.tag = tags.name AND tasks.deleted_at IS NULL) AS count,
+                    JOIN tasks t ON t.id = tt.task_id
+                    WHERE tt.tag = tags.name AND t.deleted_at IS NULL",
+    );
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    qb.push(
+        ") AS count,
                 (SELECT COUNT(*) FROM task_tags tt
-                    JOIN tasks ON tasks.id = tt.task_id
-                    WHERE tt.tag = tags.name AND tasks.deleted_at IS NULL
-                        AND tasks.status IN (SELECT value FROM json_each(?))) AS active,
+                    JOIN tasks t ON t.id = tt.task_id
+                    WHERE tt.tag = tags.name AND t.deleted_at IS NULL
+                        AND t.status IN (SELECT value FROM json_each(",
+    );
+    qb.push_bind(active);
+    qb.push("))");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    qb.push(
+        ") AS active,
                 (SELECT COUNT(*) FROM task_tags tt
-                    JOIN tasks ON tasks.id = tt.task_id
-                    WHERE tt.tag = tags.name AND tasks.deleted_at IS NULL
-                        AND tasks.status = ?) AS backlog
+                    JOIN tasks t ON t.id = tt.task_id
+                    WHERE tt.tag = tags.name AND t.deleted_at IS NULL
+                        AND t.status = ",
+    );
+    qb.push_bind(Status::Backlog.as_str());
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    qb.push(
+        ") AS backlog
             FROM tags
             ORDER BY tags.archived ASC, count DESC, tags.name ASC",
-    )
-    .bind(active)
-    .bind(Status::Backlog.as_str())
-    .fetch_all(&mut *conn)
-    .await?;
+    );
+    let rows: Vec<TagInventoryRow> = qb.build_query_as().fetch_all(&mut *conn).await?;
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
         items.push(TagInventoryEntry {

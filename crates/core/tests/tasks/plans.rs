@@ -2,7 +2,7 @@ use super::*;
 use xboct_log_core::PlanId;
 
 async fn plan_ids(db: &Db, key: &str) -> Vec<String> {
-    get_task(db, key)
+    get_task(db, &xboct_log_core::Access::local().read_scope(), key)
         .await
         .unwrap()
         .plan_ids
@@ -34,7 +34,12 @@ async fn task_reads_expose_plan_membership_only() {
             "01900000-0000-7000-8000-000000000002"
         ]
     );
-    let value = serde_json::to_value(get_task(&db, "LOG-1").await.unwrap()).unwrap();
+    let value = serde_json::to_value(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-1")
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(
         value["plan_names"],
         json!([{"id": "01900000-0000-7000-8000-000000000001", "name": "Alpha"}, {"id": "01900000-0000-7000-8000-000000000002", "name": "Beta"}])
@@ -43,6 +48,7 @@ async fn task_reads_expose_plan_membership_only() {
     assert_eq!(
         list_tasks(
             &db,
+            &xboct_log_core::Access::local().read_scope(),
             &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000001"}))
         )
         .await
@@ -53,6 +59,7 @@ async fn task_reads_expose_plan_membership_only() {
     assert_eq!(
         list_tasks(
             &db,
+            &xboct_log_core::Access::local().read_scope(),
             &filters(
                 json!({"plan_id": "01900000-0000-7000-8000-000000000001", "unfinished": false})
             )
@@ -65,6 +72,7 @@ async fn task_reads_expose_plan_membership_only() {
     assert_eq!(
         list_tasks(
             &db,
+            &xboct_log_core::Access::local().read_scope(),
             &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000003"}))
         )
         .await
@@ -73,22 +81,31 @@ async fn task_reads_expose_plan_membership_only() {
         0
     );
     assert_eq!(
-        list_tasks(&db, &filters(json!({"has_plan": true})))
-            .await
-            .unwrap()
-            .total,
+        list_tasks(
+            &db,
+            &xboct_log_core::Access::local().read_scope(),
+            &filters(json!({"has_plan": true}))
+        )
+        .await
+        .unwrap()
+        .total,
         5
     );
     assert_eq!(
-        list_tasks(&db, &filters(json!({"has_plan": false})))
-            .await
-            .unwrap()
-            .total,
+        list_tasks(
+            &db,
+            &xboct_log_core::Access::local().read_scope(),
+            &filters(json!({"has_plan": false}))
+        )
+        .await
+        .unwrap()
+        .total,
         1
     );
 
     let projected = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(json!({"fields": "plan_ids", "plan_id": "01900000-0000-7000-8000-000000000001"})),
     )
     .await
@@ -102,6 +119,7 @@ async fn task_reads_expose_plan_membership_only() {
 
     let named = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(
             json!({"include_plan_names": true, "plan_id": "01900000-0000-7000-8000-000000000001"}),
         ),
@@ -190,9 +208,13 @@ fn task_writes_reject_plan_fields() {
 #[tokio::test]
 async fn description_chars_previews_the_whole_description() {
     let db = database().await;
-    let page = list_tasks(&db, &filters(json!({"description_chars": 14})))
-        .await
-        .unwrap();
+    let page = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({"description_chars": 14})),
+    )
+    .await
+    .unwrap();
     let task = page
         .items
         .iter()
@@ -207,6 +229,7 @@ async fn description_chars_caps_the_description_field() {
     let db = database().await;
     let page = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(json!({
             "description_chars": 14,
             "fields": ["id", "description"],
@@ -227,9 +250,13 @@ async fn description_chars_caps_the_description_field() {
 async fn rejects_invalid_description_chars() {
     let db = database().await;
     for value in [0, 2001] {
-        let error = list_tasks(&db, &filters(json!({"description_chars": value})))
-            .await
-            .unwrap_err();
+        let error = list_tasks(
+            &db,
+            &xboct_log_core::Access::local().read_scope(),
+            &filters(json!({"description_chars": value})),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(error.kind(), AppErrorKind::Validation);
     }
 }
@@ -251,6 +278,7 @@ async fn lists_every_row_of_the_limit_without_a_response_budget() {
 
     let page = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(json!({"include_description": true, "limit": 100})),
     )
     .await

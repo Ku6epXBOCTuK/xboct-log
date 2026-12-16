@@ -107,9 +107,15 @@ async fn answers_options_and_stats() {
     .await
     .expect("other");
 
-    let options = task_options(&db, Some("log"), None, None)
-        .await
-        .expect("options");
+    let options = task_options(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        Some("log"),
+        None,
+        None,
+    )
+    .await
+    .expect("options");
     let ids: Vec<&str> = options
         .items
         .iter()
@@ -121,13 +127,23 @@ async fn answers_options_and_stats() {
     assert_eq!(ids, ["LOG-1", "LOG-2", "LOG-3"]);
     assert!(options.items[0].as_json().get("description").is_none());
 
-    let searched = task_options(&db, None, Some("=SPA-1"), None)
-        .await
-        .expect("search");
+    let searched = task_options(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        None,
+        Some("=SPA-1"),
+        None,
+    )
+    .await
+    .expect("search");
     assert_eq!(searched.items.len(), 1);
     assert_eq!(searched.items[0].as_json()["id"], "SPA-1");
 
-    let stats = jsonv(task_stats(&db).await.expect("stats"));
+    let stats = jsonv(
+        task_stats(&db, &xboct_log_core::Access::local().read_scope())
+            .await
+            .expect("stats"),
+    );
     assert_eq!(stats["tasks"].as_object().expect("tasks").len(), 6);
     let epics = stats["epics"].as_array().expect("epics");
     assert_eq!(epics.len(), 1);
@@ -162,7 +178,9 @@ async fn children_counts_match_between_task_and_stats_reads() {
     let from_task = count_epic_children_by_status(&db, &TaskKey::from("LOG-1"))
         .await
         .expect("task counts");
-    let stats = task_stats(&db).await.expect("stats");
+    let stats = task_stats(&db, &xboct_log_core::Access::local().read_scope())
+        .await
+        .expect("stats");
     let from_stats = stats
         .epics
         .iter()
@@ -192,7 +210,9 @@ async fn task_stats_returns_every_epic_past_the_page_budget() {
         .expect("epic");
     }
 
-    let stats = task_stats(&db).await.expect("stats");
+    let stats = task_stats(&db, &xboct_log_core::Access::local().read_scope())
+        .await
+        .expect("stats");
     assert_eq!(stats.epics.len(), 40);
     assert_eq!(stats.epics.last().expect("last").id.as_str(), "LOG-40");
 }
@@ -216,17 +236,27 @@ async fn reads_revisions_many_and_deleted() {
     .expect("update");
 
     let revisions = jsonv(
-        list_revisions(&db, &TaskKey::from("LOG-1"), Some("description"), None)
-            .await
-            .expect("revisions"),
+        list_revisions(
+            &db,
+            &xboct_log_core::Access::local().read_scope(),
+            &TaskKey::from("LOG-1"),
+            Some("description"),
+            None,
+        )
+        .await
+        .expect("revisions"),
     );
     assert_eq!(revisions["total"], 1);
     assert_eq!(revisions["items"][0]["body"], "old body");
     assert_eq!(revisions["items"][0]["task_id"], "LOG-1");
 
-    let many = get_tasks_by_ids(&db, &["LOG-1".into(), "NOPE-1".into(), "LOG-1".into()])
-        .await
-        .expect("many");
+    let many = get_tasks_by_ids(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &["LOG-1".into(), "NOPE-1".into(), "LOG-1".into()],
+    )
+    .await
+    .expect("many");
     assert_eq!(many.items.len(), 1);
     assert_eq!(many.missing, vec!["NOPE-1"]);
 
@@ -240,9 +270,13 @@ async fn reads_revisions_many_and_deleted() {
     delete_task(&db, &TaskKey::from("LOG-2"))
         .await
         .expect("delete");
-    let deleted = list_tasks(&db, &filters(json!({"deleted_only": true})))
-        .await
-        .expect("list");
+    let deleted = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({"deleted_only": true})),
+    )
+    .await
+    .expect("list");
     assert_eq!(deleted.total, 1);
     assert_eq!(deleted.items[0].as_json()["id"], "LOG-2");
 }
@@ -273,7 +307,9 @@ async fn unknown_task_enums_are_read_errors() {
     }
     drop(conn);
 
-    let error = get_task(&db, "LOG-1").await.unwrap_err();
+    let error = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-1")
+        .await
+        .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::Unexpected);
     assert!(
         error
@@ -281,17 +317,27 @@ async fn unknown_task_enums_are_read_errors() {
             .contains("task LOG-1 has unknown status bogus")
     );
 
-    let error = get_task(&db, "LOG-2").await.unwrap_err();
+    let error = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+        .await
+        .unwrap_err();
     assert!(
         error
             .message()
             .contains("task LOG-2 has unknown priority ultra")
     );
 
-    let error = list_tasks(&db, &filters(json!({}))).await.unwrap_err();
+    let error = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({})),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::Unexpected);
 
-    let error = task_stats(&db).await.unwrap_err();
+    let error = task_stats(&db, &xboct_log_core::Access::local().read_scope())
+        .await
+        .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::Unexpected);
 }
 
@@ -321,7 +367,9 @@ async fn dictionary_lists_active_tags_by_usage() {
         .await
         .expect("archive");
 
-    let items = list_dictionary(&db).await.expect("dictionary");
+    let items = list_dictionary(&db, &xboct_log_core::Access::local().read_scope())
+        .await
+        .expect("dictionary");
     let listed: Vec<(&str, i64)> = items
         .iter()
         .map(|tag| (tag.tag.as_str(), tag.count))

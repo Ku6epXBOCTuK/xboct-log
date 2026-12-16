@@ -14,6 +14,7 @@ async fn context() -> Ctx {
         Arc::new(db),
         Arc::new(Events::new()),
         Arc::new(config),
+        xboct_log_core::Access::local(),
         RequestMeta::fixture(),
     )
 }
@@ -32,6 +33,7 @@ async fn media_context(media: &std::path::Path) -> Ctx {
         Arc::new(db),
         Arc::new(Events::new()),
         Arc::new(config),
+        xboct_log_core::Access::local(),
         RequestMeta::fixture(),
     )
 }

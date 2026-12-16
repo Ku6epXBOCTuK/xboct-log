@@ -40,6 +40,7 @@ async fn context() -> Ctx {
         Arc::new(db),
         Arc::new(Events::new()),
         Arc::new(config),
+        xboct_log_core::Access::local(),
         RequestMeta::fixture(),
     )
 }

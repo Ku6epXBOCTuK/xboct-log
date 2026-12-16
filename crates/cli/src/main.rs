@@ -164,9 +164,13 @@ async fn run(options: Options) -> Result<(), String> {
             .map_err(|error| error.to_string())?,
     );
     let auth_mode = auth.mode().await.map_err(|error| error.to_string())?;
-    if auth_mode == AuthMode::Local && !is_loopback_host(&options.host) {
+    let admin_count = auth
+        .admin_count()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !is_loopback_host(&options.host) && (auth_mode == AuthMode::Local || admin_count == 0) {
         return Err(format!(
-            "--host {} needs at least one user; create one with '{} user add <name>' before binding to a non-loopback address",
+            "--host {} needs at least one administrator; create one with '{} user add <name> --admin' before binding to a non-loopback address",
             options.host, APP_NAME
         ));
     }

@@ -68,18 +68,54 @@ rolled back.
 ## Authentication
 
 A data folder with no users runs in local mode: the UI opens without a sign-in,
-and the server binds only a loopback address. Start a non-loopback instance only
-after creating the first user:
+and the local server has full access. Start a non-loopback instance only after
+creating at least one administrator. An instance administrator is created
+explicitly with `--admin`; other new users are members without any project
+access:
 
 ```sh
-xboct-log user add alice --data <dir>
+xboct-log user add alice --admin --data <dir>
+xboct-log user add bob --data <dir>
+xboct-log user grant bob <project_id> read --data <dir>
+xboct-log user grant bob <project_id> write --data <dir>
+xboct-log user revoke bob <project_id> --data <dir>
+xboct-log user promote bob --data <dir>
+xboct-log user demote bob --data <dir>
 xboct-log user list --data <dir>
-xboct-log user reset alice --data <dir>
+xboct-log user reset bob --data <dir>
 ```
 
 The commands read the password from the terminal or stdin. A password never goes
 into argv, logs or the request log. `reset` also revokes all sessions of that
-user. Stop the server before adding or resetting users.
+user. Adding, resetting and changing grants take effect on the next sign-in or
+request without restarting the server. Existing accounts from an older `auth.db`
+become administrators on the first start.
+
+A member gets access only to projects with an explicit grant. A `read` grant
+allows queries, list counts, comments and attachment reads in that project. A
+`write` grant allows all operations in the project, including creating and
+editing tasks, documents, scopes, comments and attachments. The inbox is an
+ordinary project and needs its own grant. Operations that touch two projects,
+such as moving a task or creating a cross-project link, need write access to
+both.
+
+Instance administrators can create and change projects, manage plans and their
+metadata, notes and document links, manage backups and restores, read the
+activity and request logs, read the data shape, manage assignees and archive or
+rename tags. Any member with write access to at least one project can create or
+restore a tag; a member can add or remove tasks of projects with write access in
+a plan the member can read. An empty plan is visible only to administrators.
+Project grants require an existing project id; archived projects stay valid for
+grants. Permissions are stored in `<data>/auth.db`. Grants change on the next
+HTTP or MCP call; sessions stay valid unless the password is reset. A project
+the caller cannot read is reported as `404 Not Found`; a readable project where
+the caller lacks write access is `403 Forbidden`. An operation that fails the
+permission check is not cached by idempotency.
+
+The live change stream at `/api/events` sends full invalidation metadata
+(sequence, entity, operation, source and client) to administrators and local
+mode, and only the sequence and entity to other members. It sends no project or
+task rows.
 
 With at least one user, every route except `/api/health`, `/api/auth/*` and the
 local-only `/api/hook` requires a session. The browser signs in at `/login` and
@@ -144,8 +180,11 @@ any task is closed. `reason` is `fixed`, `wontfix`, `obsolete`, `duplicate` or
 
 The `x-xboct-client` header records the caller in activity. Use a short ASCII
 name such as `post-commit`; no token or secret belongs in the URL or payload.
-The endpoint has no token, so it is available only when the server binds a
-loopback address. On `0.0.0.0` and other non-loopback addresses it returns 404.
+The endpoint is available only when the server binds a loopback address; on
+`0.0.0.0` and other non-loopback addresses it returns 404. In local mode it
+needs no token. With users configured it needs a session and write access to the
+project selected by `remote`; send the session token as `Authorization: Bearer`
+or `x-xboct-token` next to the `x-xboct-client` header.
 
 A post-commit hook can read the remote from git and pass a task number:
 

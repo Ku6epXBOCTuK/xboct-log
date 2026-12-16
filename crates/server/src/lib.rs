@@ -19,9 +19,10 @@ use rmcp::transport::streamable_http_server::{
 use xboct_log_core::{ActivitySource, AppError, CLIENT_HEADER, Config, Db, Events};
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
-use crate::auth::{Auth, AuthMode, AuthStore, COOKIE_NAME, Principal, TOKEN_HEADER};
+use crate::auth::{Auth, AuthMode, AuthStore, COOKIE_NAME, TOKEN_HEADER};
 use crate::contract::ErrorBody;
 
+pub mod accounts;
 pub mod auth;
 mod contract;
 pub mod mcp;
@@ -92,19 +93,29 @@ pub(crate) fn parse_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> xboct_l
         .map_err(|error| AppError::validation(format!("the request body is not json: {error}")))
 }
 
-pub(crate) fn request_ctx(state: &AppState, headers: &HeaderMap, auth: &Auth) -> Ctx {
+pub(crate) fn request_ctx(
+    state: &AppState,
+    headers: &HeaderMap,
+    auth: &Auth,
+) -> xboct_log_core::Result<Ctx> {
+    let access = auth.access()?;
     let client = headers
         .get(CLIENT_HEADER)
         .and_then(|value| value.to_str().ok())
         .and_then(client_label);
-    let meta =
-        crate::auth::request_meta(ActivitySource::Ui, client, Some(auth), &state.instance_id);
-    Ctx::new(
+    let meta = crate::auth::request_meta(
+        ActivitySource::Ui,
+        client,
+        access.actor().cloned(),
+        &state.instance_id,
+    );
+    Ok(Ctx::new(
         state.db.clone(),
         state.events.clone(),
         state.config.clone(),
+        access,
         meta,
-    )
+    ))
 }
 
 async fn op_endpoint(
@@ -118,7 +129,10 @@ async fn op_endpoint(
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let ctx = request_ctx(state, headers, auth);
+    let ctx = match request_ctx(state, headers, auth) {
+        Ok(ctx) => ctx,
+        Err(error) => return error_response(&error),
+    };
     match dispatch(&ctx, name, input).await {
         Ok(value) => ok_response(value),
         Err(error) => error_response(&error),
@@ -151,8 +165,8 @@ async fn auth_middleware(
     };
     let principal = if mode == AuthMode::Required {
         match request_token(request.headers()) {
-            Some(token) => match state.auth.resolve_token(&token).await {
-                Ok(Some(actor)) => Some(Principal { actor }),
+            Some(token) => match state.auth.resolve_principal(&token).await {
+                Ok(Some(principal)) => Some(principal),
                 Ok(None) => None,
                 Err(error) => return error_response(&error),
             },
@@ -164,7 +178,11 @@ async fn auth_middleware(
     if mode == AuthMode::Required && principal.is_none() && !is_public_path(request.uri().path()) {
         return error_response(&AppError::unauthorized("sign in required"));
     }
-    request.extensions_mut().insert(Auth { mode, principal });
+    let auth = match mode {
+        AuthMode::Local => Auth::Local,
+        AuthMode::Required => Auth::Required { principal },
+    };
+    request.extensions_mut().insert(auth);
     next.run(request).await
 }
 

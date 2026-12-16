@@ -79,14 +79,37 @@ pub async fn project_by_id(connection: &mut SqliteConnection, id: &str) -> Resul
     .await
 }
 
-pub async fn get_project(mut sql: impl Sql, id: &str) -> Result<Option<Project>> {
+pub async fn project_exists(mut sql: impl Sql, id: &str) -> Result<bool> {
     let mut conn = sql.conn().await?;
-    project_by_id(&mut conn, id).await
+    let found: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM projects WHERE id = ? COLLATE NOCASE")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    Ok(found.is_some())
+}
+
+pub async fn get_project(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    id: &str,
+) -> Result<Option<Project>> {
+    let mut conn = sql.conn().await?;
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects WHERE id = ",
+    );
+    qb.push_bind(id.to_owned());
+    qb.push(" COLLATE NOCASE");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::ProjectIdOnProjects);
+    qb.build_query_as::<Project>()
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(AppError::from)
 }
 
 pub async fn ensure_inbox(mut sql: impl Sql) -> Result<Project> {
     let mut conn = sql.conn().await?;
-    if let Some(existing) = get_project(&mut *conn, INBOX_PROJECT_ID).await? {
+    if let Some(existing) = project_by_id(&mut conn, INBOX_PROJECT_ID).await? {
         if existing.archived_at.is_none() {
             return Ok(existing);
         }
@@ -94,7 +117,7 @@ pub async fn ensure_inbox(mut sql: impl Sql) -> Result<Project> {
             .bind(INBOX_PROJECT_ID)
             .execute(&mut *conn)
             .await?;
-        return get_project(&mut *conn, INBOX_PROJECT_ID)
+        return project_by_id(&mut conn, INBOX_PROJECT_ID)
             .await?
             .ok_or_else(|| AppError::unexpected("the inbox disappeared after unarchiving"));
     }
@@ -120,36 +143,53 @@ pub async fn ensure_inbox(mut sql: impl Sql) -> Result<Project> {
     .execute(&mut *conn)
     .await?;
 
-    get_project(&mut *conn, INBOX_PROJECT_ID)
+    project_by_id(&mut conn, INBOX_PROJECT_ID)
         .await?
         .ok_or_else(|| AppError::unexpected("the inbox disappeared after creating it"))
 }
 
-pub async fn resolve_project_ref(mut sql: impl Sql, reference: &str) -> Result<Option<Project>> {
+pub async fn resolve_project_ref(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    reference: &str,
+) -> Result<Option<Project>> {
     let mut conn = sql.conn().await?;
     let trimmed = reference.trim();
-    if let Some(project) = project_by_id(&mut conn, trimmed).await? {
+    if let Some(project) = get_project(&mut *conn, scope, trimmed).await? {
         return Ok(Some(project));
     }
-    fetch_by_id(
-        sqlx::query("SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects WHERE prefix = ? COLLATE NOCASE").bind(trimmed),
-        &mut *conn,
-    )
-    .await
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects WHERE prefix = ",
+    );
+    qb.push_bind(trimmed.to_owned());
+    qb.push(" COLLATE NOCASE");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::ProjectIdOnProjects);
+    qb.build_query_as::<Project>()
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(AppError::from)
 }
 
-pub async fn list_projects(mut sql: impl Sql, include_archived: bool) -> Result<Vec<Project>> {
+pub async fn list_projects(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    include_archived: bool,
+) -> Result<Vec<Project>> {
     let mut conn = sql.conn().await?;
-    let sql = if include_archived {
-        "SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name"
-    } else {
-        "SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects WHERE archived_at IS NULL ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name"
-    };
-    let rows = sqlx::query_as::<_, Project>(sql)
-        .bind(INBOX_PROJECT_ID)
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects WHERE 1 = 1",
+    );
+    if !include_archived {
+        qb.push(" AND archived_at IS NULL");
+    }
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::ProjectIdOnProjects);
+    qb.push(" ORDER BY CASE WHEN id = ")
+        .push_bind(INBOX_PROJECT_ID)
+        .push(" THEN 0 ELSE 1 END, name");
+    qb.build_query_as::<Project>()
         .fetch_all(&mut *conn)
-        .await?;
-    Ok(rows)
+        .await
+        .map_err(AppError::from)
 }
 
 pub async fn repo_owner(
@@ -186,12 +226,19 @@ pub async fn project_by_repo(mut sql: impl Sql, repo: &str) -> Result<Option<Pro
     .await
 }
 
-pub async fn project_with_counts(mut sql: impl Sql, project: Project) -> Result<ProjectWithCounts> {
+pub async fn project_with_counts(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    project: Project,
+) -> Result<ProjectWithCounts> {
     let mut conn = sql.conn().await?;
+    let project = get_project(&mut *conn, scope, project.id.as_str())
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("project {} not found", project.id)))?;
     let task_counts =
-        crate::common::count_by_status(&mut *conn, Some(project.id.as_str()), false).await?;
+        crate::tasks::count_by_status(&mut *conn, scope, Some(project.id.as_str()), false).await?;
     let epic_counts =
-        crate::common::count_by_status(&mut *conn, Some(project.id.as_str()), true).await?;
+        crate::tasks::count_by_status(&mut *conn, scope, Some(project.id.as_str()), true).await?;
     Ok(ProjectWithCounts {
         project,
         task_counts,
@@ -225,12 +272,19 @@ pub async fn scope_counts(mut sql: impl Sql, project_id: &ProjectId) -> Result<V
         .collect())
 }
 
-pub async fn project_details(mut sql: impl Sql, project: Project) -> Result<ProjectDetails> {
+pub async fn project_details(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    project: Project,
+) -> Result<ProjectDetails> {
     let mut conn = sql.conn().await?;
+    let project = get_project(&mut *conn, scope, project.id.as_str())
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("project {} not found", project.id)))?;
     let task_counts =
-        crate::common::count_by_status(&mut *conn, Some(project.id.as_str()), false).await?;
+        crate::tasks::count_by_status(&mut *conn, scope, Some(project.id.as_str()), false).await?;
     let epic_counts =
-        crate::common::count_by_status(&mut *conn, Some(project.id.as_str()), true).await?;
+        crate::tasks::count_by_status(&mut *conn, scope, Some(project.id.as_str()), true).await?;
     let scope_counts = scope_counts(&mut *conn, &project.id).await?;
     Ok(ProjectDetails {
         project,

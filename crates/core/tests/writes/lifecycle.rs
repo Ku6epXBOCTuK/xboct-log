@@ -149,7 +149,10 @@ async fn rejects_a_reason_that_does_not_match_the_status() {
         error.message()
     );
     assert_eq!(
-        get_task(&db, "LOG-1").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-1")
+            .await
+            .expect("read")
+            .status,
         Status::Backlog
     );
 }
@@ -185,7 +188,10 @@ async fn a_reason_sets_the_status_and_a_status_change_clears_a_stale_reason() {
     .await
     .expect("reclassify");
     assert_eq!(
-        get_task(&db, "LOG-1").await.expect("read").status,
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-1")
+            .await
+            .expect("read")
+            .status,
         Status::Done
     );
 
@@ -196,7 +202,9 @@ async fn a_reason_sets_the_status_and_a_status_change_clears_a_stale_reason() {
     )
     .await
     .expect("cancel");
-    let task = get_task(&db, "LOG-1").await.expect("read");
+    let task = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-1")
+        .await
+        .expect("read");
     assert_eq!(task.status, Status::Cancelled);
     assert_eq!(task.closed_reason, None);
 }

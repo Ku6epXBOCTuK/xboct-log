@@ -113,9 +113,10 @@ async fn creates_a_new_tag_with_the_task() {
         .expect("create"),
     );
     assert_eq!(created["tags"], json!(["perf"]));
-    let dictionary = xboct_log_core::list_dictionary(&db)
-        .await
-        .expect("dictionary");
+    let dictionary =
+        xboct_log_core::list_dictionary(&db, &xboct_log_core::Access::local().read_scope())
+            .await
+            .expect("dictionary");
     assert!(dictionary.iter().any(|tag| tag.tag.as_str() == "perf"));
 }
 
@@ -199,7 +200,10 @@ async fn closes_a_task_and_releases_its_blocked_links() {
     assert_eq!(closed["released"][0]["task_id"], "LOG-2");
     assert_eq!(closed["released"][0]["changes"][0]["to"], "backlog");
 
-    let blocked = xboct_log_core::get_task(&db, "LOG-2").await.expect("read");
+    let blocked =
+        xboct_log_core::get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+            .await
+            .expect("read");
     assert_eq!(blocked.status, Status::Backlog);
 }
 
@@ -284,7 +288,10 @@ async fn warns_about_a_blocked_task_without_a_reason() {
     .await
     .expect("create");
 
-    let task = xboct_log_core::get_task(&db, "LOG-1").await.expect("read");
+    let task =
+        xboct_log_core::get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-1")
+            .await
+            .expect("read");
     assert_eq!(task.status, Status::Blocked);
     let updated = jsonv(
         update_task(
@@ -353,7 +360,9 @@ async fn deletes_releases_restores_and_moves() {
     assert_eq!(deleted["released"][0]["changes"][0]["field"], "blocked_by");
     assert_eq!(deleted["released"][0]["changes"][0]["to"], json!([]));
 
-    let released = get_task(&db, "LOG-2").await.expect("read blocked");
+    let released = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+        .await
+        .expect("read blocked");
     assert_eq!(released.status, Status::Blocked);
     assert_eq!(released.blocked_reason.as_deref(), Some("wait"));
 
@@ -406,7 +415,9 @@ async fn detaches_epic_children_on_delete() {
     assert_eq!(released[0]["changes"][0]["field"], "epic_id");
     assert_eq!(released[0]["changes"][0]["to"], Value::Null);
 
-    let child = get_task(&db, "LOG-2").await.expect("read child");
+    let child = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+        .await
+        .expect("read child");
     assert!(child.epic_id.is_none());
 }
 
@@ -441,7 +452,11 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_reason() {
     assert_eq!(created["blocked_by"], json!(["LOG-1"]));
     assert_eq!(created["warnings"], json!([]));
 
-    let stored = jsonv(get_task(&db, "LOG-2").await.expect("read child"));
+    let stored = jsonv(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+            .await
+            .expect("read child"),
+    );
     assert_eq!(stored["status"], "blocked");
     assert_eq!(stored["blocked_by"], json!(["LOG-1"]));
     assert!(stored["blocked_reason"].is_null());
@@ -461,7 +476,11 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_reason() {
     )
     .await
     .expect("unblock epic");
-    let released = jsonv(get_task(&db, "LOG-2").await.expect("read child"));
+    let released = jsonv(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+            .await
+            .expect("read child"),
+    );
     assert_eq!(released["status"], "backlog");
     assert_eq!(released["blocked_by"], json!(["LOG-1"]));
 }
@@ -494,14 +513,22 @@ async fn blocks_a_child_created_in_an_epic_blocked_by_a_task() {
     .await
     .expect("child");
 
-    let stored = jsonv(get_task(&db, "LOG-3").await.expect("read child"));
+    let stored = jsonv(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+            .await
+            .expect("read child"),
+    );
     assert_eq!(stored["status"], "blocked");
     assert_eq!(stored["blocked_by"], json!(["LOG-2"]));
 
     close_task(&db, &TaskKey::from("LOG-1"), ClosedReason::Fixed)
         .await
         .expect("close blocker");
-    let released = jsonv(get_task(&db, "LOG-3").await.expect("read child"));
+    let released = jsonv(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+            .await
+            .expect("read child"),
+    );
     assert_eq!(released["status"], "backlog");
 }
 
@@ -574,7 +601,11 @@ async fn restores_the_requested_status_when_the_epic_unblocks() {
     )
     .await
     .expect("unblock epic");
-    let released = jsonv(get_task(&db, "LOG-2").await.expect("read child"));
+    let released = jsonv(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-2")
+            .await
+            .expect("read child"),
+    );
     assert_eq!(released["status"], "open");
 }
 
@@ -645,7 +676,9 @@ async fn creates_files_and_links_with_the_task() {
 
     assert_eq!(created.attachments.len(), 1);
     assert_eq!(created.links.len(), 5);
-    let stored = get_task(&db, "LOG-6").await.expect("stored");
+    let stored = get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-6")
+        .await
+        .expect("stored");
     assert_eq!(stored.attachments_count, 1);
     assert_eq!(jsonv(&stored.blocked_by), json!(["LOG-1"]));
     assert_eq!(jsonv(&stored.blocks), json!(["LOG-2"]));
@@ -676,7 +709,11 @@ async fn a_bad_link_rolls_back_the_task_and_the_file() {
     tx.rollback().await.expect("rollback");
 
     assert!(error.message().contains("LOG-999"));
-    assert!(get_task(&db, "LOG-1").await.is_err());
+    assert!(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-1")
+            .await
+            .is_err()
+    );
     assert_eq!(std::fs::read_dir(&media).expect("media folder").count(), 0);
 }
 

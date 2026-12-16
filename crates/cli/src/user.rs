@@ -3,21 +3,12 @@ use std::io::IsTerminal;
 use xboct_log_core::Config;
 use xboct_log_server::auth::AuthStore;
 
-use crate::{
-    args::{APP_NAME, User, UserAction},
-    instance::Instance,
-};
+use crate::args::{APP_NAME, User, UserAction};
 
 pub async fn run(options: User) -> Result<(), String> {
     let data = options
         .data
         .ok_or_else(|| "--data <dir> or XBOCT_LOG_DATA is required".to_string())?;
-    if Instance::read(&data.join("instance.json")).is_some() {
-        return Err(format!(
-            "the server is running in {}; stop it before changing users",
-            data.display()
-        ));
-    }
     let db_path = data.join(format!("{APP_NAME}.db"));
     let config = Config::from_lookup(|name| match name {
         "XBOCT_LOG_DB" => Some(db_path.to_string_lossy().into_owned()),
@@ -29,20 +20,33 @@ pub async fn run(options: User) -> Result<(), String> {
         .map_err(|error| error.message().to_owned())?;
 
     let result = match options.action {
-        UserAction::List => match store.list_users().await {
-            Ok(users) => {
-                for name in users {
-                    println!("{name}");
+        UserAction::List => match store.list_accounts().await {
+            Ok(accounts) => {
+                for account in accounts {
+                    let grants = account
+                        .projects
+                        .iter()
+                        .map(|grant| format!("{}:{}", grant.project_id, grant.role))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    if grants.is_empty() {
+                        println!("{} {}", account.username, account.role);
+                    } else {
+                        println!("{} {} {grants}", account.username, account.role);
+                    }
                 }
                 Ok(())
             }
             Err(error) => Err(error.message().to_owned()),
         },
-        UserAction::Add { username } => {
+        UserAction::Add { username, role } => {
             let password = read_password()?;
-            match store.create_user(&username, &password).await {
+            match store
+                .create_user_with_role(&username, &password, role)
+                .await
+            {
                 Ok(actor) => {
-                    println!("created {}", actor.name);
+                    println!("created {} as {role}", actor.name);
                     Ok(())
                 }
                 Err(error) => Err(error.message().to_owned()),
@@ -60,6 +64,57 @@ pub async fn run(options: User) -> Result<(), String> {
                     }
                     Err(error) => Err(error.message().to_owned()),
                 },
+                Err(error) => Err(error.message().to_owned()),
+            }
+        }
+        UserAction::Grant {
+            username,
+            project_id,
+            role,
+        } => {
+            if !config.db_path.is_file() {
+                Err(format!("project {project_id} not found"))
+            } else {
+                match xboct_log_core::Db::open(&config.db_path).await {
+                    Ok(core_db) => {
+                        let result = match xboct_log_server::accounts::grant_project_role(
+                            &store,
+                            &core_db,
+                            &username,
+                            &project_id,
+                            role,
+                        )
+                        .await
+                        {
+                            Ok(()) => {
+                                println!("granted {username} {role} on {project_id}");
+                                Ok(())
+                            }
+                            Err(error) => Err(error.message().to_owned()),
+                        };
+                        core_db.close().await;
+                        result
+                    }
+                    Err(error) => Err(error.to_string()),
+                }
+            }
+        }
+        UserAction::Revoke {
+            username,
+            project_id,
+        } => match store.remove_project_grant(&username, &project_id).await {
+            Ok(()) => {
+                println!("revoked {username} on {project_id}");
+                Ok(())
+            }
+            Err(error) => Err(error.message().to_owned()),
+        },
+        UserAction::SetRole { username, role } => {
+            match store.set_instance_role(&username, role).await {
+                Ok(()) => {
+                    println!("{username} is now {role}");
+                    Ok(())
+                }
                 Err(error) => Err(error.message().to_owned()),
             }
         }

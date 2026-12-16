@@ -125,8 +125,9 @@ fn push_blocking_filter(qb: &mut QueryBuilder<Sqlite>, column: &str, value: &str
     qb.push(" AND deleted_at IS NULL))");
 }
 
-fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters) {
-    let mut first = true;
+fn push_where(qb: &mut QueryBuilder<Sqlite>, filters: &TaskFilters, scope: &crate::ReadScope) {
+    let mut first = false;
+    scope.push_project_filter(qb, crate::access::ProjectColumn::Task);
 
     if filters.deleted_only == Some(true) {
         push_and(qb, &mut first);
@@ -408,7 +409,7 @@ mod rows;
 pub use fields::{count_children_by_epic, count_epic_children_by_status, get_task, list_tasks};
 #[cfg(test)]
 pub(crate) use fields::{description_preview, parse_fields, pick_fields};
-pub(crate) use fields::{list_tasks_unchecked, task_by_key};
+pub(crate) use fields::{get_task_unscoped, list_tasks_unchecked, task_by_key};
 pub(crate) use rows::{
     blocking_info_for, plan_ids_for, plan_names_for, row_to_task, tags_for_tasks,
 };

@@ -33,6 +33,7 @@ async fn document_search_treats_like_metacharacters_literally() {
     ] {
         let found = query_documents(
             &db,
+            &crate::Access::local().read_scope(),
             None,
             &DocumentQuery {
                 q: Some(term.into()),
@@ -50,6 +51,7 @@ async fn document_search_treats_like_metacharacters_literally() {
 
     let titled = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             title: Some("100%".into()),
@@ -66,6 +68,7 @@ async fn document_search_treats_like_metacharacters_literally() {
 
     let sources = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             source_file: Some("a_b".into()),
@@ -82,6 +85,7 @@ async fn document_search_treats_like_metacharacters_literally() {
 
     let plain = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             q: Some("done".into()),

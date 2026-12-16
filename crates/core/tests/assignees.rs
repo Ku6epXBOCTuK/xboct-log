@@ -57,7 +57,9 @@ async fn names_keep_case_and_match_in_any_case() {
         created.task.assignee.as_ref().map(|value| value.as_str()),
         Some("Ada")
     );
-    let listed = list_assignees(&db).await.expect("list");
+    let listed = list_assignees(&db, &xboct_log_core::Access::local().read_scope())
+        .await
+        .expect("list");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].name, name("Ada"));
     assert_eq!(listed[0].tasks, 1);
@@ -74,17 +76,25 @@ async fn rename_and_delete_follow_the_assigned_tasks() {
     rename_assignee(&db, &name("ada"), &name("Grace"))
         .await
         .expect("rename");
-    let renamed = xboct_log_core::get_task(&db, created.task.id.as_str())
-        .await
-        .expect("read");
+    let renamed = xboct_log_core::get_task(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        created.task.id.as_str(),
+    )
+    .await
+    .expect("read");
     assert_eq!(
         renamed.assignee.as_ref().map(|value| value.as_str()),
         Some("Grace")
     );
 
     delete_assignee(&db, &name("grace")).await.expect("delete");
-    let cleared = xboct_log_core::get_task(&db, created.task.id.as_str())
-        .await
-        .expect("read");
+    let cleared = xboct_log_core::get_task(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        created.task.id.as_str(),
+    )
+    .await
+    .expect("read");
     assert_eq!(cleared.assignee, None);
 }

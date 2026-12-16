@@ -53,7 +53,8 @@ impl Op for TagsList {
                     .unwrap_or_default(),
                 statuses: input.status.map(OneOrList::into_vec).unwrap_or_default(),
             };
-            let items = list_tags(&mut *ctx, &query).await?;
+            let scope = ctx.read_scope();
+            let items = list_tags(&mut *ctx, &scope, &query).await?;
             Ok(TagListOutput {
                 total: items.len(),
                 items,
@@ -86,7 +87,8 @@ impl Op for TagsDictionary {
         _input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let items = list_dictionary(&mut *ctx)
+            let scope = ctx.read_scope();
+            let items = list_dictionary(&mut *ctx, &scope)
                 .await?
                 .into_iter()
                 .map(|tag| tag.tag)
@@ -120,7 +122,8 @@ impl Op for TagsInventory {
         _input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let items = list_tag_inventory(&mut *ctx).await?;
+            let scope = ctx.read_scope();
+            let items = list_tag_inventory(&mut *ctx, &scope).await?;
             Ok(InventoryOutput {
                 total: items.len(),
                 items,
@@ -144,6 +147,7 @@ impl Op for TagsCreate {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Writer;
 
     type Input = CreateInput;
     type Output = TagRecord;
@@ -193,6 +197,21 @@ impl Op for TagsUpdate {
     type Input = UpdateInput;
     type Output = TagRecord;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let access = call.access.clone();
+        let archived = input.patch.archived;
+        async move {
+            if archived {
+                access.require_admin()
+            } else {
+                access.dictionary_write()
+            }
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -229,6 +248,7 @@ impl Op for TagsRename {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = RenameInput;
     type Output = TagRecord;

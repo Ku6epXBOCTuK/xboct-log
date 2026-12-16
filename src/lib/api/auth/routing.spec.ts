@@ -6,7 +6,7 @@ const local: AuthState = { mode: "local" };
 const anonymous: AuthState = { mode: "required", session: null };
 const signedIn: AuthState = {
 	mode: "required",
-	session: { username: "alice" },
+	session: { username: "alice", role: "member" },
 };
 
 describe("authRedirect", () => {

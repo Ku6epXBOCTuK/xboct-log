@@ -58,6 +58,18 @@ impl Op for TasksAddLink {
     type Input = LinkInput;
     type Output = Linked;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        let target = input.other_task_id.clone();
+        async move {
+            call.authorize_task_write(&task_id).await?;
+            call.authorize_task_write(&target).await
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -73,7 +85,8 @@ impl Op for TasksAddLink {
                     &input.task_id,
                 )
                 .await?;
-                link_report(&mut *ctx, &input.task_id, field, outcome, None).await
+                let scope = ctx.read_scope();
+                link_report(&mut *ctx, &scope, &input.task_id, field, outcome, None).await
             },
             |output| {
                 (
@@ -98,6 +111,18 @@ impl Op for TasksRemoveLink {
     type Input = LinkInput;
     type Output = Linked;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        let target = input.other_task_id.clone();
+        async move {
+            call.authorize_task_write(&task_id).await?;
+            call.authorize_task_write(&target).await
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -113,7 +138,8 @@ impl Op for TasksRemoveLink {
                     &input.task_id,
                 )
                 .await?;
-                link_report(&mut *ctx, &input.task_id, field, outcome, None).await
+                let scope = ctx.read_scope();
+                link_report(&mut *ctx, &scope, &input.task_id, field, outcome, None).await
             },
             |output| {
                 (
@@ -138,6 +164,18 @@ impl Op for TasksAddBlocker {
     type Input = BlockerInput;
     type Output = Linked;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        let blocker = input.blocked_by.clone();
+        async move {
+            call.authorize_task_write(&task_id).await?;
+            call.authorize_task_write(&blocker).await
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -152,8 +190,10 @@ impl Op for TasksAddBlocker {
                     &input.task_id,
                 )
                 .await?;
+                let scope = ctx.read_scope();
                 link_report(
                     &mut *ctx,
+                    &scope,
                     &input.task_id,
                     TaskField::BlockedBy,
                     outcome,
@@ -189,6 +229,18 @@ impl Op for TasksRemoveBlocker {
     type Input = BlockerInput;
     type Output = Linked;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        let blocker = input.blocked_by.clone();
+        async move {
+            call.authorize_task_write(&task_id).await?;
+            call.authorize_task_write(&blocker).await
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -203,8 +255,10 @@ impl Op for TasksRemoveBlocker {
                     &input.task_id,
                 )
                 .await?;
+                let scope = ctx.read_scope();
                 link_report(
                     &mut *ctx,
+                    &scope,
                     &input.task_id,
                     TaskField::BlockedBy,
                     outcome,

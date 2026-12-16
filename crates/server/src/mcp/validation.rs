@@ -1,12 +1,28 @@
 use super::*;
 
-pub(crate) fn request_meta(context: &RequestContext<RoleServer>, instance_id: &str) -> RequestMeta {
-    let auth = context
+pub(crate) fn access_for_context(
+    context: &RequestContext<RoleServer>,
+) -> xboct_log_core::Result<xboct_log_core::Access> {
+    context
         .extensions
         .get::<axum::http::request::Parts>()
-        .and_then(|parts| crate::auth::from_extensions(&parts.extensions));
+        .and_then(|parts| crate::auth::from_extensions(&parts.extensions))
+        .ok_or_else(|| AppError::unauthorized("sign in required"))?
+        .access()
+}
+
+pub(crate) fn request_meta(
+    context: &RequestContext<RoleServer>,
+    instance_id: &str,
+    access: &xboct_log_core::Access,
+) -> RequestMeta {
     let client = client_label(context);
-    crate::auth::request_meta(ActivitySource::Mcp, client, auth, instance_id)
+    crate::auth::request_meta(
+        ActivitySource::Mcp,
+        client,
+        access.actor().cloned(),
+        instance_id,
+    )
 }
 
 pub(crate) fn internal(error: AppError) -> McpError {

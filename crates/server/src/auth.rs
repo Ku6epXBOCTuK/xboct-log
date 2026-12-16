@@ -9,7 +9,10 @@ use axum::http::Extensions;
 use schemars::JsonSchema;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use xboct_log_core::{ActivitySource, Actor, AppError, Config, Db, RequestMeta, Result};
+use xboct_log_core::{
+    Access, ActivitySource, Actor, AppError, Config, Db, InstanceRole, Principal, ProjectId,
+    ProjectRole, RequestMeta, Result,
+};
 
 pub const TOKEN_HEADER: &str = "x-xboct-token";
 pub const COOKIE_NAME: &str = "xboct_session";
@@ -38,15 +41,49 @@ impl AuthMode {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Principal {
-    pub actor: Actor,
+#[derive(Debug, Clone, Serialize)]
+pub struct UserAccount {
+    pub username: String,
+    pub role: InstanceRole,
+    pub projects: Vec<UserProjectGrant>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UserProjectGrant {
+    pub project_id: ProjectId,
+    pub role: ProjectRole,
 }
 
 #[derive(Debug, Clone)]
-pub struct Auth {
-    pub mode: AuthMode,
-    pub principal: Option<Principal>,
+pub enum Auth {
+    Local,
+    Required { principal: Option<Principal> },
+}
+
+impl Auth {
+    pub fn mode(&self) -> AuthMode {
+        match self {
+            Self::Local => AuthMode::Local,
+            Self::Required { .. } => AuthMode::Required,
+        }
+    }
+
+    pub fn principal(&self) -> Option<&Principal> {
+        match self {
+            Self::Local => None,
+            Self::Required { principal } => principal.as_ref(),
+        }
+    }
+
+    pub fn access(&self) -> Result<Access> {
+        match self {
+            Self::Local => Ok(Access::local()),
+            Self::Required {
+                principal: Some(principal),
+            } => Ok(Access::user(principal.clone())),
+            Self::Required { principal: None } => Err(AppError::unauthorized("sign in required")),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -93,15 +130,13 @@ pub(crate) fn from_extensions(extensions: &Extensions) -> Option<&Auth> {
 pub(crate) fn request_meta(
     source: ActivitySource,
     client: Option<String>,
-    auth: Option<&Auth>,
+    actor: Option<Actor>,
     instance_id: &str,
 ) -> RequestMeta {
     RequestMeta {
         source,
         client,
-        actor: auth
-            .and_then(|value| value.principal.as_ref())
-            .map(|value| value.actor.clone()),
+        actor,
         instance_id: instance_id.to_owned(),
     }
 }
@@ -113,54 +148,41 @@ pub struct AuthStore {
     login: LoginLimits,
 }
 
+static AUTH_MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
+async fn users_have_role_column(db: &Db) -> Result<bool> {
+    use sqlx::Row;
+    let rows = sqlx::query("PRAGMA table_info(users)")
+        .fetch_all(db.pool())
+        .await?;
+    Ok(rows
+        .iter()
+        .any(|row| row.get::<String, _>("name") == "role"))
+}
+
+async fn table_exists(db: &Db, table: &str) -> Result<bool> {
+    let found: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+            .bind(table)
+            .fetch_optional(db.pool())
+            .await?;
+    Ok(found.is_some())
+}
+
 impl AuthStore {
     pub async fn open(path: impl AsRef<Path>, config: &Config) -> Result<Self> {
         let db = Db::open(path).await?;
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS users (
-                id TEXT PRIMARY KEY,
-                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                password_hash TEXT NOT NULL,
-                created_at INTEGER NOT NULL
-            )",
-        )
-        .execute(db.pool())
-        .await?;
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS auth_sessions (
-                token_hash TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                username TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-                expires_at INTEGER NOT NULL,
-                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-            )",
-        )
-        .execute(db.pool())
-        .await?;
-        sqlx::query("CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id)")
-            .execute(db.pool())
-            .await?;
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS auth_login_source_attempts (
-                source TEXT PRIMARY KEY,
-                failures INTEGER NOT NULL,
-                window_started_at INTEGER NOT NULL
-            )",
-        )
-        .execute(db.pool())
-        .await?;
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS auth_login_user_attempts (
-                source TEXT NOT NULL,
-                username TEXT NOT NULL,
-                failures INTEGER NOT NULL,
-                window_started_at INTEGER NOT NULL,
-                PRIMARY KEY (source, username)
-            )",
-        )
-        .execute(db.pool())
-        .await?;
+        let legacy_users =
+            table_exists(&db, "users").await? && !users_have_role_column(&db).await?;
+        AUTH_MIGRATOR
+            .run(db.pool())
+            .await
+            .map_err(|error| AppError::unexpected(format!("auth migration failed: {error}")))?;
+        if legacy_users {
+            sqlx::query("UPDATE users SET role = 'admin'")
+                .execute(db.pool())
+                .await?;
+        }
         let dummy_hash = hash_password(DUMMY_PASSWORD)?;
         Ok(Self {
             db,
@@ -185,24 +207,79 @@ impl AuthStore {
             .map_err(Into::into)
     }
 
-    pub async fn list_users(&self) -> Result<Vec<String>> {
-        sqlx::query_scalar("SELECT username FROM users ORDER BY username COLLATE NOCASE")
-            .fetch_all(self.db.pool())
+    pub async fn admin_count(&self) -> Result<i64> {
+        sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
+            .fetch_one(self.db.pool())
             .await
             .map_err(Into::into)
     }
 
+    pub async fn list_accounts(&self) -> Result<Vec<UserAccount>> {
+        let users: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT id, username, role FROM users ORDER BY username COLLATE NOCASE")
+                .fetch_all(self.db.pool())
+                .await?;
+        let mut accounts = Vec::with_capacity(users.len());
+        for (id, username, role) in users {
+            let grants: Vec<(String, String)> = sqlx::query_as(
+                "SELECT project_id, role FROM project_grants WHERE user_id = ? ORDER BY project_id COLLATE NOCASE",
+            )
+            .bind(&id)
+            .fetch_all(self.db.pool())
+            .await?;
+            accounts.push(UserAccount {
+                username,
+                role: InstanceRole::try_from(role.as_str()).map_err(AppError::unexpected)?,
+                projects: grants
+                    .into_iter()
+                    .map(|(project_id, role)| {
+                        Ok(UserProjectGrant {
+                            project_id: ProjectId::new(project_id),
+                            role: ProjectRole::try_from(role.as_str())
+                                .map_err(AppError::unexpected)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?,
+            });
+        }
+        Ok(accounts)
+    }
+
+    pub async fn list_users(&self) -> Result<Vec<String>> {
+        Ok(self
+            .list_accounts()
+            .await?
+            .into_iter()
+            .map(|account| account.username)
+            .collect())
+    }
+
     pub async fn create_user(&self, username: &str, password: &str) -> Result<Actor> {
+        let role = if self.user_count().await? == 0 {
+            InstanceRole::Admin
+        } else {
+            InstanceRole::Member
+        };
+        self.create_user_with_role(username, password, role).await
+    }
+
+    pub async fn create_user_with_role(
+        &self,
+        username: &str,
+        password: &str,
+        role: InstanceRole,
+    ) -> Result<Actor> {
         let username = validate_username(username)?;
         validate_password(password)?;
         let hash = hash_password(password)?;
         let id = random_hex(TOKEN_BYTES)?;
         let result = sqlx::query(
-            "INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO users (id, username, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(&username)
         .bind(hash)
+        .bind(role.as_str())
         .bind(now_secs())
         .execute(self.db.pool())
         .await;
@@ -212,6 +289,120 @@ impl AuthStore {
                 "user already exists: {username}"
             ))),
             Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) async fn put_project_grant(
+        &self,
+        username: &str,
+        project_id: &str,
+        role: ProjectRole,
+    ) -> Result<()> {
+        let user_id: Option<String> =
+            sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+                .bind(username.trim())
+                .fetch_optional(self.db.pool())
+                .await?;
+        let Some(user_id) = user_id else {
+            return Err(AppError::not_found(format!(
+                "user not found: {}",
+                username.trim()
+            )));
+        };
+        sqlx::query(
+            "INSERT INTO project_grants (user_id, project_id, role) VALUES (?, ?, ?)
+             ON CONFLICT(user_id, project_id) DO UPDATE SET role = excluded.role",
+        )
+        .bind(&user_id)
+        .bind(project_id)
+        .bind(role.as_str())
+        .execute(self.db.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn set_instance_role(&self, username: &str, role: InstanceRole) -> Result<()> {
+        let username = username.trim();
+        let updated = sqlx::query(
+            "UPDATE users SET role = ?
+             WHERE username = ? COLLATE NOCASE
+               AND (? = 'admin' OR role <> 'admin'
+                    OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)",
+        )
+        .bind(role.as_str())
+        .bind(username)
+        .bind(role.as_str())
+        .execute(self.db.pool())
+        .await?;
+        if updated.rows_affected() > 0 {
+            return Ok(());
+        }
+        let current: Option<String> =
+            sqlx::query_scalar("SELECT role FROM users WHERE username = ? COLLATE NOCASE")
+                .bind(username)
+                .fetch_optional(self.db.pool())
+                .await?;
+        match current {
+            None => Err(AppError::not_found(format!("user not found: {username}"))),
+            Some(_) => Err(AppError::conflict("cannot demote the last administrator")),
+        }
+    }
+
+    pub async fn remove_project_grant(&self, username: &str, project_id: &str) -> Result<()> {
+        let result = sqlx::query(
+            "DELETE FROM project_grants WHERE user_id = (SELECT id FROM users WHERE username = ? COLLATE NOCASE) AND project_id = ? COLLATE NOCASE",
+        )
+        .bind(username.trim())
+        .bind(project_id.trim())
+        .execute(self.db.pool())
+        .await?;
+        if result.rows_affected() == 0 {
+            return Err(AppError::not_found(format!(
+                "grant not found for {} on {}",
+                username.trim(),
+                project_id.trim()
+            )));
+        }
+        Ok(())
+    }
+
+    pub async fn principal_for_actor(&self, actor: Actor) -> Result<Principal> {
+        let role: Option<String> = sqlx::query_scalar("SELECT role FROM users WHERE id = ?")
+            .bind(&actor.id)
+            .fetch_optional(self.db.pool())
+            .await?;
+        let Some(role) = role else {
+            return Err(AppError::not_found(format!("user not found: {}", actor.id)));
+        };
+        let grants: Vec<(String, String)> =
+            sqlx::query_as("SELECT project_id, role FROM project_grants WHERE user_id = ?")
+                .bind(&actor.id)
+                .fetch_all(self.db.pool())
+                .await?;
+        let projects = grants
+            .into_iter()
+            .map(|(project_id, role)| {
+                Ok((
+                    ProjectId::new(project_id),
+                    ProjectRole::try_from(role.as_str()).map_err(AppError::unexpected)?,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Principal::new(
+            actor,
+            InstanceRole::try_from(role.as_str()).map_err(AppError::unexpected)?,
+            projects,
+        ))
+    }
+
+    pub async fn resolve_principal(&self, token: &str) -> Result<Option<Principal>> {
+        let Some(actor) = self.resolve_token(token).await? else {
+            return Ok(None);
+        };
+        match self.principal_for_actor(actor).await {
+            Ok(principal) => Ok(Some(principal)),
+            Err(error) if error.kind() == xboct_log_core::AppErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
         }
     }
 

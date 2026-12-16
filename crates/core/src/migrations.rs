@@ -368,16 +368,26 @@ mod tests {
         let refs: Vec<&str> = refs.iter().map(|row| row.0.as_deref().unwrap()).collect();
         assert_eq!(refs, ids.iter().map(String::as_str).collect::<Vec<_>>());
 
-        let comments = crate::list_comments(&db, &crate::TaskKey::parse("LOG-1").unwrap())
-            .await
-            .unwrap();
+        let comments = crate::list_comments(
+            &db,
+            &crate::Access::local().read_scope(),
+            &crate::TaskKey::parse("LOG-1").unwrap(),
+        )
+        .await
+        .unwrap();
         assert_eq!(comments.len(), legacy.len());
         for comment in &comments {
             assert!(crate::CommentId::parse(comment.id.as_str()).is_ok());
         }
-        let revisions = crate::list_revisions(&db, &crate::TaskKey::from("LOG-1"), None, None)
-            .await
-            .unwrap();
+        let revisions = crate::list_revisions(
+            &db,
+            &crate::Access::local().read_scope(),
+            &crate::TaskKey::from("LOG-1"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(revisions.total, legacy.len() as i64);
 
         sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 17")

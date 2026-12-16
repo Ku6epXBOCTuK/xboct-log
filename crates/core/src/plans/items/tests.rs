@@ -52,7 +52,9 @@ async fn keeps_items_from_different_projects_in_one_order() {
         .await
         .expect("add spa");
 
-    let items = list_plan_items(&db, &plan.id).await.expect("items");
+    let items = list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
+        .await
+        .expect("items");
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].key, "LOG-1");
     assert_eq!(items[0].project_id, "log");
@@ -79,7 +81,10 @@ async fn keeps_items_from_different_projects_in_one_order() {
         .expect_err("incomplete list");
     assert_eq!(stale.kind(), crate::AppErrorKind::Validation);
     assert_eq!(
-        list_plan_items(&db, &plan.id).await.expect("items")[0].key,
+        list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("items")[0]
+            .key,
         "SPA-1"
     );
 }
@@ -137,7 +142,12 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
             .await
             .expect_err("bad list");
         assert_eq!(error.kind(), crate::AppErrorKind::Validation);
-        assert_eq!(list_plan_items(&db, &plan.id).await.expect("items"), first);
+        assert_eq!(
+            list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
+                .await
+                .expect("items"),
+            first
+        );
     }
 
     crate::move_task(&db, &crate::TaskKey::from("LOG-1"), "spa")
@@ -147,7 +157,9 @@ async fn reorder_is_idempotent_and_rejects_stale_keys_atomically() {
         .await
         .expect_err("stale key");
     assert_eq!(stale.kind(), crate::AppErrorKind::Validation);
-    let items = list_plan_items(&db, &plan.id).await.expect("items");
+    let items = list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
+        .await
+        .expect("items");
     assert_eq!(items[0].key, "LOG-2");
     assert_eq!(items[2].key, "SPA-2");
     assert_eq!(items[2].position, 3072);
@@ -191,7 +203,9 @@ async fn epic_children_join_the_plan_and_a_new_child_appears_without_a_new_root(
     add_plan_items(&db, &plan.id, &[TaskKey::parse("LOG-2").expect("task key")])
         .await
         .expect("epic root");
-    let items = list_plan_items(&db, &plan.id).await.expect("items");
+    let items = list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
+        .await
+        .expect("items");
     assert_eq!(
         items
             .iter()
@@ -202,7 +216,10 @@ async fn epic_children_join_the_plan_and_a_new_child_appears_without_a_new_root(
     assert_eq!(items[0].position, 1023);
     assert_eq!(items[1].position, 1024);
     assert_eq!(
-        list_plan_roots(&db, &plan.id).await.expect("roots").len(),
+        list_plan_roots(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("roots")
+            .len(),
         1
     );
 
@@ -218,7 +235,9 @@ async fn epic_children_join_the_plan_and_a_new_child_appears_without_a_new_root(
         .await
         .expect("move epic");
     assert_eq!(moved.id.as_str(), "SPA-2");
-    let items = list_plan_items(&db, &plan.id).await.expect("items");
+    let items = list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
+        .await
+        .expect("items");
     assert_eq!(
         items
             .iter()
@@ -226,10 +245,14 @@ async fn epic_children_join_the_plan_and_a_new_child_appears_without_a_new_root(
             .collect::<Vec<_>>(),
         vec!["SPA-3", "SPA-2"]
     );
-    let notes = list_plan_notes(&db, &plan.id).await.expect("notes");
+    let notes = list_plan_notes(&db, &crate::Access::local().read_scope(), &plan.id)
+        .await
+        .expect("notes");
     assert_eq!(notes[0].id, note.id);
     assert_eq!(notes[0].key, "SPA-3");
-    let counts = crate::plan_counts(&db, &plan.id).await.expect("counts");
+    let counts = crate::plan_counts(&db, &crate::Access::local().read_scope(), &plan.id)
+        .await
+        .expect("counts");
     assert_eq!(counts.tasks, 1);
     assert_eq!(counts.closed_tasks, 0);
 
@@ -243,31 +266,49 @@ async fn epic_children_join_the_plan_and_a_new_child_appears_without_a_new_root(
     .execute(db.pool())
     .await
     .expect("new child");
-    let items = list_plan_items(&db, &plan.id).await.expect("items");
+    let items = list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
+        .await
+        .expect("items");
     assert!(items.iter().any(|item| item.key.as_str() == "SPA-4"));
     assert_eq!(
-        list_plan_roots(&db, &plan.id).await.expect("roots").len(),
+        list_plan_roots(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("roots")
+            .len(),
         1
     );
 
     delete_plan(&db, &plan.id).await.expect("delete plan");
     assert!(
-        query_plans(&db, &PlanQuery::default())
-            .await
-            .expect("plans")
-            .is_empty()
+        query_plans(
+            &db,
+            &crate::Access::local().read_scope(),
+            &PlanQuery::default()
+        )
+        .await
+        .expect("plans")
+        .is_empty()
     );
     assert_eq!(
-        list_plan_items(&db, &plan.id).await.expect("items").len(),
+        list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("items")
+            .len(),
         3
     );
     restore_plan(&db, &plan.id).await.expect("restore plan");
     assert_eq!(
-        list_plan_items(&db, &plan.id).await.expect("items").len(),
+        list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("items")
+            .len(),
         3
     );
     assert_eq!(
-        list_plan_notes(&db, &plan.id).await.expect("notes").len(),
+        list_plan_notes(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("notes")
+            .len(),
         1
     );
 }
@@ -314,7 +355,9 @@ async fn notes_follow_the_task_key_and_survive_edits() {
     edit_plan_note(&db, &note.id, "second", None)
         .await
         .expect("edit");
-    let notes = list_plan_notes(&db, &plan.id).await.expect("notes");
+    let notes = list_plan_notes(&db, &crate::Access::local().read_scope(), &plan.id)
+        .await
+        .expect("notes");
     assert_eq!(notes[0].body, "second");
     let revisions: Vec<(String,)> = sqlx::query_as(
         "SELECT body FROM text_revisions WHERE entity = 'plan_note' AND entity_id = ?",
@@ -327,7 +370,7 @@ async fn notes_follow_the_task_key_and_survive_edits() {
 
     delete_plan_note(&db, &note.id).await.expect("delete");
     assert!(
-        list_plan_notes(&db, &plan.id)
+        list_plan_notes(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("notes")
             .is_empty()
@@ -358,11 +401,14 @@ async fn note_versions_revisions_and_restore_are_consistent() {
     assert_eq!(stale.kind(), crate::AppErrorKind::Conflict);
     assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
     assert_eq!(
-        list_plan_notes(&db, &plan.id).await.expect("notes")[0].body,
+        list_plan_notes(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("notes")[0]
+            .body,
         "first"
     );
     assert!(
-        list_plan_note_revisions(&db, &note.id)
+        list_plan_note_revisions(&db, &crate::Access::local().read_scope(), &note.id)
             .await
             .expect("revisions")
             .is_empty()
@@ -371,7 +417,7 @@ async fn note_versions_revisions_and_restore_are_consistent() {
     let edited = edit_plan_note(&db, &note.id, "second", Some(&note.created_at))
         .await
         .expect("first edit");
-    let revisions = list_plan_note_revisions(&db, &note.id)
+    let revisions = list_plan_note_revisions(&db, &crate::Access::local().read_scope(), &note.id)
         .await
         .expect("revisions");
     assert_eq!(revisions.len(), 1);
@@ -385,7 +431,10 @@ async fn note_versions_revisions_and_restore_are_consistent() {
     assert_eq!(stale.kind(), crate::AppErrorKind::Conflict);
     assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
     assert_eq!(
-        list_plan_notes(&db, &plan.id).await.expect("notes")[0].body,
+        list_plan_notes(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("notes")[0]
+            .body,
         "second"
     );
 
@@ -393,7 +442,7 @@ async fn note_versions_revisions_and_restore_are_consistent() {
     let edited_again = edit_plan_note(&db, &note.id, "third", Some(&edited_at))
         .await
         .expect("second edit");
-    let revisions = list_plan_note_revisions(&db, &note.id)
+    let revisions = list_plan_note_revisions(&db, &crate::Access::local().read_scope(), &note.id)
         .await
         .expect("revisions");
     assert_eq!(revisions.len(), 2);
@@ -402,19 +451,19 @@ async fn note_versions_revisions_and_restore_are_consistent() {
 
     delete_plan_note(&db, &note.id).await.expect("delete");
     assert!(
-        list_plan_notes(&db, &plan.id)
+        list_plan_notes(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("notes")
             .is_empty()
     );
-    let deleted = list_deleted_plan_notes(&db, &plan.id)
+    let deleted = list_deleted_plan_notes(&db, &crate::Access::local().read_scope(), &plan.id)
         .await
         .expect("deleted notes");
     assert_eq!(deleted.len(), 1);
     assert_eq!(deleted[0].id, note.id);
     assert!(deleted[0].deleted_at.is_some());
     assert_eq!(
-        list_plan_note_revisions(&db, &note.id)
+        list_plan_note_revisions(&db, &crate::Access::local().read_scope(), &note.id)
             .await
             .expect("revisions")
             .len(),
@@ -425,7 +474,7 @@ async fn note_versions_revisions_and_restore_are_consistent() {
     assert!(restored.deleted_at.is_none());
     assert_eq!(restored.body, edited_again.body);
     assert!(
-        list_deleted_plan_notes(&db, &plan.id)
+        list_deleted_plan_notes(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("deleted notes")
             .is_empty()
@@ -434,7 +483,10 @@ async fn note_versions_revisions_and_restore_are_consistent() {
         .await
         .expect("repeat restore");
     assert_eq!(
-        list_plan_notes(&db, &plan.id).await.expect("notes").len(),
+        list_plan_notes(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("notes")
+            .len(),
         1
     );
 }
@@ -495,7 +547,9 @@ async fn reorder_covers_every_member_and_keeps_the_order_after_changes() {
         .expect_err("epic before child");
     assert_eq!(error.kind(), crate::AppErrorKind::Validation);
     assert_eq!(
-        list_plan_items(&db, &plan.id).await.expect("items"),
+        list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
+            .await
+            .expect("items"),
         reordered
     );
 
@@ -510,7 +564,7 @@ async fn reorder_covers_every_member_and_keeps_the_order_after_changes() {
     .await
     .expect("new child");
     assert_eq!(
-        list_plan_items(&db, &plan.id)
+        list_plan_items(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("items")
             .iter()

@@ -24,7 +24,7 @@ impl Op for PlansNotesAdd {
         input: &Self::Input,
     ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
         let _ = ctx;
-        crate::key_for_input::<Self, _>(input, input.force)
+        crate::key_for_input::<Self, _>(ctx, input, input.force)
     }
 
     const NAME: &'static str = "plans_notes_add";
@@ -32,6 +32,7 @@ impl Op for PlansNotesAdd {
     const SUMMARY: &'static str = "Add a Markdown note to an item of a plan.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = NoteInput;
     type Output = PlanNote;
@@ -79,6 +80,7 @@ impl Op for PlansNotesEdit {
     const SUMMARY: &'static str = "Replace the body of a plan note by note_id.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = EditNoteInput;
     type Output = PlanNote;
@@ -125,6 +127,7 @@ impl Op for PlansNotesDelete {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = DeleteNoteInput;
     type Output = PlanNote;
@@ -158,6 +161,7 @@ impl Op for PlansNotesRestore {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = DeleteNoteInput;
     type Output = PlanNote;
@@ -199,9 +203,10 @@ impl Op for PlansNotesDeletedList {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
+            let scope = ctx.read_scope();
             let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
             Ok(Items {
-                items: list_deleted_plan_notes(&mut *ctx, &plan_id).await?,
+                items: list_deleted_plan_notes(&mut *ctx, &scope, &plan_id).await?,
             })
         })
         .await
@@ -225,8 +230,9 @@ impl Op for PlansNotesRevisionsList {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
+            let scope = ctx.read_scope();
             Ok(Items {
-                items: list_plan_note_revisions(&mut *ctx, &input.note_id).await?,
+                items: list_plan_note_revisions(&mut *ctx, &scope, &input.note_id).await?,
             })
         })
         .await

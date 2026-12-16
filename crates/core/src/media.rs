@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::fetch::fetch_by_id;
-use crate::{AppError, AttachmentId, Db, Result};
+use crate::{AppError, AttachmentId, Db, ReadScope, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttachmentKind {
@@ -91,16 +90,18 @@ pub async fn read_attachment_file(
     db: &Db,
     media_dir: &Path,
     id: &AttachmentId,
+    scope: &ReadScope,
 ) -> Result<AttachmentContents> {
-    read_stored(db, media_dir, id, false).await
+    read_stored(db, media_dir, id, false, scope).await
 }
 
 pub async fn read_deleted_attachment_file(
     db: &Db,
     media_dir: &Path,
     id: &AttachmentId,
+    scope: &ReadScope,
 ) -> Result<AttachmentContents> {
-    read_stored(db, media_dir, id, true).await
+    read_stored(db, media_dir, id, true, scope).await
 }
 
 async fn read_stored(
@@ -108,23 +109,23 @@ async fn read_stored(
     media_dir: &Path,
     id: &AttachmentId,
     deleted: bool,
+    scope: &ReadScope,
 ) -> Result<AttachmentContents> {
-    let row: Option<(String, String, Option<String>)> = fetch_by_id(
-        sqlx::query(
-            "SELECT a.file_name, a.stored_name, a.deleted_at
-             FROM task_attachments a JOIN tasks t ON t.id = a.task_id
-             WHERE a.id = ?",
-        )
-        .bind(id.as_str()),
-        db.pool(),
-    )
-    .await?;
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT a.file_name, a.stored_name, a.deleted_at
+         FROM task_attachments a JOIN tasks t ON t.id = a.task_id
+         WHERE a.id = ",
+    );
+    qb.push_bind(id.as_str());
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    let row: Option<(String, String, Option<String>)> =
+        qb.build_query_as().fetch_optional(db.pool()).await?;
 
     let not_found = || {
         if deleted {
-            AppError::not_found(format!("no deleted attachment with the id {id}"))
+            crate::AppError::not_found(format!("no deleted attachment with the id {id}"))
         } else {
-            AppError::not_found(format!("no attachment with the id {id}"))
+            crate::AppError::not_found(format!("no attachment with the id {id}"))
         }
     };
 

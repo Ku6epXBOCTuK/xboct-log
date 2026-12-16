@@ -35,8 +35,8 @@ impl Op for CommentsList {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let task_id = xboct_log_core::resolve_task_id(&mut *ctx, &input.task_id).await?;
-            let items = xboct_log_core::list_comments(&mut *ctx, &task_id).await?;
+            let scope = ctx.read_scope();
+            let items = xboct_log_core::list_comments(&mut *ctx, &scope, &input.task_id).await?;
             Ok(CommentList {
                 total: items.len(),
                 items,
@@ -69,7 +69,7 @@ impl Op for CommentsAdd {
         input: &Self::Input,
     ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
         let _ = ctx;
-        crate::key_for_input::<Self, _>(input, input.force)
+        crate::key_for_input::<Self, _>(ctx, input, input.force)
     }
 
     const NAME: &'static str = "tasks_comments_add";
@@ -81,6 +81,14 @@ impl Op for CommentsAdd {
 
     type Input = AddInput;
     type Output = Comment;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        async move { call.authorize_task_write(&task_id).await }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,
@@ -125,6 +133,14 @@ impl Op for CommentsEdit {
     type Input = EditInput;
     type Output = Comment;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let comment_id = input.comment_id.clone();
+        async move { call.authorize_comment_write(&comment_id).await }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -164,6 +180,14 @@ impl Op for CommentsDelete {
 
     type Input = DeleteInput;
     type Output = Comment;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let comment_id = input.comment_id.clone();
+        async move { call.authorize_comment_write(&comment_id).await }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,

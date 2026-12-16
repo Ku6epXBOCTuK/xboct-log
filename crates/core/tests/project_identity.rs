@@ -56,10 +56,14 @@ async fn generated_key_stays_stable_and_slug_follows_the_name() {
     assert_eq!(renamed.id, created.id);
     assert_eq!(renamed.slug, "mvp");
     assert_eq!(renamed.name, "MVP");
-    let stored = get_project(&db, created.id.as_str())
-        .await
-        .expect("get")
-        .expect("project");
+    let stored = get_project(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        created.id.as_str(),
+    )
+    .await
+    .expect("get")
+    .expect("project");
     assert_eq!(stored.slug, "mvp");
     let after =
         sqlx::query_scalar::<_, String>("SELECT key FROM task_keys WHERE key LIKE 'TWIVIL%'")
@@ -266,9 +270,13 @@ async fn document_references_resolve_to_the_original_project() {
     assert_eq!(second.body, format!("see [TWIVIL-DOC-1]({stable_uri})"));
     let key = DocumentKey::parse(&stable_uri).expect("stable document id");
     assert_eq!(
-        resolve_document_id(&db, &DocumentIdRef::from(key))
-            .await
-            .expect("resolved document"),
+        resolve_document_id(
+            &db,
+            &xboct_log_core::Access::local().read_scope(),
+            &DocumentIdRef::from(key)
+        )
+        .await
+        .expect("resolved document"),
         first.id
     );
 }

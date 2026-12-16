@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::Serialize;
-use sqlx::{Row, sqlite::SqliteRow};
+use sqlx::{QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 
 use crate::common::now_iso;
 use crate::ids::AssigneeName;
@@ -23,17 +23,25 @@ impl<'r> sqlx::FromRow<'r, SqliteRow> for AssigneeRecord {
     }
 }
 
-pub async fn list_assignees(mut sql: impl Sql) -> Result<Vec<AssigneeRecord>> {
+pub async fn list_assignees(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+) -> Result<Vec<AssigneeRecord>> {
     let mut conn = sql.conn().await?;
-    sqlx::query_as::<_, AssigneeRecord>(
+    let mut qb = QueryBuilder::<Sqlite>::new(
         "SELECT assignees.name AS name, assignees.created_at AS created_at,
             (SELECT COUNT(*) FROM tasks WHERE tasks.deleted_at IS NULL
-                AND ULOWER(tasks.assignee) = ULOWER(assignees.name)) AS tasks
+                AND ULOWER(tasks.assignee) = ULOWER(assignees.name)",
+    );
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::Task);
+    qb.push(
+        ") AS tasks
          FROM assignees ORDER BY assignees.name COLLATE NOCASE",
-    )
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(Into::into)
+    );
+    qb.build_query_as::<AssigneeRecord>()
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(Into::into)
 }
 
 pub async fn find_assignee(mut sql: impl Sql, raw: &str) -> Result<Option<AssigneeRecord>> {
@@ -56,12 +64,11 @@ pub async fn resolve_assignee(mut sql: impl Sql, raw: &AssigneeName) -> Result<A
     if let Some(existing) = find_assignee(&mut *conn, raw.as_str()).await? {
         return Ok(existing.name);
     }
-    let known = list_assignees(&mut *conn).await?;
-    let options = known
-        .iter()
-        .map(|entry| entry.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
+    let known: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM assignees ORDER BY name COLLATE NOCASE")
+            .fetch_all(&mut *conn)
+            .await?;
+    let options = known.join(", ");
     Err(AppError::validation(format!(
         "unknown assignee '{}'. Existing assignees: {} ({} total). Add it with assignees_create {{name: \"{}\"}}, then retry the call.",
         raw.as_str(),

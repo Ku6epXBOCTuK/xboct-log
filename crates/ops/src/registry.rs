@@ -32,6 +32,7 @@ impl Operation {
                 name: O::NAME,
                 kind: O::KIND,
                 scope: O::SCOPE,
+                access: O::ACCESS,
                 mcp: O::MCP,
                 webhook: O::WEBHOOK,
                 lazy: O::LAZY,

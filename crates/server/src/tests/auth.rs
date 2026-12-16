@@ -53,7 +53,12 @@ async fn call_from(
 
 async fn required_app(name: &str) -> (TestApp, Router, String) {
     let test = test_migrated_app().await;
-    let actor = test.state.auth.create_user(name, PASSWORD).await.unwrap();
+    let actor = test
+        .state
+        .auth
+        .create_user_with_role(name, PASSWORD, xboct_log_core::InstanceRole::Admin)
+        .await
+        .unwrap();
     let router = crate::app(test.state.clone(), true);
     (test, router, actor.name)
 }
@@ -435,4 +440,769 @@ fn forwarded_source_is_trusted_only_from_a_loopback_peer() {
     assert_eq!(login_source(&loopback, &headers).to_string(), "192.0.2.1");
     assert_eq!(login_source(&remote, &headers), remote.ip());
     assert_eq!(login_source(&loopback, &HeaderMap::new()), loopback.ip());
+}
+
+async fn grant_project_role(
+    test: &TestApp,
+    username: &str,
+    project_id: &str,
+    role: xboct_log_core::ProjectRole,
+) {
+    crate::accounts::grant_project_role(
+        &test.state.auth,
+        &test.state.db,
+        username,
+        project_id,
+        role,
+    )
+    .await
+    .unwrap();
+}
+
+async fn sign_in_token(router: &Router, name: &str) -> String {
+    let (status, body) = sign_in(router, name, PASSWORD).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let value: Value = serde_json::from_slice(&body).unwrap();
+    value["token"].as_str().unwrap().to_owned()
+}
+
+async fn post_json_token(
+    router: &Router,
+    token: &str,
+    uri: &str,
+    body: serde_json::Value,
+) -> (StatusCode, Value) {
+    let (status, _, body) = call(
+        router,
+        Method::POST,
+        uri,
+        Some(token),
+        None,
+        &body.to_string(),
+    )
+    .await;
+    let value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    (status, value)
+}
+
+#[tokio::test]
+async fn project_roles_limit_reads_and_writes() {
+    let (test, router, _) = required_app("root").await;
+    let root_token = sign_in_token(&router, "root").await;
+    let (status, project_a) = post_json_token(
+        &router,
+        &root_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Alpha", "prefix": "ALP"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, project_b) = post_json_token(
+        &router,
+        &root_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Beta", "prefix": "BET"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let a_id = project_a["id"].as_str().unwrap().to_owned();
+    let b_id = project_b["id"].as_str().unwrap().to_owned();
+    let (status, task_a) = post_json_token(
+        &router,
+        &root_token,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": a_id, "title": "Alpha task"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, task_b) = post_json_token(
+        &router,
+        &root_token,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": b_id, "title": "Beta task"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let key_a = task_a["id"].as_str().unwrap().to_owned();
+    let key_b = task_b["id"].as_str().unwrap().to_owned();
+    test.state
+        .auth
+        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .await
+        .unwrap();
+    grant_project_role(&test, "bob", &a_id, xboct_log_core::ProjectRole::Read).await;
+    let bob_token = sign_in_token(&router, "bob").await;
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_get",
+        serde_json::json!({"task_id": key_a}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_get",
+        serde_json::json!({"task_id": key_b}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, list) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_list",
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], key_a);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_update",
+        serde_json::json!({"task_id": key_a, "title": "Changed"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_update",
+        serde_json::json!({"task_id": key_b, "title": "Changed"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": a_id, "title": "Forbidden create"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    grant_project_role(&test, "bob", &a_id, xboct_log_core::ProjectRole::Write).await;
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_update",
+        serde_json::json!({"task_id": key_a, "title": "Changed"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": a_id, "title": "Allowed create"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_move",
+        serde_json::json!({"task_id": key_a, "project_id": b_id}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_add_link",
+        serde_json::json!({"task_id": key_a, "link_type": "relates_to", "target": key_b}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Gamma", "prefix": "GAM"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    test.state
+        .auth
+        .remove_project_grant("bob", &a_id)
+        .await
+        .unwrap();
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_get",
+        serde_json::json!({"task_id": key_a}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, list) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tasks_list",
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["items"].as_array().unwrap().len(), 0);
+    test.stop().await;
+}
+
+#[tokio::test]
+async fn forbidden_create_is_not_cached_by_idempotency() {
+    let (test, router, _) = required_app("root").await;
+    let root_token = sign_in_token(&router, "root").await;
+    let (_, project) = post_json_token(
+        &router,
+        &root_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Alpha", "prefix": "ALP"}),
+    )
+    .await;
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    test.state
+        .auth
+        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .await
+        .unwrap();
+    grant_project_role(&test, "bob", &project_id, xboct_log_core::ProjectRole::Read).await;
+    let bob_token = sign_in_token(&router, "bob").await;
+    let body = serde_json::json!({"project_id": project_id, "title": "Retry task"});
+    let (status, _) = post_json_token(&router, &bob_token, "/api/tasks_create", body.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    grant_project_role(
+        &test,
+        "bob",
+        &project_id,
+        xboct_log_core::ProjectRole::Write,
+    )
+    .await;
+    let (status, _) = post_json_token(&router, &bob_token, "/api/tasks_create", body).await;
+    assert_eq!(status, StatusCode::OK);
+    test.stop().await;
+}
+
+#[tokio::test]
+async fn plans_reject_items_from_foreign_projects() {
+    let (test, router, _) = required_app("root").await;
+    let root_token = sign_in_token(&router, "root").await;
+    let (_, project_a) = post_json_token(
+        &router,
+        &root_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Alpha", "prefix": "ALP"}),
+    )
+    .await;
+    let (_, project_b) = post_json_token(
+        &router,
+        &root_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Beta", "prefix": "BET"}),
+    )
+    .await;
+    let (_, plan) = post_json_token(
+        &router,
+        &root_token,
+        "/api/plans_create",
+        serde_json::json!({"name": "Roadmap"}),
+    )
+    .await;
+    let plan_id = plan["id"].as_str().unwrap().to_owned();
+    let (_, task_a) = post_json_token(
+        &router,
+        &root_token,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": project_a["id"], "title": "Own task"}),
+    )
+    .await;
+    let (status, _) = post_json_token(
+        &router,
+        &root_token,
+        "/api/plans_items_add",
+        serde_json::json!({"plan_id": plan_id, "task_ids": [task_a["id"]]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, task_b) = post_json_token(
+        &router,
+        &root_token,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": project_b["id"], "title": "Foreign task"}),
+    )
+    .await;
+    test.state
+        .auth
+        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .await
+        .unwrap();
+    grant_project_role(
+        &test,
+        "bob",
+        project_a["id"].as_str().unwrap(),
+        xboct_log_core::ProjectRole::Write,
+    )
+    .await;
+    let bob_token = sign_in_token(&router, "bob").await;
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/plans_items_add",
+        serde_json::json!({"plan_id": plan_id, "task_ids": [task_b["id"]]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    test.stop().await;
+}
+
+#[tokio::test]
+async fn documents_and_media_respect_project_read_grants() {
+    let (test, router, _) = required_app("root").await;
+    let root_token = sign_in_token(&router, "root").await;
+    let (_, project_a) = post_json_token(
+        &router,
+        &root_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Alpha", "prefix": "ALP"}),
+    )
+    .await;
+    let (_, project_b) = post_json_token(
+        &router,
+        &root_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Beta", "prefix": "BET"}),
+    )
+    .await;
+    let (_, task_b) = post_json_token(
+        &router,
+        &root_token,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": project_b["id"], "title": "Beta task"}),
+    )
+    .await;
+    let (_, doc_a) = post_json_token(        &router,        &root_token,        "/api/documents_create",        serde_json::json!({            "project_id": project_a["id"],            "kind": "spec",            "title": "Alpha doc",            "body": "alpha"        }),    )    .await;
+    let (_, doc_b) = post_json_token(        &router,        &root_token,        "/api/documents_create",        serde_json::json!({            "project_id": project_b["id"],            "kind": "spec",            "title": "Beta doc",            "body": "beta"        }),    )    .await;
+    let (status, attachment) = post_json_token(        &router,        &root_token,        "/api/attachments_add",        serde_json::json!({            "task_id": task_b["id"],            "filename": "note.txt",            "content_base64": "aGVsbG8="        }),    )    .await;
+    assert_eq!(status, StatusCode::OK);
+    let attachment_id = attachment["item"]["id"].as_str().unwrap().to_owned();
+    test.state
+        .auth
+        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .await
+        .unwrap();
+    grant_project_role(
+        &test,
+        "bob",
+        project_a["id"].as_str().unwrap(),
+        xboct_log_core::ProjectRole::Read,
+    )
+    .await;
+    let bob_token = sign_in_token(&router, "bob").await;
+    let (status, list) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/documents_list",
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], doc_a["id"]);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/documents_get",
+        serde_json::json!({"document_id": doc_b["id"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/documents_update",
+        serde_json::json!({"document_id": doc_a["id"], "title": "Changed"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = call(
+        &router,
+        Method::GET,
+        &format!("/media/{attachment_id}"),
+        Some(&bob_token),
+        None,
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    grant_project_role(
+        &test,
+        "bob",
+        project_b["id"].as_str().unwrap(),
+        xboct_log_core::ProjectRole::Read,
+    )
+    .await;
+    let (status, _, body) = call(
+        &router,
+        Method::GET,
+        &format!("/media/{attachment_id}"),
+        Some(&bob_token),
+        None,
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, b"hello");
+    test.stop().await;
+}
+
+#[tokio::test]
+async fn members_manage_plan_items_but_not_plan_metadata() {
+    let (test, router, _) = required_app("root").await;
+    let root_token = sign_in_token(&router, "root").await;
+    let (_, project) = post_json_token(
+        &router,
+        &root_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Alpha", "prefix": "ALP"}),
+    )
+    .await;
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    let (_, task) = post_json_token(
+        &router,
+        &root_token,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": project_id, "title": "First"}),
+    )
+    .await;
+    let (_, task2) = post_json_token(
+        &router,
+        &root_token,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": project_id, "title": "Second"}),
+    )
+    .await;
+    let (_, plan) = post_json_token(
+        &router,
+        &root_token,
+        "/api/plans_create",
+        serde_json::json!({"name": "Roadmap", "status": "active"}),
+    )
+    .await;
+    let plan_id = plan["id"].as_str().unwrap().to_owned();
+    let (_, empty_plan) = post_json_token(
+        &router,
+        &root_token,
+        "/api/plans_create",
+        serde_json::json!({"name": "Empty"}),
+    )
+    .await;
+    let empty_plan_id = empty_plan["id"].as_str().unwrap().to_owned();
+    let (status, _) = post_json_token(
+        &router,
+        &root_token,
+        "/api/plans_items_add",
+        serde_json::json!({"plan_id": plan_id, "task_ids": [task["id"]]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, document) = post_json_token(        &router,        &root_token,        "/api/documents_create",        serde_json::json!({            "project_id": project_id,            "kind": "spec",            "title": "Spec",            "body": "text"        }),    )    .await;
+    test.state
+        .auth
+        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .await
+        .unwrap();
+    grant_project_role(
+        &test,
+        "bob",
+        &project_id,
+        xboct_log_core::ProjectRole::Write,
+    )
+    .await;
+    let bob_token = sign_in_token(&router, "bob").await;
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/plans_get",
+        serde_json::json!({"plan_id": plan_id}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/plans_get",
+        serde_json::json!({"plan_id": empty_plan_id}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, listed) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/plans_list",
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let names: Vec<&str> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Roadmap"]);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/plans_notes_list",
+        serde_json::json!({"plan_id": plan_id}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/plans_notes_list",
+        serde_json::json!({"plan_id": empty_plan_id}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for (path, body) in [
+        (
+            "/api/plans_create",
+            serde_json::json!({"name": "Member plan"}),
+        ),
+        (
+            "/api/plans_update",
+            serde_json::json!({"plan_id": plan_id, "name": "Changed"}),
+        ),
+        ("/api/plans_delete", serde_json::json!({"plan_id": plan_id})),
+        (
+            "/api/plans_reorder",
+            serde_json::json!({"plan_id": plan_id, "task_ids": [task["id"]]}),
+        ),
+        (
+            "/api/plans_notes_add",
+            serde_json::json!({"plan_id": plan_id, "task_id": task["id"], "body": "note"}),
+        ),
+        (
+            "/api/plans_documents_link",
+            serde_json::json!({"plan_id": plan_id, "document_id": document["id"]}),
+        ),
+    ] {
+        let (status, _) = post_json_token(&router, &bob_token, path, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+    }
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/plans_items_add",
+        serde_json::json!({"plan_id": plan_id, "task_ids": [task2["id"]]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/plans_items_remove",
+        serde_json::json!({"plan_id": plan_id, "task_id": task2["id"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    test.stop().await;
+}
+
+#[tokio::test]
+async fn fresh_migration_creates_no_admin_accounts() {
+    let test = test_migrated_app().await;
+    assert_eq!(test.state.auth.admin_count().await.unwrap(), 0);
+    assert!(test.state.auth.list_accounts().await.unwrap().is_empty());
+    test.stop().await;
+}
+
+#[tokio::test]
+async fn writers_create_and_restore_tags_but_only_admins_archive_or_rename() {
+    let (test, router, _) = required_app("root").await;
+    let root_token = sign_in_token(&router, "root").await;
+    let (status, project) = post_json_token(
+        &router,
+        &root_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Alpha", "prefix": "ALP"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    test.state
+        .auth
+        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .await
+        .unwrap();
+    let bob_token = sign_in_token(&router, "bob").await;
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tags_create",
+        serde_json::json!({"name": "nope"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = post_json_token(
+        &router,
+        &root_token,
+        "/api/tags_create",
+        serde_json::json!({"name": "old"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = post_json_token(
+        &router,
+        &root_token,
+        "/api/tags_update",
+        serde_json::json!({"name": "old", "patch": {"archived": true}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tags_update",
+        serde_json::json!({"name": "old", "patch": {"archived": false}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    grant_project_role(&test, "bob", &project_id, xboct_log_core::ProjectRole::Read).await;
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tags_create",
+        serde_json::json!({"name": "read-only"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    grant_project_role(
+        &test,
+        "bob",
+        &project_id,
+        xboct_log_core::ProjectRole::Write,
+    )
+    .await;
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tags_create",
+        serde_json::json!({"name": "fresh"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, restored) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tags_update",
+        serde_json::json!({"name": "old", "patch": {"archived": false}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(restored["archived"], false);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tags_update",
+        serde_json::json!({"name": "fresh", "patch": {"archived": true}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tags_rename",
+        serde_json::json!({"name": "fresh", "new_name": "renamed"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = post_json_token(        &router,        &bob_token,        "/api/tasks_create",        serde_json::json!({            "project_id": project_id,            "title": "Tagged task",            "tags": ["newtag"]        }),    )    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, dictionary) = post_json_token(
+        &router,
+        &bob_token,
+        "/api/tags_dictionary",
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let names = dictionary["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    assert!(names.contains(&"old"), "{names:?}");
+    assert!(names.contains(&"newtag"), "{names:?}");
+    test.stop().await;
+}
+
+#[tokio::test]
+async fn last_admin_cannot_be_demoted() {
+    let (test, _, _) = required_app("root").await;
+    let error = test
+        .state
+        .auth
+        .set_instance_role("root", xboct_log_core::InstanceRole::Member)
+        .await
+        .expect_err("last admin demote");
+    assert_eq!(error.kind(), xboct_log_core::AppErrorKind::Conflict);
+    assert_eq!(test.state.auth.admin_count().await.unwrap(), 1);
+    test.state
+        .auth
+        .create_user_with_role("second", PASSWORD, xboct_log_core::InstanceRole::Admin)
+        .await
+        .unwrap();
+    test.state
+        .auth
+        .set_instance_role("root", xboct_log_core::InstanceRole::Member)
+        .await
+        .unwrap();
+    assert_eq!(test.state.auth.admin_count().await.unwrap(), 1);
+    let error = test
+        .state
+        .auth
+        .set_instance_role("second", xboct_log_core::InstanceRole::Member)
+        .await
+        .expect_err("last admin demote");
+    assert_eq!(error.kind(), xboct_log_core::AppErrorKind::Conflict);
+    let error = test
+        .state
+        .auth
+        .set_instance_role("missing", xboct_log_core::InstanceRole::Member)
+        .await
+        .expect_err("missing user");
+    assert_eq!(error.kind(), xboct_log_core::AppErrorKind::NotFound);
+    test.stop().await;
+}
+
+#[tokio::test]
+async fn project_grant_requires_an_existing_project() {
+    let (test, _, _) = required_app("root").await;
+    test.state.auth.create_user("bob", PASSWORD).await.unwrap();
+    let error = crate::accounts::grant_project_role(
+        &test.state.auth,
+        &test.state.db,
+        "bob",
+        "missing",
+        xboct_log_core::ProjectRole::Read,
+    )
+    .await
+    .expect_err("unknown project");
+    assert_eq!(error.kind(), xboct_log_core::AppErrorKind::NotFound);
+    let account = test
+        .state
+        .auth
+        .list_accounts()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|account| account.username == "bob")
+        .expect("bob");
+    assert!(account.projects.is_empty());
+    test.stop().await;
 }

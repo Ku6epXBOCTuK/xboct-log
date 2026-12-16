@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use sqlx::FromRow;
 
+use super::require_plan_unscoped;
 use crate::{
     AppError, PlanId, PlanNoteId, PlanOrder, Result, Sql, TaskKey, TaskUuid, TextRevision,
     common::{monotonic_now_iso, now_iso},
@@ -44,7 +45,36 @@ async fn task_uuid(mut sql: impl Sql, key: &TaskKey) -> Result<TaskUuid> {
         .unwrap_or_else(|| Err(AppError::not_found(format!("task {key} not found"))))
 }
 
-pub async fn list_plan_items(mut sql: impl Sql, plan_id: &PlanId) -> Result<Vec<PlanItem>> {
+pub async fn list_plan_items(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    plan_id: &PlanId,
+) -> Result<Vec<PlanItem>> {
+    let mut conn = sql.conn().await?;
+    let order = PlanOrder::load(&mut *conn, plan_id).await?;
+    let mut items = Vec::with_capacity(order.keys().count());
+    for key in order.keys() {
+        let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+            "SELECT title, project_id FROM tasks
+             WHERE id = (SELECT task_id FROM task_keys WHERE key = ",
+        );
+        qb.push_bind(key.as_str());
+        qb.push(")");
+        scope.push_project_filter(&mut qb, crate::access::ProjectColumn::Task);
+        let row: Option<(String, String)> = qb.build_query_as().fetch_optional(&mut *conn).await?;
+        if let Some((title, project_id)) = row {
+            items.push(PlanItem {
+                key: key.clone(),
+                title,
+                project_id,
+                position: order.position(key),
+            });
+        }
+    }
+    Ok(items)
+}
+
+async fn list_plan_items_unscoped(mut sql: impl Sql, plan_id: &PlanId) -> Result<Vec<PlanItem>> {
     let mut conn = sql.conn().await?;
     let order = PlanOrder::load(&mut *conn, plan_id).await?;
     let mut items = Vec::with_capacity(order.keys().count());
@@ -74,7 +104,7 @@ pub async fn add_plan_items(
     task_ids: &[TaskKey],
 ) -> Result<Vec<PlanItem>> {
     let mut conn = sql.conn().await?;
-    require_plan(&mut *conn, plan_id).await?;
+    require_plan_unscoped(&mut *conn, plan_id).await?;
     let mut uuids = Vec::with_capacity(task_ids.len());
     for key in task_ids {
         let key = resolve_task_id(&mut *conn, key).await?;
@@ -119,7 +149,7 @@ pub async fn add_plan_items(
             }
         }
     }
-    list_plan_items(&mut *conn, plan_id).await
+    list_plan_items_unscoped(&mut *conn, plan_id).await
 }
 
 pub async fn remove_plan_item(
@@ -128,7 +158,7 @@ pub async fn remove_plan_item(
     task_id: &TaskKey,
 ) -> Result<Option<PlanItem>> {
     let mut conn = sql.conn().await?;
-    require_plan(&mut *conn, plan_id).await?;
+    require_plan_unscoped(&mut *conn, plan_id).await?;
     let key = resolve_task_id(&mut *conn, task_id).await?;
     let uuid = task_uuid(&mut *conn, &key).await?;
     let root: Option<i64> = sqlx::query_scalar(
@@ -141,7 +171,7 @@ pub async fn remove_plan_item(
     if root.is_none() {
         return Ok(None);
     }
-    let removed = list_plan_items(&mut *conn, plan_id)
+    let removed = list_plan_items_unscoped(&mut *conn, plan_id)
         .await?
         .into_iter()
         .find(|item| item.key == key.as_str());
@@ -159,8 +189,8 @@ pub async fn reorder_plan_items(
     keys: &[TaskKey],
 ) -> Result<Vec<PlanItem>> {
     let mut conn = sql.conn().await?;
-    require_plan(&mut *conn, plan_id).await?;
-    let members = list_plan_items(&mut *conn, plan_id).await?;
+    require_plan_unscoped(&mut *conn, plan_id).await?;
+    let members = list_plan_items_unscoped(&mut *conn, plan_id).await?;
     if members.len() != keys.len() {
         return Err(AppError::validation(format!(
             "plan {plan_id} has {} members, reorder lists {}",
@@ -184,7 +214,7 @@ pub async fn reorder_plan_items(
     }
     let order = PlanOrder::load(&mut *conn, plan_id).await?;
     order.validate_order(keys)?;
-    let roots = list_plan_roots(&mut *conn, plan_id).await?;
+    let roots = list_plan_roots_unscoped(&mut *conn, plan_id).await?;
     let mut ids = Vec::with_capacity(keys.len());
     for key in keys {
         ids.push(task_uuid(&mut *conn, key).await?);
@@ -203,10 +233,32 @@ pub async fn reorder_plan_items(
         .execute(&mut *conn)
         .await?;
     }
-    list_plan_items(&mut *conn, plan_id).await
+    list_plan_items_unscoped(&mut *conn, plan_id).await
 }
 
 pub async fn list_plan_roots(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    plan_id: &PlanId,
+) -> Result<BTreeMap<TaskKey, TaskUuid>> {
+    let mut conn = sql.conn().await?;
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT keys.key, positions.task_id
+         FROM plan_positions positions
+         JOIN task_keys keys ON keys.task_id = positions.task_id
+         JOIN tasks t ON t.id = positions.task_id
+         WHERE positions.plan_id = ",
+    );
+    qb.push_bind(plan_id.as_str());
+    qb.push(" AND positions.is_root = 1");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    let rows: Vec<(String, String)> = qb.build_query_as().fetch_all(&mut *conn).await?;
+    rows.into_iter()
+        .map(|(key, id)| Ok((TaskKey::from(key), TaskUuid::parse(&id)?)))
+        .collect()
+}
+
+async fn list_plan_roots_unscoped(
     mut sql: impl Sql,
     plan_id: &PlanId,
 ) -> Result<BTreeMap<TaskKey, TaskUuid>> {
@@ -225,19 +277,28 @@ pub async fn list_plan_roots(
         .collect()
 }
 
-pub async fn list_plan_notes(mut sql: impl Sql, plan_id: &PlanId) -> Result<Vec<PlanNote>> {
+pub async fn list_plan_notes(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    plan_id: &PlanId,
+) -> Result<Vec<PlanNote>> {
     let mut conn = sql.conn().await?;
-    let rows = sqlx::query_as::<_, PlanNote>(
+    require_plan(&mut *conn, scope, plan_id).await?;
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
         "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at,
                 (SELECT key FROM task_keys WHERE task_id = t.id) AS key
          FROM plan_notes pn
          JOIN tasks t ON t.id = pn.task_id
-         WHERE pn.plan_id = ? AND pn.deleted_at IS NULL
-         ORDER BY pn.created_at, pn.id",
-    )
-    .bind(plan_id.as_str())
-    .fetch_all(&mut *conn)
-    .await?;
+         WHERE pn.plan_id = ",
+    );
+    qb.push_bind(plan_id.as_str());
+    qb.push(" AND pn.deleted_at IS NULL");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    qb.push(" ORDER BY pn.created_at, pn.id");
+    let rows = qb
+        .build_query_as::<PlanNote>()
+        .fetch_all(&mut *conn)
+        .await?;
     Ok(rows)
 }
 
@@ -270,7 +331,7 @@ pub async fn add_plan_note(
     body: &str,
 ) -> Result<PlanNote> {
     let mut conn = sql.conn().await?;
-    require_plan(&mut *conn, plan_id).await?;
+    require_plan_unscoped(&mut *conn, plan_id).await?;
     let body = body.trim();
     if body.is_empty() {
         return Err(AppError::validation("note body is required"));
@@ -400,28 +461,46 @@ pub async fn restore_plan_note(mut sql: impl Sql, id: &PlanNoteId) -> Result<Pla
     get_plan_note(&mut *conn, &current.id).await
 }
 
-pub async fn list_deleted_plan_notes(mut sql: impl Sql, plan_id: &PlanId) -> Result<Vec<PlanNote>> {
+pub async fn list_deleted_plan_notes(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    plan_id: &PlanId,
+) -> Result<Vec<PlanNote>> {
     let mut conn = sql.conn().await?;
-    let rows = sqlx::query_as::<_, PlanNote>(
+    require_plan(&mut *conn, scope, plan_id).await?;
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
         "SELECT pn.id, pn.plan_id, pn.body, pn.created_at, pn.edited_at, pn.deleted_at,
                 (SELECT key FROM task_keys WHERE task_id = t.id) AS key
          FROM plan_notes pn
          JOIN tasks t ON t.id = pn.task_id
-         WHERE pn.plan_id = ? AND pn.deleted_at IS NOT NULL
-         ORDER BY pn.deleted_at DESC, pn.id",
-    )
-    .bind(plan_id.as_str())
-    .fetch_all(&mut *conn)
-    .await?;
+         WHERE pn.plan_id = ",
+    );
+    qb.push_bind(plan_id.as_str());
+    qb.push(" AND pn.deleted_at IS NOT NULL");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    qb.push(" ORDER BY pn.deleted_at DESC, pn.id");
+    let rows = qb
+        .build_query_as::<PlanNote>()
+        .fetch_all(&mut *conn)
+        .await?;
     Ok(rows)
 }
 
 pub async fn list_plan_note_revisions(
     mut sql: impl Sql,
+    scope: &crate::ReadScope,
     id: &PlanNoteId,
 ) -> Result<Vec<TextRevision>> {
     let mut conn = sql.conn().await?;
-    get_plan_note(&mut *conn, id).await?;
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT pn.id FROM plan_notes pn JOIN tasks t ON t.id = pn.task_id WHERE pn.id = ",
+    );
+    qb.push_bind(id.as_str());
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    let found: Option<String> = qb.build_query_scalar().fetch_optional(&mut *conn).await?;
+    if found.is_none() {
+        return Err(AppError::not_found(format!("plan note {id} not found")));
+    }
     let rows = sqlx::query_as::<_, TextRevision>(
         "SELECT id, entity, entity_id, field, body, created_at FROM text_revisions
          WHERE entity = 'plan_note' AND entity_id = ? ORDER BY id DESC",

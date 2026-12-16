@@ -156,6 +156,7 @@ impl Op for RequestLogList {
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
     type Input = RequestLogListInput;
     type Output = RequestLogPage;
 
@@ -180,6 +181,7 @@ impl Op for RequestLogExport {
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
     type Input = RequestLogExportInput;
     type Output = ExportResult;
 

@@ -49,6 +49,7 @@ pub fn document() -> Value {
                         },
                         "400": error_response("The input is not valid"),
                         "401": error_response("Sign in is required"),
+                        "403": error_response("The caller lacks permission"),
                         "404": error_response("The thing does not exist"),
                         "409": error_response("The change clashes with the current state"),
                         "500": error_response("The operation failed"),

@@ -102,9 +102,9 @@ impl Op for AttachmentsList {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let task_id = resolve_task_id(&mut *ctx, &input.task_id).await?;
+            let scope = ctx.read_scope();
             let media = ctx.config.resolved_media_dir();
-            let items = list_attachments(&mut *ctx, &media, &task_id).await?;
+            let items = list_attachments(&mut *ctx, &scope, &media, &input.task_id).await?;
             Ok(Items { items })
         })
         .await
@@ -127,12 +127,10 @@ impl Op for AttachmentsDeletedList {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let task_id = match &input.task_id {
-                Some(task_id) => Some(resolve_task_id(&mut *ctx, task_id).await?),
-                None => None,
-            };
+            let scope = ctx.read_scope();
             let media = ctx.config.resolved_media_dir();
-            let items = list_deleted_attachments(&mut *ctx, &media, task_id.as_ref()).await?;
+            let items =
+                list_deleted_attachments(&mut *ctx, &scope, &media, input.task_id.as_ref()).await?;
             Ok(Items { items })
         })
         .await
@@ -147,7 +145,7 @@ impl Op for AttachmentsAdd {
         input: &Self::Input,
     ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
         let _ = ctx;
-        crate::key_for_input::<Self, _>(input, input.force)
+        crate::key_for_input::<Self, _>(ctx, input, input.force)
     }
 
     const NAME: &'static str = "attachments_add";
@@ -158,6 +156,14 @@ impl Op for AttachmentsAdd {
     const LAZY: bool = true;
     type Input = AddInput;
     type Output = Created<Attachment>;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        async move { call.authorize_task_write(&task_id).await }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,
@@ -216,6 +222,14 @@ impl Op for AttachmentsDelete {
     type Input = AttachmentInput;
     type Output = Attachment;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let id = input.attachment_id.clone();
+        async move { call.authorize_attachment_write(&id).await }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -247,6 +261,14 @@ impl Op for AttachmentsRestore {
     const LAZY: bool = true;
     type Input = DeletedAttachmentInput;
     type Output = Attachment;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let id = input.attachment_id.clone();
+        async move { call.authorize_attachment_write(&id).await }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,
@@ -282,6 +304,18 @@ impl Op for AttachmentsMove {
     const LAZY: bool = true;
     type Input = MoveInput;
     type Output = MovedAttachment;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let id = input.attachment_id.clone();
+        let task_id = input.task_id.clone();
+        async move {
+            call.authorize_attachment_write(&id).await?;
+            call.authorize_task_write(&task_id).await
+        }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,
@@ -335,6 +369,18 @@ impl Op for AttachmentsCopy {
     type Input = MoveInput;
     type Output = Created<Attachment>;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let id = input.attachment_id.clone();
+        let task_id = input.task_id.clone();
+        async move {
+            call.authorize_attachment_write(&id).await?;
+            call.authorize_task_write(&task_id).await
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -372,6 +418,14 @@ impl Op for AttachmentsPurge {
     const LAZY: bool = true;
     type Input = DeletedAttachmentInput;
     type Output = PurgedAttachment;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let id = input.attachment_id.clone();
+        async move { call.authorize_attachment_write(&id).await }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,
@@ -413,12 +467,9 @@ impl Op for AttachmentsVerify {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let task_id = match &input.task_id {
-                Some(task_id) => Some(resolve_task_id(&mut *ctx, task_id).await?),
-                None => None,
-            };
+            let scope = ctx.read_scope();
             let media = ctx.config.resolved_media_dir();
-            verify_attachments(&mut *ctx, &media, task_id.as_ref()).await
+            verify_attachments(&mut *ctx, &scope, &media, input.task_id.as_ref()).await
         })
         .await
     }

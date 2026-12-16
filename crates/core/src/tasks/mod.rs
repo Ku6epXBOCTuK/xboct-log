@@ -23,7 +23,8 @@ pub use model::{
     TaskStats, TaskView, Updated,
 };
 pub use resolve::{
-    resolve_task_id, resolve_task_id_any, resolve_task_id_any_str, resolve_task_id_str,
+    resolve_task_id, resolve_task_id_any, resolve_task_id_any_str, resolve_task_id_scoped,
+    resolve_task_id_str, resolve_task_id_str_scoped,
 };
 pub use search::{SearchQuery, SearchTerm, parse_search_query};
 pub use sql::{count_children_by_epic, count_epic_children_by_status, get_task, list_tasks};

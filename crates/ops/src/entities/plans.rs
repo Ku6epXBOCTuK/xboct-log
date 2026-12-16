@@ -29,8 +29,9 @@ impl Op for PlansList {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
+            let scope = ctx.read_scope();
             Ok(Items {
-                items: query_plans(&mut *ctx, &input).await?,
+                items: query_plans(&mut *ctx, &scope, &input).await?,
             })
         })
         .await
@@ -60,9 +61,10 @@ impl Op for PlansGet {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
+            let scope = ctx.read_scope();
             let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
-            let plan = require_plan(&mut *ctx, &plan_id).await?;
-            let counts = plan_counts(&mut *ctx, &plan.id).await?;
+            let plan = require_plan(&mut *ctx, &scope, &plan_id).await?;
+            let counts = plan_counts(&mut *ctx, &scope, &plan.id).await?;
             Ok(PlanWithCounts::new(plan, counts))
         })
         .await
@@ -92,7 +94,7 @@ impl Op for PlansCreate {
         input: &Self::Input,
     ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
         let _ = ctx;
-        crate::key_for_input::<Self, _>(input, input.force)
+        crate::key_for_input::<Self, _>(ctx, input, input.force)
     }
 
     const NAME: &'static str = "plans_create";
@@ -100,6 +102,7 @@ impl Op for PlansCreate {
     const SUMMARY: &'static str = "Create a global plan.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = CreateInput;
     type Output = Plan;
@@ -153,6 +156,7 @@ impl Op for PlansUpdate {
     const SUMMARY: &'static str = "Patch a plan's key, name, description or status.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = UpdateInput;
     type Output = Plan;
@@ -198,6 +202,7 @@ impl Op for PlansDelete {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = PlanIdInput;
     type Output = Plan;
@@ -233,6 +238,7 @@ impl Op for PlansRestore {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = PlanIdInput;
     type Output = Plan;
@@ -290,6 +296,23 @@ impl Op for PlansItemsAdd {
     type Input = ItemsInput;
     type Output = Items<PlanItem>;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let scope = call.read_scope();
+        let plan_id = input.plan_id.clone();
+        let task_ids = input.task_ids.clone();
+        async move {
+            let id = resolve_plan_id(&mut *call, &plan_id).await?;
+            require_plan(&mut *call, &scope, &id).await?;
+            for key in &task_ids {
+                call.authorize_task_write(key).await?;
+            }
+            Ok(())
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -297,10 +320,14 @@ impl Op for PlansItemsAdd {
         let plan_id = input.plan_id.clone();
         crate::change_with(
             async {
+                let scope = ctx.read_scope();
                 let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
-                Ok(Items {
-                    items: add_plan_items(&mut *ctx, &plan_id, &input.task_ids).await?,
-                })
+                let items = add_plan_items(&mut *ctx, &plan_id, &input.task_ids)
+                    .await?
+                    .into_iter()
+                    .filter(|item| scope.allows(&item.project_id))
+                    .collect();
+                Ok(Items { items })
             },
             move |_output| {
                 (
@@ -333,7 +360,11 @@ impl Op for PlansItemsList {
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async { query_plan_items(&mut *ctx, &input).await }).await
+        crate::plain(async {
+            let scope = ctx.read_scope();
+            query_plan_items(&mut *ctx, &scope, &input).await
+        })
+        .await
     }
 }
 
@@ -348,6 +379,20 @@ impl Op for PlansItemsRemove {
     type Input = ItemInput;
     type Output = Option<PlanItem>;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let scope = call.read_scope();
+        let plan_id = input.plan_id.clone();
+        let task_id = input.task_id.clone();
+        async move {
+            let id = resolve_plan_id(&mut *call, &plan_id).await?;
+            require_plan(&mut *call, &scope, &id).await?;
+            call.authorize_task_write(&task_id).await
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -355,8 +400,10 @@ impl Op for PlansItemsRemove {
         let plan_id = input.plan_id.clone();
         crate::change_with(
             async {
+                let scope = ctx.read_scope();
                 let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
-                remove_plan_item(&mut *ctx, &plan_id, &input.task_id).await
+                let removed = remove_plan_item(&mut *ctx, &plan_id, &input.task_id).await?;
+                Ok(removed.filter(|item| scope.allows(&item.project_id)))
             },
             move |output| {
                 if output.is_none() {
@@ -395,6 +442,7 @@ impl Op for PlansReorder {
         "Set the order of all plan members; task_ids lists every member once.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = ReorderInput;
     type Output = Items<PlanItem>;
@@ -443,9 +491,10 @@ impl Op for PlansNotesList {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
+            let scope = ctx.read_scope();
             let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
             Ok(Items {
-                items: list_plan_notes(&mut *ctx, &plan_id).await?,
+                items: list_plan_notes(&mut *ctx, &scope, &plan_id).await?,
             })
         })
         .await

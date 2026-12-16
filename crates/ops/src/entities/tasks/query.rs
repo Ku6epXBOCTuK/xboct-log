@@ -16,7 +16,11 @@ impl Op for TasksList {
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async { list_tasks(&mut *ctx, &input).await }).await
+        crate::plain(async {
+            let scope = ctx.read_scope();
+            list_tasks(&mut *ctx, &scope, &input).await
+        })
+        .await
     }
 }
 
@@ -42,7 +46,8 @@ impl Op for TasksGet {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let mut task = get_task(&mut *ctx, input.task_id.as_str()).await?;
+            let scope = ctx.read_scope();
+            let mut task = get_task(&mut *ctx, &scope, input.task_id.as_str()).await?;
             if task.is_epic {
                 let counts = count_epic_children_by_status(&mut *ctx, &task.id).await?;
                 task.children_counts = Some(counts);
@@ -61,7 +66,7 @@ impl Op for TasksCreate {
         input: &Self::Input,
     ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
         let _ = ctx;
-        crate::key_for_input::<Self, _>(input, false)
+        crate::key_for_input::<Self, _>(ctx, input, false)
     }
 
     const NAME: &'static str = "tasks_create";
@@ -72,6 +77,25 @@ impl Op for TasksCreate {
 
     type Input = NewTask;
     type Output = Created;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let project = input.project_id.clone();
+        let targets: Vec<TaskKey> = input
+            .links
+            .iter()
+            .map(|link| link.other_task_id.clone())
+            .collect();
+        async move {
+            call.authorize_project_write(project.as_str())?;
+            for key in &targets {
+                call.authorize_task_write(key).await?;
+            }
+            Ok(())
+        }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,
@@ -92,7 +116,7 @@ pub struct TasksUpdate;
 #[serde(deny_unknown_fields)]
 pub struct UpdateInput {
     #[schemars(description = "Full task id, e.g. 'LOG-82'.")]
-    task_id: TaskKey,
+    pub(crate) task_id: TaskKey,
     #[schemars(description = "Fields here override flat fields with the same name.")]
     #[serde(default)]
     patch: Option<TaskPatch>,
@@ -100,7 +124,7 @@ pub struct UpdateInput {
     flat: TaskPatch,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(description = "Add or remove task links in the same update.")]
-    links: Vec<LinkMutation>,
+    pub(crate) links: Vec<LinkMutation>,
 }
 
 impl UpdateInput {
@@ -127,6 +151,25 @@ impl Op for TasksUpdate {
 
     type Input = UpdateInput;
     type Output = Updated;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let task_id = input.task_id.clone();
+        let targets: Vec<TaskKey> = input
+            .links
+            .iter()
+            .map(|link| link.other_task_id.clone())
+            .collect();
+        async move {
+            call.authorize_task_write(&task_id).await?;
+            for key in &targets {
+                call.authorize_task_write(key).await?;
+            }
+            Ok(())
+        }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,

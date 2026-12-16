@@ -1,11 +1,23 @@
 use super::*;
 
 impl Backlog {
+    #[cfg(test)]
     pub(super) async fn call_named(
         &self,
         name: &str,
         arguments: Value,
         meta: &RequestMeta,
+    ) -> (String, Value, CallToolResult) {
+        self.call_named_as(name, arguments, meta, Access::local())
+            .await
+    }
+
+    pub(super) async fn call_named_as(
+        &self,
+        name: &str,
+        arguments: Value,
+        meta: &RequestMeta,
+        access: Access,
     ) -> (String, Value, CallToolResult) {
         if name == "xboct_log_call" {
             let input: CallInput = match serde_json::from_value(arguments.clone()) {
@@ -28,7 +40,9 @@ impl Backlog {
                     failure(&AppError::validation(message)),
                 );
             }
-            return self.call_direct(&input.tool, input.args, meta).await;
+            return self
+                .call_direct(&input.tool, input.args, meta, access)
+                .await;
         }
         if name == "xboct_log_tool_description" {
             let result = match serde_json::from_value::<ToolDescriptionInput>(arguments.clone()) {
@@ -41,7 +55,7 @@ impl Backlog {
             };
             return (name.to_string(), arguments, result);
         }
-        self.call_direct(name, arguments, meta).await
+        self.call_direct(name, arguments, meta, access).await
     }
 
     pub(super) async fn call_direct(
@@ -49,10 +63,12 @@ impl Backlog {
         name: &str,
         arguments: Value,
         meta: &RequestMeta,
+        access: Access,
     ) -> (String, Value, CallToolResult) {
-        let ctx = self.context(meta.clone());
+        let scope = access.read_scope();
+        let ctx = self.context(meta.clone(), access);
         let result = if name == "attachments_read" {
-            self.call_attachments_read(&arguments).await
+            self.call_attachments_read(&arguments, &scope).await
         } else {
             match dispatch(&ctx, name, arguments.clone()).await {
                 Ok(value) => success(value),
@@ -113,7 +129,11 @@ impl Backlog {
         success(json!(ToolDescriptionOutput { items }))
     }
 
-    pub(super) async fn call_attachments_read(&self, arguments: &Value) -> CallToolResult {
+    pub(super) async fn call_attachments_read(
+        &self,
+        arguments: &Value,
+        scope: &ReadScope,
+    ) -> CallToolResult {
         let id = match arguments.get("attachment_id").and_then(Value::as_str) {
             Some(id) => id,
             None => {
@@ -126,7 +146,7 @@ impl Backlog {
             Ok(id) => id,
             Err(error) => return failure(&error),
         };
-        let (attachment, contents) = match self.read_attachment(&id).await {
+        let (attachment, contents) = match self.read_attachment(&id, scope).await {
             Ok(found) => found,
             Err(error) => return failure(&error),
         };

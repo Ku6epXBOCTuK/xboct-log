@@ -32,6 +32,8 @@ pub enum AppError {
     #[error("{0}")]
     NotFound(String),
     #[error("{0}")]
+    Forbidden(String),
+    #[error("{0}")]
     Unauthorized(String),
     #[error("{0}")]
     RateLimited(String),
@@ -55,6 +57,7 @@ impl AppError {
         match self {
             Self::Validation(_) => AppErrorKind::Validation,
             Self::NotFound(_) => AppErrorKind::NotFound,
+            Self::Forbidden(_) => AppErrorKind::Forbidden,
             Self::Unauthorized(_) => AppErrorKind::Unauthorized,
             Self::RateLimited(_) => AppErrorKind::RateLimited,
             Self::Conflict { .. } => AppErrorKind::Conflict,
@@ -67,6 +70,7 @@ impl AppError {
         match self.kind() {
             AppErrorKind::Validation => ErrorStatus::BadRequest,
             AppErrorKind::NotFound => ErrorStatus::NotFound,
+            AppErrorKind::Forbidden => ErrorStatus::Forbidden,
             AppErrorKind::Unauthorized => ErrorStatus::Unauthorized,
             AppErrorKind::RateLimited => ErrorStatus::TooManyRequests,
             AppErrorKind::Conflict => ErrorStatus::Conflict,
@@ -78,6 +82,7 @@ impl AppError {
         match self {
             Self::Validation(message)
             | Self::NotFound(message)
+            | Self::Forbidden(message)
             | Self::Unauthorized(message)
             | Self::RateLimited(message)
             | Self::Unexpected(message)
@@ -111,6 +116,10 @@ impl AppError {
 
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::NotFound(message.into())
+    }
+
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::Forbidden(message.into())
     }
 
     pub fn unauthorized(message: impl Into<String>) -> Self {
@@ -227,6 +236,7 @@ impl From<serde_json::Error> for AppError {
 pub enum AppErrorKind {
     Validation,
     NotFound,
+    Forbidden,
     Unauthorized,
     RateLimited,
     Conflict,
@@ -234,9 +244,10 @@ pub enum AppErrorKind {
 }
 
 impl AppErrorKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Validation,
         Self::NotFound,
+        Self::Forbidden,
         Self::Unauthorized,
         Self::RateLimited,
         Self::Conflict,
@@ -247,6 +258,7 @@ impl AppErrorKind {
         match self {
             Self::Validation => "validation",
             Self::NotFound => "not_found",
+            Self::Forbidden => "forbidden",
             Self::Unauthorized => "unauthorized",
             Self::RateLimited => "rate_limited",
             Self::Conflict => "conflict",
@@ -259,6 +271,7 @@ impl AppErrorKind {
 pub enum ErrorStatus {
     BadRequest,
     NotFound,
+    Forbidden,
     Unauthorized,
     TooManyRequests,
     Conflict,
@@ -270,6 +283,7 @@ impl ErrorStatus {
         match self {
             Self::BadRequest => 400,
             Self::NotFound => 404,
+            Self::Forbidden => 403,
             Self::Unauthorized => 401,
             Self::TooManyRequests => 429,
             Self::Conflict => 409,

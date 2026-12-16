@@ -299,7 +299,11 @@ async fn lists_the_status_of_every_epic_child() {
     .await
     .expect("create lonely");
 
-    let stats = jsonv(task_stats(&db).await.expect("stats"));
+    let stats = jsonv(
+        task_stats(&db, &xboct_log_core::Access::local().read_scope())
+            .await
+            .expect("stats"),
+    );
     let epics = stats["epics"].as_array().expect("epics");
     let counted = epics
         .iter()

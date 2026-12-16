@@ -6,6 +6,7 @@ use restore::parse_restore;
 use user::parse_user;
 
 use clap::{Args, Parser, Subcommand, error::ErrorKind};
+use xboct_log_core::{InstanceRole, ProjectRole};
 
 pub use xboct_log_core::APP_NAME;
 pub const DEFAULT_HOST: &str = "127.0.0.1";
@@ -33,8 +34,26 @@ pub struct Options {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserAction {
     List,
-    Add { username: String },
-    Reset { username: String },
+    Add {
+        username: String,
+        role: InstanceRole,
+    },
+    Reset {
+        username: String,
+    },
+    Grant {
+        username: String,
+        project_id: String,
+        role: ProjectRole,
+    },
+    Revoke {
+        username: String,
+        project_id: String,
+    },
+    SetRole {
+        username: String,
+        role: InstanceRole,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

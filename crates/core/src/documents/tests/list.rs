@@ -23,9 +23,14 @@ async fn document_query_paginates_previews_and_filters_deleted() {
         .await
         .expect("link");
 
-    let default = query_documents(&db, None, &DocumentQuery::default())
-        .await
-        .expect("query");
+    let default = query_documents(
+        &db,
+        &crate::Access::local().read_scope(),
+        None,
+        &DocumentQuery::default(),
+    )
+    .await
+    .expect("query");
     assert_eq!(default.total, 2);
     assert_eq!(default.items.len(), 2);
     let json = serde_json::to_value(&default.items[0]).unwrap();
@@ -37,6 +42,7 @@ async fn document_query_paginates_previews_and_filters_deleted() {
 
     let full = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             include_body: Some(true),
@@ -54,6 +60,7 @@ async fn document_query_paginates_previews_and_filters_deleted() {
 
     let paged = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             limit: 1,
@@ -70,9 +77,14 @@ async fn document_query_paginates_previews_and_filters_deleted() {
         "SPA-DOC-1"
     );
 
-    let linked = query_documents(&db, Some(&plan.id), &DocumentQuery::default())
-        .await
-        .expect("linked query");
+    let linked = query_documents(
+        &db,
+        &crate::Access::local().read_scope(),
+        Some(&plan.id),
+        &DocumentQuery::default(),
+    )
+    .await
+    .expect("linked query");
     assert_eq!(linked.total, 1);
     assert_eq!(
         serde_json::to_value(&linked.items[0]).unwrap()["id"],
@@ -81,14 +93,20 @@ async fn document_query_paginates_previews_and_filters_deleted() {
 
     delete_document(&db, &second.id).await.expect("delete");
     assert_eq!(
-        query_documents(&db, None, &DocumentQuery::default())
-            .await
-            .expect("hidden")
-            .total,
+        query_documents(
+            &db,
+            &crate::Access::local().read_scope(),
+            None,
+            &DocumentQuery::default()
+        )
+        .await
+        .expect("hidden")
+        .total,
         1
     );
     let with_deleted = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             include_deleted: Some(true),
@@ -109,6 +127,7 @@ async fn document_query_paginates_previews_and_filters_deleted() {
 
     let invalid = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             limit: 0,
@@ -160,6 +179,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
 
     let kinds = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             kind: Some(OneOrList::Many(vec![
@@ -190,6 +210,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
 
     let statuses = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             status: Some(OneOrList::One(DocumentStatus::Accepted)),
@@ -206,6 +227,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
 
     let searched = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             q: Some("DOCS/BETA".into()),
@@ -220,6 +242,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     );
     let body_not_searched = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             q: Some("body".into()),
@@ -232,6 +255,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
 
     let titled = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             title: Some("alp".into()),
@@ -246,6 +270,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     );
     let exact = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             title_exact: Some("BETA".into()),
@@ -260,6 +285,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     );
     let sources = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             source_file: Some("ALPHA".into()),
@@ -275,6 +301,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
 
     let projects = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             project_id: Some(OneOrList::One(ProjectId::new("log"))),
@@ -286,6 +313,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     assert_eq!(projects.total, 2);
     let projects = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             project_id: Some(OneOrList::Many(vec![
@@ -301,6 +329,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
 
     let sorted = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             sort: Some(DocumentSort::Title),
@@ -322,6 +351,7 @@ async fn document_query_filters_sorts_and_scopes_projects() {
     delete_document(&db, &beta.id).await.expect("delete");
     let only_deleted = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             deleted_only: Some(true),

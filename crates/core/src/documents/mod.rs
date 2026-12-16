@@ -353,7 +353,7 @@ impl TryFrom<DocumentRow> for Document {
     }
 }
 
-pub async fn get_document(mut sql: impl Sql, id: &DocumentId) -> Result<Option<Document>> {
+pub async fn get_document_unscoped(mut sql: impl Sql, id: &DocumentId) -> Result<Option<Document>> {
     let mut conn = sql.conn().await?;
     let row = fetch_by_id::<DocumentRow, _>(
         sqlx::query(
@@ -367,7 +367,27 @@ pub async fn get_document(mut sql: impl Sql, id: &DocumentId) -> Result<Option<D
     row.map(Document::try_from).transpose().map_err(Into::into)
 }
 
-pub async fn get_document_by_key(mut sql: impl Sql, key: &DocumentKey) -> Result<Option<Document>> {
+pub async fn get_document(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    id: &DocumentId,
+) -> Result<Option<Document>> {
+    let mut conn = sql.conn().await?;
+    let mut qb = QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
+         FROM documents WHERE id = ",
+    );
+    qb.push_bind(id.as_str());
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::Document);
+    let row: Option<DocumentRow> = qb.build_query_as().fetch_optional(&mut *conn).await?;
+    Ok(row.map(Document::try_from).transpose()?)
+}
+
+pub async fn get_document_by_key(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    key: &DocumentKey,
+) -> Result<Option<Document>> {
     let mut conn = sql.conn().await?;
     let resolved;
     let key_text = match StableRef::parse(key.as_str()) {
@@ -380,24 +400,26 @@ pub async fn get_document_by_key(mut sql: impl Sql, key: &DocumentKey) -> Result
         }
         _ => key.as_str().to_owned(),
     };
-    let row = fetch_by_id::<DocumentRow, _>(
-        sqlx::query(
-            "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
-             FROM documents WHERE id = (SELECT document_id FROM document_keys WHERE key = ?)",
-        )
-        .bind(key_text),
-        &mut *conn,
-    )
-    .await?;
-    row.map(Document::try_from).transpose().map_err(Into::into)
+    let mut qb = QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
+         FROM documents WHERE id = (SELECT document_id FROM document_keys WHERE key = ",
+    );
+    qb.push_bind(key_text);
+    qb.push(")");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::Document);
+    let row: Option<DocumentRow> = qb.build_query_as().fetch_optional(&mut *conn).await?;
+    Ok(row.map(Document::try_from).transpose()?)
 }
 
-pub async fn resolve_document_id(mut sql: impl Sql, id: &DocumentIdRef) -> Result<DocumentId> {
-    let mut conn = sql.conn().await?;
+pub async fn resolve_document_id(
+    mut sql: impl Sql + Send,
+    scope: &crate::ReadScope,
+    id: &DocumentIdRef,
+) -> Result<DocumentId> {
     match id {
         DocumentIdRef::Uuid(id) => Ok(id.clone()),
         DocumentIdRef::Key(key) => {
-            let document = get_document_by_key(&mut *conn, key)
+            let document = get_document_by_key(&mut sql, scope, key)
                 .await?
                 .ok_or_else(|| AppError::not_found(format!("document {key} not found")))?;
             Ok(document.id)
@@ -405,35 +427,43 @@ pub async fn resolve_document_id(mut sql: impl Sql, id: &DocumentIdRef) -> Resul
     }
 }
 
-pub async fn require_document(mut sql: impl Sql, id: &DocumentId) -> Result<Document> {
-    let mut conn = sql.conn().await?;
-    get_document(&mut *conn, id)
+pub async fn require_document(
+    mut sql: impl Sql + Send,
+    scope: &crate::ReadScope,
+    id: &DocumentId,
+) -> Result<Document> {
+    let document = get_document(&mut sql, scope, id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("document {id} not found")))
+        .ok_or_else(|| AppError::not_found(format!("document {id} not found")))?;
+    Ok(document)
 }
 
-pub async fn list_documents(mut sql: impl Sql, project_id: Option<&str>) -> Result<Vec<Document>> {
+pub(crate) async fn require_document_unscoped(
+    mut sql: impl Sql + Send,
+    id: &DocumentId,
+) -> Result<Document> {
+    let document = get_document_unscoped(&mut sql, id)
+        .await?
+        .ok_or_else(|| AppError::not_found(format!("document {id} not found")))?;
+    Ok(document)
+}
+
+pub async fn list_documents(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    project_id: Option<&str>,
+) -> Result<Vec<Document>> {
     let mut conn = sql.conn().await?;
-    let rows: Vec<DocumentRow> = match project_id {
-        Some(id) => {
-            sqlx::query_as::<_, DocumentRow>(
-                "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
-                 FROM documents WHERE deleted_at IS NULL AND project_id = ?
-                 ORDER BY project_id, number",
-            )
-            .bind(id)
-            .fetch_all(&mut *conn)
-            .await?
-        }
-        None => {
-            sqlx::query_as::<_, DocumentRow>(
-                "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
-                 FROM documents WHERE deleted_at IS NULL ORDER BY project_id, number",
-            )
-            .fetch_all(&mut *conn)
-            .await?
-        }
-    };
+    let mut qb = QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT documents.*, (SELECT key FROM document_keys WHERE document_id = documents.id) AS key
+         FROM documents WHERE deleted_at IS NULL",
+    );
+    if let Some(id) = project_id {
+        qb.push(" AND project_id = ").push_bind(id.to_owned());
+    }
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::Document);
+    qb.push(" ORDER BY project_id, number");
+    let rows: Vec<DocumentRow> = qb.build_query_as().fetch_all(&mut *conn).await?;
     let items = rows
         .into_iter()
         .map(Document::try_from)

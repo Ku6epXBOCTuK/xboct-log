@@ -46,8 +46,9 @@ impl Op for ScopesList {
                 .as_deref()
                 .map(required_project)
                 .transpose()?;
-            let counts = count_tasks_by_scope(&mut *ctx, project.as_ref()).await?;
-            let scopes = list_scopes(&mut *ctx, project.as_ref()).await?;
+            let scope = ctx.read_scope();
+            let counts = count_tasks_by_scope(&mut *ctx, &scope, project.as_ref()).await?;
+            let scopes = list_scopes(&mut *ctx, &scope, project.as_ref()).await?;
             Ok(Items {
                 items: scopes
                     .into_iter()
@@ -85,12 +86,15 @@ impl Op for ScopesGet {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let scope = get_scope(&mut *ctx, input.scope_id).await?.ok_or_else(|| {
-                AppError::not_found(format!("scope {} not found", input.scope_id))
-            })?;
-            let counts = count_tasks_by_scope(&mut *ctx, None).await?;
-            let count = counts.get(&scope.id.get()).copied().unwrap_or_default();
-            Ok(ScopeWithCounts::new(scope, count))
+            let scope = ctx.read_scope();
+            let found = get_scope(&mut *ctx, &scope, input.scope_id)
+                .await?
+                .ok_or_else(|| {
+                    AppError::not_found(format!("scope {} not found", input.scope_id))
+                })?;
+            let counts = count_tasks_by_scope(&mut *ctx, &scope, None).await?;
+            let count = counts.get(&found.id.get()).copied().unwrap_or_default();
+            Ok(ScopeWithCounts::new(found, count))
         })
         .await
     }
@@ -113,7 +117,8 @@ impl Op for ScopesProjectIds {
         _input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let items = scoped_project_ids(&mut *ctx).await?;
+            let scope = ctx.read_scope();
+            let items = scoped_project_ids(&mut *ctx, &scope).await?;
             Ok(Items { items })
         })
         .await
@@ -140,7 +145,7 @@ impl Op for ScopesCreate {
         input: &Self::Input,
     ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
         let _ = ctx;
-        crate::key_for_input::<Self, _>(input, input.force)
+        crate::key_for_input::<Self, _>(ctx, input, input.force)
     }
 
     const NAME: &'static str = "scopes_create";
@@ -152,6 +157,19 @@ impl Op for ScopesCreate {
 
     type Input = CreateInput;
     type Output = Scope;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let project = input.project_id.trim().to_owned();
+        async move {
+            if project.is_empty() {
+                return Err(AppError::validation("project_id must not be empty"));
+            }
+            call.authorize_project_write(&project)
+        }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,
@@ -201,6 +219,14 @@ impl Op for ScopesUpdate {
     type Input = UpdateInput;
     type Output = Scope;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let scope_id = input.scope_id;
+        async move { call.authorize_scope_write(scope_id).await }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -243,6 +269,14 @@ impl Op for ScopesDelete {
 
     type Input = DeleteInput;
     type Output = ScopeDeleteReport;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let scope_id = input.scope_id;
+        async move { call.authorize_scope_write(scope_id).await }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,

@@ -6,6 +6,7 @@ pub(crate) fn tool_catalog() -> Vec<OpInfo> {
         name: "attachments_read",
         kind: Kind::Query,
         scope: OpScope::State,
+        access: xboct_log_ops::OpAccess::Authenticated,
         mcp: true,
         webhook: false,
         lazy: true,

@@ -52,7 +52,9 @@ impl Op for ProjectsList {
                 .filter(|value| !value.is_empty());
 
             let mut projects = Vec::new();
-            for project in list_projects(&mut *ctx, input.include_archived.unwrap_or(false)).await?
+            let scope = ctx.read_scope();
+            for project in
+                list_projects(&mut *ctx, &scope, input.include_archived.unwrap_or(false)).await?
             {
                 let matches_repo = match &repo {
                     None => true,
@@ -81,7 +83,7 @@ impl Op for ProjectsList {
                 if !matches_query {
                     continue;
                 }
-                projects.push(project_with_counts(&mut *ctx, project).await?);
+                projects.push(project_with_counts(&mut *ctx, &scope, project).await?);
             }
             Ok(Items { items: projects })
         })
@@ -116,10 +118,11 @@ impl Op for ProjectsGet {
             if project_id.is_empty() {
                 return Err(AppError::validation("project_id must not be empty"));
             }
-            let project = get_project(&mut *ctx, project_id)
+            let scope = ctx.read_scope();
+            let project = get_project(&mut *ctx, &scope, project_id)
                 .await?
                 .ok_or_else(|| AppError::not_found(format!("project {project_id} not found")))?;
-            project_details(&mut *ctx, project).await
+            project_details(&mut *ctx, &scope, project).await
         })
         .await
     }
@@ -159,7 +162,7 @@ impl Op for ProjectsCreate {
         input: &Self::Input,
     ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
         let _ = ctx;
-        crate::key_for_input::<Self, _>(input, input.force)
+        crate::key_for_input::<Self, _>(ctx, input, input.force)
     }
 
     const NAME: &'static str = "projects_create";
@@ -168,6 +171,7 @@ impl Op for ProjectsCreate {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = CreateInput;
     type Output = Project;
@@ -232,6 +236,7 @@ impl Op for ProjectsUpdate {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = UpdateInput;
     type Output = Project;

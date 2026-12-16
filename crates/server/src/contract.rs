@@ -14,6 +14,7 @@ pub struct Health {
 #[derive(Serialize, JsonSchema)]
 pub struct Session {
     pub username: String,
+    pub role: xboct_log_core::InstanceRole,
 }
 
 #[derive(Serialize, JsonSchema)]

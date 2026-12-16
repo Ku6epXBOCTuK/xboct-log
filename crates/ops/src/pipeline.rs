@@ -8,17 +8,6 @@ use xboct_log_core::{
 use crate::{Call, Ctx, Kind, Op, OpScope};
 
 pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> {
-    if O::KIND == Kind::Command && ctx.meta.source == ActivitySource::Mcp {
-        maybe_auto_backup(
-            &ctx.db,
-            &ctx.config.backup_dir,
-            &ctx.config.backup,
-            &ctx.auto_backup,
-            Local::now(),
-        )
-        .await?;
-    }
-
     let tx = if O::KIND == Kind::Command && O::SCOPE == OpScope::State {
         Some(ctx.db.begin().await?)
     } else {
@@ -31,6 +20,16 @@ pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> 
     } else {
         Vec::new()
     };
+    if O::KIND == Kind::Command && ctx.meta.source == ActivitySource::Mcp {
+        maybe_auto_backup(
+            &ctx.db,
+            &ctx.config.backup_dir,
+            &ctx.config.backup,
+            &ctx.auto_backup,
+            Local::now(),
+        )
+        .await?;
+    }
     for change in pending {
         ctx.events
             .publish_change(change.entity, change.op, &change.meta);
@@ -39,6 +38,7 @@ pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> 
 }
 
 pub(crate) async fn execute_in<O: Op>(call: &mut Call<'_>, input: O::Input) -> Result<Value> {
+    O::authorize(call, &input).await?;
     let idempotency = O::idempotency_in(call, &input).await?;
     if O::KIND == Kind::Command
         && let Some(key) = &idempotency
@@ -139,6 +139,7 @@ mod tests {
             Arc::new(db),
             Arc::new(Events::new()),
             Arc::new(config),
+            xboct_log_core::Access::local(),
             RequestMeta::fixture(),
         )
     }

@@ -6,42 +6,61 @@ use serde_json::{Value, json};
 pub use xboct_log_core::CommandOutcome;
 
 use xboct_log_core::{
-    ActivityEntry, AppError, AutoBackup, Config, ConnRef, Db, Entity, Events, IdempotencyKey,
-    IntoEffects, NewTask, RequestMeta, Result, Sql, ToolDoc, Tx, fingerprint, prepare_task,
+    Access, ActivityEntry, AppError, AutoBackup, Config, ConnRef, Db, Entity, Events,
+    IdempotencyKey, IntoEffects, NewTask, ReadScope, RequestMeta, Result, Sql, ToolDoc, Tx,
+    fingerprint, prepare_task,
 };
 
 pub fn schema_of<T: JsonSchema>() -> Value {
     serde_json::to_value(schemars::schema_for!(T)).unwrap_or(Value::Null)
 }
 
-pub async fn key_for<O: Op + ?Sized>(
+async fn key_for_fingerprint<O: Op + ?Sized>(
+    access_fingerprint: &str,
     canonical: Value,
     force: bool,
 ) -> Result<Option<IdempotencyKey>> {
+    let canonical = json!({
+        "access": access_fingerprint,
+        "input": canonical,
+    });
     Ok(Some(IdempotencyKey {
         fingerprint: fingerprint(O::NAME, &canonical),
         force,
     }))
 }
 
-pub async fn key_for_input<O, T>(input: &T, force: bool) -> Result<Option<IdempotencyKey>>
+pub async fn key_for<O: Op + ?Sized>(
+    access: &Access,
+    canonical: Value,
+    force: bool,
+) -> Result<Option<IdempotencyKey>> {
+    key_for_fingerprint::<O>(&access.access_fingerprint(), canonical, force).await
+}
+
+pub async fn key_for_input<O, T>(
+    ctx: &Ctx,
+    input: &T,
+    force: bool,
+) -> Result<Option<IdempotencyKey>>
 where
     O: Op + ?Sized,
     T: Serialize,
 {
     let canonical =
         serde_json::to_value(input).map_err(|error| AppError::unexpected(error.to_string()))?;
-    key_for::<O>(canonical, force).await
+    key_for::<O>(&ctx.access, canonical, force).await
 }
 
 pub async fn key_for_prepared<O: Op + ?Sized>(
-    mut sql: impl Sql + Send,
+    call: &mut Call<'_>,
     items: &[NewTask],
     force: bool,
 ) -> Result<Option<IdempotencyKey>> {
+    let access_fingerprint = call.access.access_fingerprint();
     let mut prepared = Vec::with_capacity(items.len());
     for item in items {
-        let Ok(task) = prepare_task(&mut sql, item).await else {
+        let Ok(task) = prepare_task(&mut *call, item).await else {
             return Ok(None);
         };
         prepared.push(task);
@@ -56,7 +75,7 @@ pub async fn key_for_prepared<O: Op + ?Sized>(
     } else {
         json!({ "items": prepared, "extras": extras })
     };
-    key_for::<O>(canonical, force).await
+    key_for_fingerprint::<O>(&access_fingerprint, canonical, force).await
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, JsonSchema)]
@@ -80,6 +99,7 @@ pub struct OpInfo {
     pub name: &'static str,
     pub kind: Kind,
     pub scope: OpScope,
+    pub access: OpAccess,
     pub mcp: bool,
     pub webhook: bool,
     pub lazy: bool,
@@ -91,18 +111,30 @@ pub struct Ctx {
     pub events: Arc<Events>,
     pub config: Arc<Config>,
     pub auto_backup: Arc<AutoBackup>,
+    pub access: Access,
     pub meta: RequestMeta,
 }
 
 impl Ctx {
-    pub fn new(db: Arc<Db>, events: Arc<Events>, config: Arc<Config>, meta: RequestMeta) -> Self {
+    pub fn new(
+        db: Arc<Db>,
+        events: Arc<Events>,
+        config: Arc<Config>,
+        access: Access,
+        meta: RequestMeta,
+    ) -> Self {
         Self {
             db,
             events,
             config,
             auto_backup: Arc::new(AutoBackup::new()),
+            access,
             meta,
         }
+    }
+
+    pub fn read_scope(&self) -> ReadScope {
+        self.access.read_scope()
     }
 }
 
@@ -110,6 +142,21 @@ impl Ctx {
 pub enum OpScope {
     State,
     External,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpAccess {
+    Authenticated,
+    Writer,
+    Admin,
+}
+
+pub(crate) fn check_access(access: &Access, required: OpAccess) -> Result<()> {
+    match required {
+        OpAccess::Authenticated => Ok(()),
+        OpAccess::Writer => access.dictionary_write(),
+        OpAccess::Admin => access.require_admin(),
+    }
 }
 
 #[derive(Debug)]
@@ -132,6 +179,102 @@ impl<'a> Call<'a> {
             tx,
             pending: Vec::new(),
         }
+    }
+
+    pub(crate) async fn authorize_task_write(
+        &mut self,
+        key: &xboct_log_core::TaskKey,
+    ) -> Result<()> {
+        let resolved = xboct_log_core::resolve_task_id(&mut *self, key).await?;
+        let project = xboct_log_core::project_of_task(&mut *self, &resolved)
+            .await?
+            .ok_or_else(|| AppError::not_found(format!("task {key} not found")))?;
+        let access = self.access.clone();
+        access.check_write(project.as_str(), || {
+            AppError::not_found(format!("task {key} not found"))
+        })
+    }
+
+    pub(crate) async fn authorize_task_write_any(
+        &mut self,
+        key: &xboct_log_core::TaskKey,
+    ) -> Result<()> {
+        let resolved = xboct_log_core::resolve_task_id_any(&mut *self, key).await?;
+        let project = xboct_log_core::project_of_task(&mut *self, &resolved)
+            .await?
+            .ok_or_else(|| AppError::not_found(format!("task {key} not found")))?;
+        let access = self.access.clone();
+        access.check_write(project.as_str(), || {
+            AppError::not_found(format!("task {key} not found"))
+        })
+    }
+
+    pub(crate) fn authorize_project_write(&self, project: &str) -> Result<()> {
+        self.access.check_write(project, || {
+            AppError::not_found(format!("project {project} not found"))
+        })
+    }
+
+    pub(crate) async fn authorize_document_write(
+        &mut self,
+        id: &xboct_log_core::DocumentId,
+    ) -> Result<()> {
+        let project = xboct_log_core::project_of_document(&mut *self, id)
+            .await?
+            .ok_or_else(|| AppError::not_found(format!("document {id} not found")))?;
+        let access = self.access.clone();
+        access.check_write(project.as_str(), || {
+            AppError::not_found(format!("document {id} not found"))
+        })
+    }
+
+    pub(crate) async fn authorize_document_ref(
+        &mut self,
+        reference: &xboct_log_core::DocumentIdRef,
+    ) -> Result<xboct_log_core::DocumentId> {
+        let scope = self.read_scope();
+        let id = xboct_log_core::resolve_document_id(&mut *self, &scope, reference).await?;
+        self.authorize_document_write(&id).await?;
+        Ok(id)
+    }
+
+    pub(crate) async fn authorize_comment_write(
+        &mut self,
+        id: &xboct_log_core::CommentId,
+    ) -> Result<()> {
+        let project = xboct_log_core::project_of_comment(&mut *self, id)
+            .await?
+            .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))?;
+        let access = self.access.clone();
+        access.check_write(project.as_str(), || {
+            AppError::not_found(format!("comment {id} not found"))
+        })
+    }
+
+    pub(crate) async fn authorize_attachment_write(
+        &mut self,
+        id: &xboct_log_core::AttachmentId,
+    ) -> Result<()> {
+        let project = xboct_log_core::project_of_attachment(&mut *self, id)
+            .await?
+            .ok_or_else(|| AppError::not_found(format!("no attachment with the id {id}")))?;
+        let access = self.access.clone();
+        access.check_write(project.as_str(), || {
+            AppError::not_found(format!("no attachment with the id {id}"))
+        })
+    }
+
+    pub(crate) async fn authorize_scope_write(
+        &mut self,
+        id: xboct_log_core::ScopeId,
+    ) -> Result<()> {
+        let project = xboct_log_core::project_of_scope(&mut *self, id)
+            .await?
+            .ok_or_else(|| AppError::not_found(format!("scope {id} not found")))?;
+        let access = self.access.clone();
+        access.check_write(project.as_str(), || {
+            AppError::not_found(format!("scope {id} not found"))
+        })
     }
 
     pub fn tx(&mut self) -> Result<&mut Tx> {
@@ -269,9 +412,19 @@ pub trait Op {
     const WEBHOOK: bool = false;
     const LAZY: bool = false;
     const SCOPE: OpScope = OpScope::State;
+    const ACCESS: OpAccess = OpAccess::Authenticated;
 
     type Input: DeserializeOwned + Send + JsonSchema;
     type Output: Serialize + Send + JsonSchema;
+
+    fn authorize(
+        call: &mut Call<'_>,
+        input: &Self::Input,
+    ) -> impl Future<Output = Result<()>> + Send {
+        let _ = input;
+        let result = check_access(&call.access, Self::ACCESS);
+        async move { result }
+    }
 
     fn idempotency(
         ctx: &Ctx,

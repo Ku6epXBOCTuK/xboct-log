@@ -2,9 +2,9 @@ use schemars::JsonSchema;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, Row, sqlite::SqliteRow};
+use sqlx::{FromRow, QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 
-use super::{now_iso, record_revision, resolve_task_id};
+use super::{now_iso, record_revision, resolve_task_id, resolve_task_id_scoped};
 use crate::{AppError, CommentId, Result, Sql, TaskKey, fetch::fetch_by_id, linkify_stable_refs};
 
 pub const MAX_COMMENT_BODY_LENGTH: usize = 20_000;
@@ -44,26 +44,54 @@ const SELECT_BY_ID: &str = concat!(
     columns!(),
     " FROM task_comments c JOIN tasks ON tasks.id = c.task_id WHERE c.id = ?"
 );
-const SELECT_OF_TASK: &str = concat!(
-    "SELECT ",
-    columns!(),
-    " FROM task_comments c JOIN tasks ON tasks.id = c.task_id
-     WHERE tasks.id = (SELECT task_id FROM task_keys WHERE key = ?)
-     AND c.deleted_at IS NULL ORDER BY c.created_at ASC, c.rowid ASC"
-);
 
-pub async fn get_comment(mut sql: impl Sql, id: &CommentId) -> Result<Option<Comment>> {
-    let mut conn = sql.conn().await?;
-    fetch_by_id(sqlx::query(SELECT_BY_ID).bind(id.as_str()), &mut *conn).await
+async fn comment_by_id_unscoped(
+    conn: &mut sqlx::SqliteConnection,
+    id: &CommentId,
+) -> Result<Option<Comment>> {
+    fetch_by_id(sqlx::query(SELECT_BY_ID).bind(id.as_str()), conn).await
 }
 
-pub async fn list_comments(mut sql: impl Sql, task_id: &TaskKey) -> Result<Vec<Comment>> {
+pub async fn get_comment(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    id: &CommentId,
+) -> Result<Option<Comment>> {
     let mut conn = sql.conn().await?;
-    let rows = sqlx::query_as::<_, Comment>(SELECT_OF_TASK)
-        .bind(task_id.as_str())
+    let mut qb = QueryBuilder::<Sqlite>::new(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM task_comments c JOIN tasks ON tasks.id = c.task_id WHERE c.id = "
+    ));
+    qb.push_bind(id.as_str());
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::Task);
+    qb.build_query_as::<Comment>()
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(AppError::from)
+}
+
+pub async fn list_comments(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    task_id: &TaskKey,
+) -> Result<Vec<Comment>> {
+    let mut conn = sql.conn().await?;
+    let task_id = resolve_task_id_scoped(&mut *conn, scope, task_id).await?;
+    let mut qb = QueryBuilder::<Sqlite>::new(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM task_comments c JOIN tasks ON tasks.id = c.task_id
+         WHERE tasks.id = (SELECT task_id FROM task_keys WHERE key = "
+    ));
+    qb.push_bind(task_id.as_str());
+    qb.push(")");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::Task);
+    qb.push(" AND c.deleted_at IS NULL ORDER BY c.created_at ASC, c.rowid ASC");
+    qb.build_query_as::<Comment>()
         .fetch_all(&mut *conn)
-        .await?;
-    Ok(rows)
+        .await
+        .map_err(AppError::from)
 }
 
 fn normalize_body(body: &str) -> Result<String> {
@@ -97,14 +125,14 @@ pub async fn add_comment(mut sql: impl Sql, task_id: &TaskKey, body: &str) -> Re
     .execute(&mut *conn)
     .await?;
 
-    get_comment(&mut *conn, &id)
+    comment_by_id_unscoped(&mut conn, &id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
 }
 
 pub async fn edit_comment(mut sql: impl Sql, id: &CommentId, body: &str) -> Result<Comment> {
     let mut conn = sql.conn().await?;
-    let current = get_comment(&mut *conn, id)
+    let current = comment_by_id_unscoped(&mut conn, id)
         .await?
         .filter(|comment| comment.deleted_at.is_none())
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))?;
@@ -131,14 +159,14 @@ pub async fn edit_comment(mut sql: impl Sql, id: &CommentId, body: &str) -> Resu
         .execute(&mut *conn)
         .await?;
 
-    get_comment(&mut *conn, id)
+    comment_by_id_unscoped(&mut conn, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
 }
 
 pub async fn delete_comment(mut sql: impl Sql, id: &CommentId) -> Result<Comment> {
     let mut conn = sql.conn().await?;
-    get_comment(&mut *conn, id)
+    comment_by_id_unscoped(&mut conn, id)
         .await?
         .filter(|comment| comment.deleted_at.is_none())
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))?;
@@ -149,7 +177,7 @@ pub async fn delete_comment(mut sql: impl Sql, id: &CommentId) -> Result<Comment
         .execute(&mut *conn)
         .await?;
 
-    get_comment(&mut *conn, id)
+    comment_by_id_unscoped(&mut conn, id)
         .await?
         .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
 }

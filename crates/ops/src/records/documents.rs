@@ -5,8 +5,8 @@ use xboct_log_core::{
     Document, DocumentIdRef, DocumentKind, DocumentList, DocumentPatch, DocumentQuery,
     IdempotencyKey, PlanIdRef, Result, TextRevision, create_document, delete_document,
     link_document_to_plan, list_document_revisions, query_documents, require_document,
-    resolve_document_id, resolve_plan_id, restore_document, unlink_document_from_plan,
-    update_document,
+    require_plan, resolve_document_id, resolve_plan_id, restore_document,
+    unlink_document_from_plan, update_document,
 };
 
 use crate::framework::update_input;
@@ -27,7 +27,11 @@ impl Op for DocumentsList {
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
-        crate::plain(async { query_documents(&mut *ctx, None, &input).await }).await
+        crate::plain(async {
+            let scope = ctx.read_scope();
+            query_documents(&mut *ctx, &scope, None, &input).await
+        })
+        .await
     }
 }
 
@@ -53,8 +57,9 @@ impl Op for DocumentsGet {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
-            require_document(&mut *ctx, &document_id).await
+            let scope = ctx.read_scope();
+            let document_id = resolve_document_id(&mut *ctx, &scope, &input.document_id).await?;
+            require_document(&mut *ctx, &scope, &document_id).await
         })
         .await
     }
@@ -86,7 +91,7 @@ impl Op for DocumentsCreate {
         input: &Self::Input,
     ) -> impl std::future::Future<Output = Result<Option<IdempotencyKey>>> + Send {
         let _ = ctx;
-        crate::key_for_input::<Self, _>(input, input.force)
+        crate::key_for_input::<Self, _>(ctx, input, input.force)
     }
 
     const NAME: &'static str = "documents_create";
@@ -98,6 +103,14 @@ impl Op for DocumentsCreate {
 
     type Input = CreateInput;
     type Output = Document;
+
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let project = input.project_id.clone();
+        async move { call.authorize_project_write(&project) }
+    }
 
     async fn run(
         ctx: &mut crate::Call<'_>,
@@ -151,6 +164,17 @@ impl Op for DocumentsUpdate {
     type Input = UpdateInput;
     type Output = Document;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let document_id = input.document_id.clone();
+        async move {
+            call.authorize_document_ref(&document_id).await?;
+            Ok(())
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
@@ -174,7 +198,8 @@ impl Op for DocumentsUpdate {
         }
         crate::change_with(
             async {
-                let document_id = resolve_document_id(&mut *ctx, &document_id).await?;
+                let scope = ctx.read_scope();
+                let document_id = resolve_document_id(&mut *ctx, &scope, &document_id).await?;
                 update_document(
                     &mut *ctx,
                     &document_id,
@@ -209,13 +234,26 @@ impl Op for DocumentsDelete {
     type Input = DocumentIdInput;
     type Output = Document;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let document_id = input.document_id.clone();
+        async move {
+            call.authorize_document_ref(&document_id).await?;
+            Ok(())
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
+                let scope = ctx.read_scope();
+                let document_id =
+                    resolve_document_id(&mut *ctx, &scope, &input.document_id).await?;
                 delete_document(&mut *ctx, &document_id).await
             },
             move |output| {
@@ -244,13 +282,26 @@ impl Op for DocumentsRestore {
     type Input = DocumentIdInput;
     type Output = Document;
 
+    fn authorize(
+        call: &mut crate::Call<'_>,
+        input: &Self::Input,
+    ) -> impl std::future::Future<Output = Result<()>> + Send {
+        let document_id = input.document_id.clone();
+        async move {
+            call.authorize_document_ref(&document_id).await?;
+            Ok(())
+        }
+    }
+
     async fn run(
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
+                let scope = ctx.read_scope();
+                let document_id =
+                    resolve_document_id(&mut *ctx, &scope, &input.document_id).await?;
                 restore_document(&mut *ctx, &document_id).await
             },
             move |output| {
@@ -284,9 +335,10 @@ impl Op for DocumentsRevisionsList {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
+            let scope = ctx.read_scope();
+            let document_id = resolve_document_id(&mut *ctx, &scope, &input.document_id).await?;
             Ok(Items {
-                items: list_document_revisions(&mut *ctx, &document_id).await?,
+                items: list_document_revisions(&mut *ctx, &scope, &document_id).await?,
             })
         })
         .await
@@ -318,8 +370,10 @@ impl Op for PlansDocumentsList {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
+            let scope = ctx.read_scope();
             let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
-            query_documents(&mut *ctx, Some(&plan_id), &input.query).await
+            require_plan(&mut *ctx, &scope, &plan_id).await?;
+            query_documents(&mut *ctx, &scope, Some(&plan_id), &input.query).await
         })
         .await
     }
@@ -341,6 +395,7 @@ impl Op for PlansDocumentsLink {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = PlanDocumentInput;
     type Output = Document;
@@ -352,10 +407,12 @@ impl Op for PlansDocumentsLink {
         let plan_id = input.plan_id.clone();
         crate::change_with(
             async {
+                let scope = ctx.read_scope();
                 let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
-                let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
+                let document_id =
+                    resolve_document_id(&mut *ctx, &scope, &input.document_id).await?;
                 link_document_to_plan(&mut *ctx, &plan_id, &document_id).await?;
-                require_document(&mut *ctx, &document_id).await
+                require_document(&mut *ctx, &scope, &document_id).await
             },
             move |_output| {
                 (
@@ -380,6 +437,7 @@ impl Op for PlansDocumentsUnlink {
     const KIND: Kind = Kind::Command;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = PlanDocumentInput;
     type Output = Document;
@@ -391,10 +449,12 @@ impl Op for PlansDocumentsUnlink {
         let plan_id = input.plan_id.clone();
         crate::change_with(
             async {
+                let scope = ctx.read_scope();
                 let plan_id = resolve_plan_id(&mut *ctx, &input.plan_id).await?;
-                let document_id = resolve_document_id(&mut *ctx, &input.document_id).await?;
+                let document_id =
+                    resolve_document_id(&mut *ctx, &scope, &input.document_id).await?;
                 unlink_document_from_plan(&mut *ctx, &plan_id, &document_id).await?;
-                require_document(&mut *ctx, &document_id).await
+                require_document(&mut *ctx, &scope, &document_id).await
             },
             move |_output| {
                 (

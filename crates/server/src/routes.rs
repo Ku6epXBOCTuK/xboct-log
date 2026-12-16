@@ -175,6 +175,7 @@ pub(crate) const ROUTES: &[Route] = &[
             errors: &[
                 (400, "The input is not valid"),
                 (401, "Sign in is required"),
+                (403, "The caller lacks permission"),
                 (404, "The thing does not exist"),
                 (409, "The change clashes with the current state"),
                 (500, "The operation failed"),
@@ -266,7 +267,10 @@ async fn hook_endpoint(
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let ctx = request_ctx(state, headers, auth);
+    let ctx = match request_ctx(state, headers, auth) {
+        Ok(ctx) => ctx,
+        Err(error) => return error_response(&error),
+    };
     match xboct_log_ops::dispatch(&ctx, "hook", input).await {
         Ok(value) => ok_response(value),
         Err(error) => error_response(&error),
@@ -274,12 +278,13 @@ async fn hook_endpoint(
 }
 
 async fn auth_state(Extension(auth): Extension<Auth>) -> Response {
-    let state = match auth.mode {
+    let state = match auth.mode() {
         AuthMode::Local => AuthState::Local,
         AuthMode::Required => AuthState::Required {
-            session: match auth.principal {
+            session: match auth.principal() {
                 Some(value) => SessionSlot::SignedIn(Session {
-                    username: value.actor.name,
+                    username: value.actor().name.clone(),
+                    role: value.instance_role(),
                 }),
                 None => SessionSlot::SignedOut,
             },
@@ -295,7 +300,7 @@ async fn login(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if auth.mode == AuthMode::Local {
+    if auth.mode() == AuthMode::Local {
         return error_response(&AppError::not_found("authentication is disabled"));
     }
     let input: LoginInput = match parse_body(&body) {
@@ -430,10 +435,18 @@ async fn openapi_document() -> Json<serde_json::Value> {
     Json(crate::openapi::document())
 }
 
-async fn events(State(state): State<AppState>, headers: HeaderMap) -> Response {
+async fn events(
+    State(state): State<AppState>,
+    Extension(auth): Extension<Auth>,
+    headers: HeaderMap,
+) -> Response {
     let events = state.events.clone();
-    let auth = state.auth.clone();
+    let store = state.auth.clone();
     let token = request_token(&headers);
+    let restricted = auth
+        .access()
+        .map(|access| !access.is_admin())
+        .unwrap_or(true);
     let mut changes = events.subscribe();
     let mut resets = events.subscribe_reset();
     let stream = async_stream::stream! {
@@ -444,16 +457,16 @@ async fn events(State(state): State<AppState>, headers: HeaderMap) -> Response {
         loop {
             tokio::select! {
                 _ = heartbeat.tick() => {
-                    let mode = match auth.mode().await {
+                    let mode = match store.mode().await {
                         Ok(mode) => mode,
                         Err(_) => break,
                     };
                     if mode == AuthMode::Required {
                         let valid = match &token {
-                            Some(value) => auth
-                                .resolve_token(value)
+                            Some(value) => store
+                                .resolve_principal(value)
                                 .await
-                                .is_ok_and(|actor| actor.is_some()),
+                                .is_ok_and(|principal| principal.is_some()),
                             None => false,
                         };
                         if !valid {
@@ -463,7 +476,17 @@ async fn events(State(state): State<AppState>, headers: HeaderMap) -> Response {
                     yield Ok::<Event, std::convert::Infallible>(Event::default().comment("ping"));
                 }
                 change = changes.recv() => match change {
-                    Ok(change) => yield Ok(sse_event("change", &change)),
+                    Ok(change) => {
+                        if restricted {
+                            let minimal = serde_json::json!({
+                                "seq": change.seq,
+                                "entity": change.entity,
+                            });
+                            yield Ok(sse_event("change", &minimal));
+                        } else {
+                            yield Ok(sse_event("change", &change));
+                        }
+                    }
                     Err(RecvError::Lagged(_)) => yield Ok(sse_event("sync", &serde_json::json!({ "seq": events.current_seq() }))),
                     Err(RecvError::Closed) => break,
                 },
@@ -508,7 +531,10 @@ struct BackupFailed {
     error: String,
 }
 
-async fn backup(State(state): State<AppState>) -> Response {
+async fn backup(State(state): State<AppState>, Extension(auth): Extension<Auth>) -> Response {
+    if let Err(error) = auth.access().and_then(|access| access.require_admin()) {
+        return error_response(&error);
+    }
     let saved = run_backup(
         &state.db,
         &state.config.backup_dir,
@@ -538,14 +564,34 @@ async fn backup(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn media(State(state): State<AppState>, Path(id): Path<AttachmentId>) -> Response {
-    let contents = read_attachment_file(&state.db, &state.config.resolved_media_dir(), &id).await;
+async fn media(
+    State(state): State<AppState>,
+    Extension(auth): Extension<Auth>,
+    Path(id): Path<AttachmentId>,
+) -> Response {
+    let access = match auth.access() {
+        Ok(access) => access,
+        Err(error) => return error_response(&error),
+    };
+    let scope = access.read_scope();
+    let contents =
+        read_attachment_file(&state.db, &state.config.resolved_media_dir(), &id, &scope).await;
     media_response(contents)
 }
 
-async fn deleted_media(State(state): State<AppState>, Path(id): Path<AttachmentId>) -> Response {
+async fn deleted_media(
+    State(state): State<AppState>,
+    Extension(auth): Extension<Auth>,
+    Path(id): Path<AttachmentId>,
+) -> Response {
+    let access = match auth.access() {
+        Ok(access) => access,
+        Err(error) => return error_response(&error),
+    };
+    let scope = access.read_scope();
     let contents =
-        read_deleted_attachment_file(&state.db, &state.config.resolved_media_dir(), &id).await;
+        read_deleted_attachment_file(&state.db, &state.config.resolved_media_dir(), &id, &scope)
+            .await;
     media_response(contents)
 }
 

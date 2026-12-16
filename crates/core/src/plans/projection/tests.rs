@@ -140,7 +140,7 @@ async fn a_new_child_joins_without_a_new_root() {
     assert_eq!(order.keys().count(), 2);
     assert!(order.keys().any(|key| key.as_str() == "LOG-5"));
     assert_eq!(
-        crate::list_plan_roots(&db, &plan.id)
+        crate::list_plan_roots(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("roots")
             .len(),
@@ -205,7 +205,7 @@ async fn adding_the_same_root_twice_keeps_one_root() {
         .expect("repeat");
 
     assert_eq!(
-        crate::list_plan_roots(&db, &plan.id)
+        crate::list_plan_roots(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("roots")
             .len(),

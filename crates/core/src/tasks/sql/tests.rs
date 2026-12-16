@@ -144,9 +144,13 @@ async fn task_search_finds_word_forms_typos_and_comment_text() {
         ("quik", "LOG-3"),
         ("brown", "LOG-3"),
     ] {
-        let found = list_tasks(&db, &filters(json!({ "q": term })))
-            .await
-            .expect("q search");
+        let found = list_tasks(
+            &db,
+            &crate::Access::local().read_scope(),
+            &filters(json!({ "q": term })),
+        )
+        .await
+        .expect("q search");
         let first = found.items.first().expect(term);
         assert_eq!(
             serde_json::to_value(first).unwrap()["id"],
@@ -155,18 +159,26 @@ async fn task_search_finds_word_forms_typos_and_comment_text() {
         );
     }
 
-    let titled = list_tasks(&db, &filters(json!({ "title": "100%" })))
-        .await
-        .expect("title search");
+    let titled = list_tasks(
+        &db,
+        &crate::Access::local().read_scope(),
+        &filters(json!({ "title": "100%" })),
+    )
+    .await
+    .expect("title search");
     assert_eq!(titled.total, 1);
     assert_eq!(
         serde_json::to_value(&titled.items[0]).unwrap()["id"],
         json!("LOG-1")
     );
 
-    let sources = list_tasks(&db, &filters(json!({ "code_path": "a_b" })))
-        .await
-        .expect("code path search");
+    let sources = list_tasks(
+        &db,
+        &crate::Access::local().read_scope(),
+        &filters(json!({ "code_path": "a_b" })),
+    )
+    .await
+    .expect("code path search");
     assert_eq!(sources.total, 1);
     assert_eq!(
         serde_json::to_value(&sources.items[0]).unwrap()["id"],
@@ -179,14 +191,22 @@ async fn task_search_finds_word_forms_typos_and_comment_text() {
     )
     .await
     .expect("delete comment");
-    let after_delete = list_tasks(&db, &filters(json!({ "q": "brown" })))
-        .await
-        .expect("q search");
+    let after_delete = list_tasks(
+        &db,
+        &crate::Access::local().read_scope(),
+        &filters(json!({ "q": "brown" })),
+    )
+    .await
+    .expect("q search");
     assert_eq!(after_delete.total, 0);
 
-    let short = list_tasks(&db, &filters(json!({ "q": "ab" })))
-        .await
-        .expect_err("short term");
+    let short = list_tasks(
+        &db,
+        &crate::Access::local().read_scope(),
+        &filters(json!({ "q": "ab" })),
+    )
+    .await
+    .expect_err("short term");
     assert_eq!(short.kind(), crate::AppErrorKind::Validation);
 }
 
@@ -209,7 +229,10 @@ async fn task_search_index_follows_task_and_tag_writes() {
     .expect("task");
     async fn total(db: &Db, term: &str) -> i64 {
         let filters: TaskFilters = serde_json::from_value(json!({ "q": term })).expect("filters");
-        list_tasks(db, &filters).await.expect("list").total
+        list_tasks(db, &crate::Access::local().read_scope(), &filters)
+            .await
+            .expect("list")
+            .total
     }
 
     assert_eq!(total(&db, "alpha").await, 1);
@@ -260,7 +283,9 @@ async fn task_search_ignores_tasks_that_share_only_one_trigram() {
     }
 
     let filters: TaskFilters = serde_json::from_value(json!({ "q": "опечатки" })).expect("filters");
-    let page = list_tasks(&db, &filters).await.expect("list");
+    let page = list_tasks(&db, &crate::Access::local().read_scope(), &filters)
+        .await
+        .expect("list");
     assert_eq!(page.total, 1);
     assert_eq!(
         serde_json::to_value(&page.items[0]).unwrap()["id"],

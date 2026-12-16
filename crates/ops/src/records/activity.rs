@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use xboct_log_core::{
     ActivityPage, ActivitySearch, AppError, HistoryPage, Result, TaskKey, list_activity,
-    resolve_task_id, search_activity, validate_activity_search,
+    resolve_task_id_scoped, search_activity, validate_activity_search,
 };
 
 use crate::{Kind, Op};
@@ -34,7 +34,8 @@ impl Op for TasksHistory {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let key = resolve_task_id(&mut *ctx, &input.task_id).await?;
+            let scope = ctx.read_scope();
+            let key = resolve_task_id_scoped(&mut *ctx, &scope, &input.task_id).await?;
             list_activity(&mut *ctx, "task", key.as_str(), input.limit, None).await
         })
         .await
@@ -50,6 +51,8 @@ impl Op for ActivitiesList {
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = true;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
+
     type Input = ActivitySearch;
     type Output = ActivityPage;
 

@@ -17,6 +17,7 @@ impl Op for DataShapeOp {
     const KIND: Kind = Kind::Query;
     const MCP: bool = true;
     const LAZY: bool = false;
+    const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
     type Input = ShapeInput;
     type Output = DataShape;
 

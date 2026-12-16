@@ -5,7 +5,13 @@ use xboct_log_core::resolve_task_id_str;
 #[tokio::test]
 async fn lists_tasks_in_the_node_shape() {
     let db = database().await;
-    let page = list_tasks(&db, &filters(json!({}))).await.unwrap();
+    let page = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({})),
+    )
+    .await
+    .unwrap();
     assert_eq!(page.total, 6);
     assert_eq!(page.items.len(), 6);
     assert_eq!(page.items[0].as_json()["id"], "SPA-2");
@@ -67,7 +73,13 @@ async fn applies_filters_like_the_node_registry() {
         (json!({"blocks": "LOG-2"}), 1),
     ];
     for (value, total) in cases {
-        let page = list_tasks(&db, &filters(value.clone())).await.unwrap();
+        let page = list_tasks(
+            &db,
+            &xboct_log_core::Access::local().read_scope(),
+            &filters(value.clone()),
+        )
+        .await
+        .unwrap();
         assert_eq!(page.total, total, "{value}");
     }
 }
@@ -77,16 +89,27 @@ async fn hides_closed_plan_items_by_default_only_for_plans() {
     let db = database().await;
     seed_plans(&db).await;
 
-    let all = list_tasks(&db, &filters(json!({}))).await.unwrap();
+    let all = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({})),
+    )
+    .await
+    .unwrap();
     assert_eq!(all.total, 6);
 
-    let explicit = list_tasks(&db, &filters(json!({"unfinished": true})))
-        .await
-        .unwrap();
+    let explicit = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({"unfinished": true})),
+    )
+    .await
+    .unwrap();
     assert_eq!(explicit.total, 5);
 
     let plan = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000001"})),
     )
     .await
@@ -95,6 +118,7 @@ async fn hides_closed_plan_items_by_default_only_for_plans() {
 
     let plan_all = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000001", "unfinished": false})),
     )
     .await
@@ -103,6 +127,7 @@ async fn hides_closed_plan_items_by_default_only_for_plans() {
 
     let plan_status = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000001", "status": "done"})),
     )
     .await
@@ -110,7 +135,7 @@ async fn hides_closed_plan_items_by_default_only_for_plans() {
     assert_eq!(plan_status.total, 1);
 
     let plan_both = list_tasks(
-        &db,
+        &db, &xboct_log_core::Access::local().read_scope(),
         &filters(json!({"plan_id": "01900000-0000-7000-8000-000000000001", "status": "done", "unfinished": true})),
     )
     .await
@@ -136,7 +161,13 @@ async fn searching_for_null_does_not_match_missing_epic_or_source() {
     let db = database().await;
 
     let filter = json!({"q": "null"});
-    let page = list_tasks(&db, &filters(filter.clone())).await.unwrap();
+    let page = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(filter.clone()),
+    )
+    .await
+    .unwrap();
     assert_eq!(page.total, 0, "{filter}");
     assert!(page.items.is_empty(), "{filter}");
 }
@@ -146,6 +177,7 @@ async fn exact_filters_narrow_text_results() {
     let db = database().await;
     let page = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(json!({"sort": "title", "q": "detailed", "id_exact": ["LOG-4"]})),
     )
     .await
@@ -155,6 +187,7 @@ async fn exact_filters_narrow_text_results() {
 
     let paged = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(json!({"sort": "title", "limit": 2, "offset": 1})),
     )
     .await
@@ -172,13 +205,23 @@ async fn matches_only_the_requested_task_when_every_term_is_exact() {
         json!({"id_exact": ["log-4"]}),
         json!({"number_exact": [4]}),
     ] {
-        let page = list_tasks(&db, &filters(value.clone())).await.unwrap();
+        let page = list_tasks(
+            &db,
+            &xboct_log_core::Access::local().read_scope(),
+            &filters(value.clone()),
+        )
+        .await
+        .unwrap();
         assert_eq!(page.total, 1, "{value}");
         assert_eq!(page.items[0].as_json()["id"], "LOG-4", "{value}");
     }
-    let missing = list_tasks(&db, &filters(json!({"number_exact": [99]})))
-        .await
-        .unwrap();
+    let missing = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({"number_exact": [99]})),
+    )
+    .await
+    .unwrap();
     assert_eq!(missing.total, 0);
 }
 
@@ -186,7 +229,7 @@ async fn matches_only_the_requested_task_when_every_term_is_exact() {
 async fn attaches_project_and_scope_names_on_request() {
     let db = database().await;
     let page = list_tasks(
-		&db,
+		&db, &xboct_log_core::Access::local().read_scope(),
 		&filters(json!({"project_id": "log", "scope_id": 1, "include_project": true, "include_scope": true, "limit": 1})),
 	)
 	.await
@@ -201,6 +244,7 @@ async fn limits_the_payload_to_the_requested_fields() {
     let db = database().await;
     let page = list_tasks(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &filters(json!({"fields": "title,status,bogus", "limit": 1})),
     )
     .await
@@ -231,7 +275,9 @@ async fn counts_epic_children_by_status() {
 #[tokio::test]
 async fn reads_one_task_and_hides_deleted_ones() {
     let db = database().await;
-    let task = get_task(&db, "log-2").await.unwrap();
+    let task = get_task(&db, &xboct_log_core::Access::local().read_scope(), "log-2")
+        .await
+        .unwrap();
     assert_eq!(task.id, "LOG-2");
     assert_eq!(
         task.description.as_deref(),
@@ -240,10 +286,15 @@ async fn reads_one_task_and_hides_deleted_ones() {
     assert_eq!(task.blocked_by, ["LOG-4"]);
 
     assert_eq!(
-        get_task(&db, "SPA-1").await.unwrap_err().kind(),
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "SPA-1")
+            .await
+            .unwrap_err()
+            .kind(),
         AppErrorKind::NotFound
     );
-    let error = get_task(&db, "999").await.unwrap_err();
+    let error = get_task(&db, &xboct_log_core::Access::local().read_scope(), "999")
+        .await
+        .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::Validation);
     assert!(error.message().contains("task id must be 'PREFIX-NUMBER'"));
 }

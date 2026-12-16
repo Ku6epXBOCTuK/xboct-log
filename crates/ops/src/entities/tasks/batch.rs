@@ -3,14 +3,52 @@ use std::path::Path;
 use super::*;
 use crate::CommandOutcome;
 use crate::key_for_prepared;
-use xboct_log_core::Tx;
+use xboct_log_core::{Access, AppError, Tx, project_of_task, resolve_task_id};
+
+async fn check_task_write(
+    tx: &mut Tx,
+    access: &Access,
+    key: &TaskKey,
+    id: Option<String>,
+) -> Result<(), ItemError> {
+    let resolved = resolve_task_id(&mut *tx, key)
+        .await
+        .map_err(|error| ItemError {
+            id: id.clone(),
+            error,
+        })?;
+    let project = project_of_task(&mut *tx, &resolved)
+        .await
+        .map_err(|error| ItemError {
+            id: id.clone(),
+            error,
+        })?
+        .ok_or_else(|| ItemError {
+            id: id.clone(),
+            error: AppError::not_found(format!("task {key} not found")),
+        })?;
+    access
+        .check_write(project.as_str(), || {
+            AppError::not_found(format!("task {key} not found"))
+        })
+        .map_err(|error| ItemError { id, error })
+}
 
 async fn create_item(
     tx: &mut Tx,
     index: usize,
     task: NewTask,
-    media_dir: &Path,
+    state: &(&Path, &Access),
 ) -> Result<BatchOk, ItemError> {
+    let (media_dir, access) = *state;
+    access
+        .check_write(task.project_id.as_str(), || {
+            AppError::not_found(format!("project {} not found", task.project_id))
+        })
+        .map_err(|error| ItemError { id: None, error })?;
+    for link in &task.links {
+        check_task_write(tx, access, &link.other_task_id, None).await?;
+    }
     let created = create_task(&mut *tx, media_dir, task)
         .await
         .map_err(|error| ItemError { id: None, error })?;
@@ -22,10 +60,19 @@ async fn update_task_item(
     tx: &mut Tx,
     index: usize,
     item: UpdateInput,
-    _: &(),
+    access: &Access,
 ) -> Result<BatchOk, ItemError> {
+    let targets = item
+        .links
+        .iter()
+        .map(|link| link.other_task_id.clone())
+        .collect::<Vec<_>>();
     let (task_id, command) = item.into_parts();
     let id = task_id.to_string();
+    check_task_write(tx, access, &task_id, Some(id.clone())).await?;
+    for target in &targets {
+        check_task_write(tx, access, target, Some(id.clone())).await?;
+    }
     let outcome = xboct_log_core::update_task_detailed(&mut *tx, &task_id, command)
         .await
         .map_err(|error| ItemError {
@@ -45,9 +92,10 @@ async fn close_task_item(
     tx: &mut Tx,
     index: usize,
     item: CloseInput,
-    _: &(),
+    access: &Access,
 ) -> Result<BatchOk, ItemError> {
     let id = item.task_id.to_string();
+    check_task_write(tx, access, &item.task_id, Some(id.clone())).await?;
     let outcome = close_task_detailed(&mut *tx, &item.task_id, item.reason)
         .await
         .map_err(|error| ItemError {
@@ -101,17 +149,10 @@ impl Op for TasksCreateMany {
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
         let media_dir = ctx.config.resolved_media_dir();
+        let access = ctx.access.clone();
+        let state = (media_dir.as_path(), &access);
         crate::change_with(
-            async {
-                run_items(
-                    ctx,
-                    input.items.len(),
-                    input.items,
-                    media_dir.as_path(),
-                    create_item,
-                )
-                .await
-            },
+            async { run_items(ctx, input.items.len(), input.items, &state, create_item).await },
             move |output| {
                 let __entries = crate::effects::batch_entries(&output.items, |item| {
                     crate::effects::creation_fields(&item.task)
@@ -145,8 +186,18 @@ impl Op for TasksUpdateMany {
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
+        let access = ctx.access.clone();
         crate::change_with(
-            async { run_items(ctx, input.items.len(), input.items, &(), update_task_item).await },
+            async {
+                run_items(
+                    ctx,
+                    input.items.len(),
+                    input.items,
+                    &access,
+                    update_task_item,
+                )
+                .await
+            },
             move |output| {
                 let __entries = crate::effects::batch_entries(&output.items, |item| {
                     crate::effects::change_fields(&item.changes)
@@ -181,8 +232,18 @@ impl Op for TasksCloseMany {
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
+        let access = ctx.access.clone();
         crate::change_with(
-            async { run_items(ctx, input.items.len(), input.items, &(), close_task_item).await },
+            async {
+                run_items(
+                    ctx,
+                    input.items.len(),
+                    input.items,
+                    &access,
+                    close_task_item,
+                )
+                .await
+            },
             move |output| {
                 let __entries = crate::effects::batch_entries(&output.items, |_| {
                     crate::effects::strings(&["status", "closed_reason"])

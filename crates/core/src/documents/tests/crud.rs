@@ -3,7 +3,12 @@ use crate::ConflictReason;
 use serde_json::json;
 
 async fn resolve(db: &Db, raw: &str) -> Result<DocumentId> {
-    resolve_document_id(db, &DocumentIdRef::try_from(raw)?).await
+    resolve_document_id(
+        db,
+        &crate::Access::local().read_scope(),
+        &DocumentIdRef::try_from(raw)?,
+    )
+    .await
 }
 
 #[tokio::test]
@@ -42,7 +47,7 @@ async fn creates_updates_and_soft_deletes_a_document() {
     assert_eq!(updated.status, DocumentStatus::Accepted);
     assert!(updated.closed_at.is_some());
 
-    let revisions = list_document_revisions(&db, &doc.id)
+    let revisions = list_document_revisions(&db, &crate::Access::local().read_scope(), &doc.id)
         .await
         .expect("revisions");
     assert_eq!(revisions.len(), 1);
@@ -62,13 +67,14 @@ async fn creates_updates_and_soft_deletes_a_document() {
 
     delete_document(&db, &doc.id).await.expect("delete");
     assert!(
-        list_documents(&db, Some("log"))
+        list_documents(&db, &crate::Access::local().read_scope(), Some("log"))
             .await
             .expect("list")
             .is_empty()
     );
     let deleted = query_documents(
         &db,
+        &crate::Access::local().read_scope(),
         None,
         &DocumentQuery {
             deleted_only: Some(true),
@@ -81,7 +87,10 @@ async fn creates_updates_and_soft_deletes_a_document() {
 
     restore_document(&db, &doc.id).await.expect("restore");
     assert_eq!(
-        list_documents(&db, Some("log")).await.expect("list").len(),
+        list_documents(&db, &crate::Access::local().read_scope(), Some("log"))
+            .await
+            .expect("list")
+            .len(),
         1
     );
 }
@@ -127,7 +136,7 @@ async fn a_failed_document_update_leaves_no_revision() {
         0
     );
     assert_eq!(
-        get_document(&db, &doc.id)
+        get_document(&db, &crate::Access::local().read_scope(), &doc.id)
             .await
             .expect("get")
             .expect("document")
@@ -152,7 +161,7 @@ async fn a_failed_document_update_leaves_no_revision() {
     .expect("update");
     assert_eq!(updated.body, "second");
     assert_eq!(
-        list_document_revisions(&db, &doc.id)
+        list_document_revisions(&db, &crate::Access::local().read_scope(), &doc.id)
             .await
             .expect("revisions")
             .len(),
@@ -171,9 +180,18 @@ async fn documents_are_project_scoped_and_link_to_plans() {
         .expect("spa document");
     assert_eq!(log.key, "LOG-DOC-1");
     assert_eq!(spa.key, "SPA-DOC-1");
-    assert_eq!(list_documents(&db, None).await.expect("all").len(), 2);
     assert_eq!(
-        list_documents(&db, Some("spa")).await.expect("spa").len(),
+        list_documents(&db, &crate::Access::local().read_scope(), None)
+            .await
+            .expect("all")
+            .len(),
+        2
+    );
+    assert_eq!(
+        list_documents(&db, &crate::Access::local().read_scope(), Some("spa"))
+            .await
+            .expect("spa")
+            .len(),
         1
     );
 
@@ -183,7 +201,9 @@ async fn documents_are_project_scoped_and_link_to_plans() {
     link_document_to_plan(&db, &plan.id, &spa.id)
         .await
         .expect("cross-project link");
-    let linked = documents_for_plan(&db, &plan.id).await.expect("linked");
+    let linked = documents_for_plan(&db, &crate::Access::local().read_scope(), &plan.id)
+        .await
+        .expect("linked");
     assert_eq!(linked.len(), 1);
     assert_eq!(linked[0].id, spa.id);
 
@@ -191,7 +211,7 @@ async fn documents_are_project_scoped_and_link_to_plans() {
         .await
         .expect("unlink");
     assert!(
-        documents_for_plan(&db, &plan.id)
+        documents_for_plan(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("linked")
             .is_empty()
@@ -216,13 +236,25 @@ async fn document_keys_are_accepted_everywhere() {
 
     let key = resolve(&db, "LOG-DOC-1").await.expect("key");
     let trimmed = resolve(&db, " log-doc-1 ").await.expect("trimmed key");
-    assert_eq!(require_document(&db, &key).await.expect("key").id, log.id);
     assert_eq!(
-        require_document(&db, &trimmed).await.expect("trimmed").id,
+        require_document(&db, &crate::Access::local().read_scope(), &key)
+            .await
+            .expect("key")
+            .id,
         log.id
     );
     assert_eq!(
-        require_document(&db, &log.id).await.expect("uuid").id,
+        require_document(&db, &crate::Access::local().read_scope(), &trimmed)
+            .await
+            .expect("trimmed")
+            .id,
+        log.id
+    );
+    assert_eq!(
+        require_document(&db, &crate::Access::local().read_scope(), &log.id)
+            .await
+            .expect("uuid")
+            .id,
         log.id
     );
     assert_eq!(
@@ -249,7 +281,9 @@ async fn document_keys_are_accepted_everywhere() {
     .await
     .expect("update by key");
     assert_eq!(updated.body, "second");
-    let revisions = list_document_revisions(&db, &key).await.expect("revisions");
+    let revisions = list_document_revisions(&db, &crate::Access::local().read_scope(), &key)
+        .await
+        .expect("revisions");
     assert_eq!(revisions.len(), 1);
     assert_eq!(revisions[0].entity_id, log.id.as_str());
     assert_eq!(revisions[0].body, "first");
@@ -262,7 +296,7 @@ async fn document_keys_are_accepted_everywhere() {
         .await
         .expect("link by key");
     assert_eq!(
-        documents_for_plan(&db, &plan.id)
+        documents_for_plan(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("linked")
             .len(),
@@ -273,7 +307,7 @@ async fn document_keys_are_accepted_everywhere() {
         .await
         .expect("unlink by key");
     assert!(
-        documents_for_plan(&db, &plan.id)
+        documents_for_plan(&db, &crate::Access::local().read_scope(), &plan.id)
             .await
             .expect("linked")
             .is_empty()
@@ -281,14 +315,17 @@ async fn document_keys_are_accepted_everywhere() {
 
     delete_document(&db, &key).await.expect("delete by key");
     assert!(
-        list_documents(&db, Some("log"))
+        list_documents(&db, &crate::Access::local().read_scope(), Some("log"))
             .await
             .expect("list")
             .is_empty()
     );
     restore_document(&db, &key).await.expect("restore by key");
     assert_eq!(
-        list_documents(&db, Some("log")).await.expect("list").len(),
+        list_documents(&db, &crate::Access::local().read_scope(), Some("log"))
+            .await
+            .expect("list")
+            .len(),
         1
     );
 

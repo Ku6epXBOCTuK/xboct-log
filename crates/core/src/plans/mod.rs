@@ -144,18 +144,51 @@ macro_rules! plan_row {
     };
 }
 
-pub async fn get_plan_by_key(mut sql: impl Sql, key: &str) -> Result<Option<Plan>> {
+pub async fn get_plan_by_key(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    key: &str,
+) -> Result<Option<Plan>> {
     let mut conn = sql.conn().await?;
-    fetch_by_id(
+    let plan: Option<Plan> = fetch_by_id(
         sqlx::query(plan_row!(" WHERE pk.key = ?")).bind(key),
         &mut *conn,
     )
-    .await
+    .await?;
+    if let Some(plan) = &plan
+        && !plan_visible(&mut conn, scope, &plan.id).await?
+    {
+        return Ok(None);
+    }
+    Ok(plan)
 }
 
 pub async fn resolve_plan_id(mut sql: impl Sql, id: &PlanIdRef) -> Result<PlanId> {
     let mut conn = sql.conn().await?;
     crate::common::resolve_plan_id(&mut *conn, id).await
+}
+
+async fn plan_visible(
+    conn: &mut sqlx::SqliteConnection,
+    scope: &crate::ReadScope,
+    id: &PlanId,
+) -> Result<bool> {
+    if scope.is_all() {
+        return Ok(true);
+    }
+    if scope.is_empty() {
+        return Ok(false);
+    }
+    let mut qb = QueryBuilder::<Sqlite>::new("SELECT 1 FROM plans p WHERE p.id = ");
+    qb.push_bind(id.as_str());
+    qb.push(
+        " AND EXISTS (SELECT 1 FROM plan_members pm JOIN tasks t ON t.id = pm.task_id
+                      WHERE pm.plan_id = p.id AND t.deleted_at IS NULL",
+    );
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
+    qb.push(")");
+    let found: Option<i64> = qb.build_query_scalar().fetch_optional(&mut *conn).await?;
+    Ok(found.is_some())
 }
 
 async fn plan_by_id<'e, E>(executor: E, id: &PlanId) -> Result<Option<Plan>>
@@ -169,12 +202,35 @@ where
     .await
 }
 
-pub async fn get_plan(mut sql: impl Sql, id: &PlanId) -> Result<Option<Plan>> {
+pub async fn get_plan(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    id: &PlanId,
+) -> Result<Option<Plan>> {
     let mut conn = sql.conn().await?;
-    plan_by_id(&mut *conn, id).await
+    let plan = plan_by_id(&mut *conn, id).await?;
+    if let Some(plan) = &plan
+        && !plan_visible(&mut conn, scope, &plan.id).await?
+    {
+        return Ok(None);
+    }
+    Ok(plan)
 }
 
-pub async fn require_plan(mut sql: impl Sql, id: &PlanId) -> Result<Plan> {
+pub async fn require_plan(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    id: &PlanId,
+) -> Result<Plan> {
+    let mut conn = sql.conn().await?;
+    let plan = require_plan_id(&mut *conn, id).await?;
+    if !plan_visible(&mut conn, scope, &plan.id).await? {
+        return Err(AppError::not_found(format!("plan {id} not found")));
+    }
+    Ok(plan)
+}
+
+pub(crate) async fn require_plan_unscoped(mut sql: impl Sql, id: &PlanId) -> Result<Plan> {
     let mut conn = sql.conn().await?;
     require_plan_id(&mut *conn, id).await
 }
@@ -186,7 +242,11 @@ async fn require_plan_id(mut sql: impl Sql, id: &PlanId) -> Result<Plan> {
         .ok_or_else(|| AppError::not_found(format!("plan {id} not found")))
 }
 
-pub async fn plan_counts(mut sql: impl Sql, id: &PlanId) -> Result<PlanCounts> {
+pub async fn plan_counts(
+    mut sql: impl Sql,
+    scope: &crate::ReadScope,
+    id: &PlanId,
+) -> Result<PlanCounts> {
     let mut conn = sql.conn().await?;
     let mut qb = QueryBuilder::<Sqlite>::new("SELECT ");
     query::push_counts(&mut qb);
@@ -196,6 +256,7 @@ pub async fn plan_counts(mut sql: impl Sql, id: &PlanId) -> Result<PlanCounts> {
     )
     .push_bind(id.as_str())
     .push(" AND t.deleted_at IS NULL");
+    scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
     let row: PlanCountsRow = qb.build_query_as().fetch_one(&mut *conn).await?;
     Ok(PlanCounts {
         tasks: row.tasks,

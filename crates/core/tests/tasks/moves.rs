@@ -29,7 +29,9 @@ async fn moved_task_id_points_at_the_new_id() {
     );
     assert_ne!(moved.id.as_str(), old);
 
-    let error = get_task(&db, &old).await.unwrap_err();
+    let error = get_task(&db, &xboct_log_core::Access::local().read_scope(), &old)
+        .await
+        .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
     assert_eq!(error.message(), expected);
     assert_eq!(

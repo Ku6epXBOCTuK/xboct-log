@@ -76,25 +76,41 @@ async fn project_filters_ignore_case() {
     let db = database().await;
     seed(&db).await;
 
-    let lower = list_tasks(&db, &filters(json!({"project_id": "log"})))
-        .await
-        .expect("list");
-    let upper = list_tasks(&db, &filters(json!({"project_id": "LOG"})))
-        .await
-        .expect("list");
+    let lower = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({"project_id": "log"})),
+    )
+    .await
+    .expect("list");
+    let upper = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({"project_id": "LOG"})),
+    )
+    .await
+    .expect("list");
     assert_eq!(lower.total, 1);
     assert_eq!(upper.total, lower.total);
 
-    let lower_excluded = list_tasks(&db, &filters(json!({"exclude_project_id": "spa"})))
-        .await
-        .expect("list");
-    let upper_excluded = list_tasks(&db, &filters(json!({"exclude_project_id": "SPA"})))
-        .await
-        .expect("list");
+    let lower_excluded = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({"exclude_project_id": "spa"})),
+    )
+    .await
+    .expect("list");
+    let upper_excluded = list_tasks(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        &filters(json!({"exclude_project_id": "SPA"})),
+    )
+    .await
+    .expect("list");
     assert_eq!(lower_excluded.total, 1);
     assert_eq!(upper_excluded.total, lower_excluded.total);
 
-    let project = get_project(&db, "LOG")
+    let project = get_project(&db, &xboct_log_core::Access::local().read_scope(), "LOG")
         .await
         .expect("get")
         .expect("project");
@@ -114,6 +130,7 @@ async fn project_scoped_reads_ignore_case() {
 
     let lower_tags = list_tags(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &TagQuery {
             project_ids: vec![ProjectId::new("log")],
             statuses: Vec::new(),
@@ -123,6 +140,7 @@ async fn project_scoped_reads_ignore_case() {
     .expect("tags");
     let upper_tags = list_tags(
         &db,
+        &xboct_log_core::Access::local().read_scope(),
         &TagQuery {
             project_ids: vec![ProjectId::new("LOG")],
             statuses: Vec::new(),
@@ -133,12 +151,20 @@ async fn project_scoped_reads_ignore_case() {
     assert_eq!(lower_tags.len(), 1);
     assert_eq!(upper_tags, lower_tags);
 
-    let lower_scopes = list_scopes(&db, Some(&ProjectId::new("log")))
-        .await
-        .expect("scopes");
-    let upper_scopes = list_scopes(&db, Some(&ProjectId::new("LOG")))
-        .await
-        .expect("scopes");
+    let lower_scopes = list_scopes(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        Some(&ProjectId::new("log")),
+    )
+    .await
+    .expect("scopes");
+    let upper_scopes = list_scopes(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        Some(&ProjectId::new("LOG")),
+    )
+    .await
+    .expect("scopes");
     assert_eq!(lower_scopes.len(), 1);
     assert_eq!(upper_scopes, lower_scopes);
 
@@ -163,12 +189,22 @@ async fn project_scoped_reads_ignore_case() {
     assert_eq!(lower_activity.total, 5);
     assert_eq!(upper_activity.total, lower_activity.total);
 
-    let lower_documents = query_documents(&db, None, &documents(json!({"project_id": "log"})))
-        .await
-        .expect("documents");
-    let upper_documents = query_documents(&db, None, &documents(json!({"project_id": "LOG"})))
-        .await
-        .expect("documents");
+    let lower_documents = query_documents(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        None,
+        &documents(json!({"project_id": "log"})),
+    )
+    .await
+    .expect("documents");
+    let upper_documents = query_documents(
+        &db,
+        &xboct_log_core::Access::local().read_scope(),
+        None,
+        &documents(json!({"project_id": "LOG"})),
+    )
+    .await
+    .expect("documents");
     assert_eq!(lower_documents.total, 1);
     assert_eq!(upper_documents.total, lower_documents.total);
 }
@@ -196,11 +232,13 @@ async fn project_details_reports_scope_counts() {
     .await
     .expect("epic");
 
-    let project = get_project(&db, "LOG")
+    let project = get_project(&db, &xboct_log_core::Access::local().read_scope(), "LOG")
         .await
         .expect("get")
         .expect("project");
-    let details = project_details(&db, project).await.expect("details");
+    let details = project_details(&db, &xboct_log_core::Access::local().read_scope(), project)
+        .await
+        .expect("details");
     assert_eq!(details.scope_counts.len(), 2);
     assert_eq!(details.scope_counts[0].scope_id, area.id);
     assert_eq!(details.scope_counts[0].name, "Area");
