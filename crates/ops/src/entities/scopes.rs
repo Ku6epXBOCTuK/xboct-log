@@ -89,9 +89,7 @@ impl Op for ScopesGet {
             let scope = ctx.read_scope();
             let found = get_scope(&mut *ctx, &scope, input.scope_id)
                 .await?
-                .ok_or_else(|| {
-                    AppError::not_found(format!("scope {} not found", input.scope_id))
-                })?;
+                .ok_or_else(|| AppError::missing(&input.scope_id))?;
             let counts = count_tasks_by_scope(&mut *ctx, &scope, None).await?;
             let count = counts.get(&found.id.get()).copied().unwrap_or_default();
             Ok(ScopeWithCounts::new(found, count))

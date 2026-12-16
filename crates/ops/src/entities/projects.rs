@@ -3,9 +3,9 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    AppError, IdempotencyKey, NewProject, PatchField, Project, ProjectDetails, ProjectPatch,
-    ProjectWithCounts, Result, create_project, get_project, list_projects, project_details,
-    project_with_counts, require_repo, update_project,
+    AppError, IdempotencyKey, NewProject, PatchField, Project, ProjectDetails, ProjectId,
+    ProjectPatch, ProjectWithCounts, Result, create_project, get_project, list_projects,
+    project_details, project_with_counts, require_repo, update_project,
 };
 
 use crate::{Ctx, Items, Kind, Op};
@@ -121,7 +121,7 @@ impl Op for ProjectsGet {
             let scope = ctx.read_scope();
             let project = get_project(&mut *ctx, &scope, project_id)
                 .await?
-                .ok_or_else(|| AppError::not_found(format!("project {project_id} not found")))?;
+                .ok_or_else(|| AppError::missing(&ProjectId::new(project_id)))?;
             project_details(&mut *ctx, &scope, project).await
         })
         .await

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use libsqlite3_sys::{SQLITE_BUSY, SQLITE_CONSTRAINT_TRIGGER, SQLITE_LOCKED};
 use schemars::JsonSchema;
 
@@ -25,12 +27,69 @@ impl ConflictReason {
     }
 }
 
+pub trait MissingEntity: fmt::Display {
+    const ENTITY: &'static str;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Missing {
+    message: String,
+}
+
+impl Missing {
+    pub fn new<T: MissingEntity>(id: &T) -> Self {
+        Self::render(id, None)
+    }
+
+    pub fn with_hint<T: MissingEntity>(id: &T, hint: impl Into<String>) -> Self {
+        Self::render(id, Some(hint.into()))
+    }
+
+    fn render<T: MissingEntity>(id: &T, hint: Option<String>) -> Self {
+        let suffix = hint.map(|hint| format!(" - {hint}")).unwrap_or_default();
+        Self {
+            message: format!("{} {id} not found{suffix}", T::ENTITY),
+        }
+    }
+
+    fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for Missing {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotFound {
+    Missing(Missing),
+    Message(String),
+}
+
+impl NotFound {
+    fn message(&self) -> &str {
+        match self {
+            Self::Missing(missing) => missing.message(),
+            Self::Message(message) => message,
+        }
+    }
+}
+
+impl fmt::Display for NotFound {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.message())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AppError {
     #[error("{0}")]
     Validation(String),
     #[error("{0}")]
-    NotFound(String),
+    NotFound(NotFound),
     #[error("{0}")]
     Forbidden(String),
     #[error("{0}")]
@@ -80,8 +139,8 @@ impl AppError {
 
     pub fn message(&self) -> &str {
         match self {
+            Self::NotFound(not_found) => not_found.message(),
             Self::Validation(message)
-            | Self::NotFound(message)
             | Self::Forbidden(message)
             | Self::Unauthorized(message)
             | Self::RateLimited(message)
@@ -115,7 +174,15 @@ impl AppError {
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
-        Self::NotFound(message.into())
+        Self::NotFound(NotFound::Message(message.into()))
+    }
+
+    pub fn missing<T: MissingEntity>(id: &T) -> Self {
+        Self::NotFound(NotFound::Missing(Missing::new(id)))
+    }
+
+    pub fn missing_with_hint<T: MissingEntity>(id: &T, hint: impl Into<String>) -> Self {
+        Self::NotFound(NotFound::Missing(Missing::with_hint(id, hint)))
     }
 
     pub fn forbidden(message: impl Into<String>) -> Self {
@@ -319,6 +386,17 @@ mod tests {
         assert_eq!(stale.reason(), Some(ConflictReason::StaleVersion));
         assert_eq!(stale.message(), "x");
         assert_eq!(AppError::conflict("x").reason(), None);
+    }
+
+    #[test]
+    fn formats_missing_entities_and_hints() {
+        let project = crate::ProjectId::new("ABCD1234");
+        let error = AppError::missing(&project);
+        assert_eq!(error.kind(), AppErrorKind::NotFound);
+        assert_eq!(error.message(), "project ABCD1234 not found");
+        let task = crate::TaskKey::new("LOG-1");
+        let hint = AppError::missing_with_hint(&task, "moved to spa");
+        assert_eq!(hint.message(), "task LOG-1 not found - moved to spa");
     }
 
     #[test]

@@ -5,7 +5,7 @@ pub async fn delete_attachment(mut sql: impl Sql, id: &AttachmentId) -> Result<A
     let row = row_by_id(&mut *conn, id)
         .await?
         .filter(|row| row.deleted_at.is_none())
-        .ok_or_else(|| AppError::not_found(format!("no attachment with the id {id}")))?;
+        .ok_or_else(|| AppError::missing(id))?;
     let now = now_iso();
     sqlx::query("UPDATE task_attachments SET deleted_at = ? WHERE id = ?")
         .bind(&now)
@@ -30,7 +30,7 @@ pub async fn restore_attachment(
     let row = row_by_id(&mut *conn, id)
         .await?
         .filter(|row| row.deleted_at.is_some())
-        .ok_or_else(|| AppError::not_found(format!("no deleted attachment with the id {id}")))?;
+        .ok_or_else(|| AppError::missing(&DeletedAttachmentId::new(id.clone())))?;
     let deleted_at: Option<String> = sqlx::query_scalar(
         "SELECT deleted_at FROM tasks
              WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
@@ -97,7 +97,7 @@ async fn check_target(
     }
     let deleted_at = task_deleted_at(&mut *conn, target)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("the task {target} not found")))?;
+        .ok_or_else(|| AppError::missing(target))?;
     if deleted_at.is_some() {
         return Err(AppError::validation(format!(
             "the task {target} is deleted: restore the task first"
@@ -115,7 +115,7 @@ pub async fn move_attachment(
     let mut conn = sql.conn().await?;
     let row = row_by_id(&mut *conn, id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("no attachment with the id {id}")))?;
+        .ok_or_else(|| AppError::missing(id))?;
     check_target(&mut *conn, id, &row, target_task_id).await?;
     sqlx::query(
         "UPDATE task_attachments SET task_id = (SELECT task_id FROM task_keys WHERE key = ?), deleted_at = NULL
@@ -150,7 +150,7 @@ pub async fn copy_attachment(
     let mut conn = sql.conn().await?;
     let row = row_by_id(&mut *conn, id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("no attachment with the id {id}")))?;
+        .ok_or_else(|| AppError::missing(id))?;
     check_target(&mut *conn, id, &row, target_task_id).await?;
     let source = stored_path(media_dir, &row.id, &row.stored_name);
     let data = match tokio::fs::read(&source).await {
@@ -217,7 +217,7 @@ pub async fn purge_attachment(
     let row = row_by_id(&mut *conn, id)
         .await?
         .filter(|row| row.deleted_at.is_some())
-        .ok_or_else(|| AppError::not_found(format!("no deleted attachment with the id {id}")))?;
+        .ok_or_else(|| AppError::missing(&DeletedAttachmentId::new(id.clone())))?;
     let path = stored_path(media_dir, &row.id, &row.stored_name);
     let file_removed = tokio::fs::metadata(&path).await.is_ok();
     if file_removed {

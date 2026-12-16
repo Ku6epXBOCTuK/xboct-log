@@ -1,13 +1,27 @@
+use std::fmt;
+
 use crate::CommandOutcome;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use xboct_log_core::{
-    AppError, ClosedReason, Entity, Result, TaskKey, Tx, close_task_detailed, project_by_repo,
-    require_repo, warnings_for,
+    AppError, ClosedReason, Entity, MissingEntity, Result, TaskKey, Tx, close_task_detailed,
+    project_by_repo, require_repo, warnings_for,
 };
 
 use crate::batch::{BatchOk, BatchSummary, ItemError, run_items, updated_ok, validate_items};
 use crate::{Kind, Op};
+
+struct RepositoryRef<'a>(&'a str);
+
+impl fmt::Display for RepositoryRef<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl MissingEntity for RepositoryRef<'_> {
+    const ENTITY: &'static str = "repository";
+}
 
 async fn hook_close_item(
     tx: &mut Tx,
@@ -72,13 +86,14 @@ impl Op for HookClose {
         async move {
             let remote = require_repo(&remote)?;
             let project = project_by_repo(&mut *call, &remote).await?.ok_or_else(|| {
-                AppError::not_found(format!(
-                    "no project with repository '{remote}'; set repo on the target project with projects_update"
-                ))
+                AppError::missing_with_hint(
+                    &RepositoryRef(&remote),
+                    "set repo on the target project with projects_update",
+                )
             })?;
             let access = call.access.clone();
             access.check_write(project.id.as_str(), || {
-                AppError::not_found(format!("no project with repository '{remote}'"))
+                AppError::missing(&RepositoryRef(&remote))
             })
         }
     }
@@ -92,9 +107,10 @@ impl Op for HookClose {
                 validate_items(input.tasks.len())?;
                 let remote = require_repo(&input.remote)?;
                 let project = project_by_repo(&mut *ctx, &remote).await?.ok_or_else(|| {
-                    AppError::not_found(format!(
-                        "no project with repository '{remote}'; set repo on the target project with projects_update"
-                    ))
+                    AppError::missing_with_hint(
+                        &RepositoryRef(&remote),
+                        "set repo on the target project with projects_update",
+                    )
                 })?;
                 let prefix = project.prefix.as_str();
                 let mut keys = Vec::with_capacity(input.tasks.len());
@@ -104,9 +120,7 @@ impl Op for HookClose {
                         TaskRef::Key(key) => {
                             let id = key.as_str();
                             let Some((key_prefix, _)) = id.rsplit_once('-') else {
-                                return Err(AppError::validation(format!(
-                                    "{id} is not a task id"
-                                )));
+                                return Err(AppError::validation(format!("{id} is not a task id")));
                             };
                             if !key_prefix.eq_ignore_ascii_case(prefix) {
                                 return Err(AppError::validation(format!(

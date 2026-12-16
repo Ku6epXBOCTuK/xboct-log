@@ -1,14 +1,35 @@
 use schemars::JsonSchema;
 
-use std::path::{Path, PathBuf};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use chrono::{DateTime, Local};
 use serde::Serialize;
 use sqlx::{Connection, Row, SqliteConnection, sqlite::SqliteConnectOptions};
 
-use crate::{AppError, BackupKind, Db, Result};
+use crate::{AppError, BackupKind, Db, MissingEntity, Result};
 
 const SQLITE_HEADER: &[u8; 15] = b"SQLite format 3";
+
+pub struct BackupPath<'a>(&'a Path);
+
+impl<'a> BackupPath<'a> {
+    pub fn new(path: &'a Path) -> Self {
+        Self(path)
+    }
+}
+
+impl fmt::Display for BackupPath<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}", self.0.display())
+    }
+}
+
+impl MissingEntity for BackupPath<'_> {
+    const ENTITY: &'static str = "backup";
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct SnapshotInfo {
@@ -31,11 +52,7 @@ pub fn resolve_backup(dir: &Path, kind: BackupKind, name: &str) -> Result<PathBu
     }
     let path = dir.join(kind.directory()).join(name);
     if !path.is_file() {
-        return Err(AppError::not_found(format!(
-            "no backup {}/{name} in {}",
-            kind.directory(),
-            dir.display()
-        )));
+        return Err(AppError::missing(&BackupPath::new(&path)));
     }
     Ok(path)
 }
@@ -87,10 +104,7 @@ fn drop_empty_sidecars(path: &Path) {
 
 pub async fn inspect_snapshot(path: &Path) -> Result<SnapshotInfo> {
     if !path.is_file() {
-        return Err(AppError::not_found(format!(
-            "backup not found: {}",
-            path.display()
-        )));
+        return Err(AppError::missing(&BackupPath::new(path)));
     }
     if !header_looks_like_database(path) {
         return Err(AppError::validation(format!(

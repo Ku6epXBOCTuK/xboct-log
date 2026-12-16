@@ -1,6 +1,6 @@
 use std::io::IsTerminal;
 
-use xboct_log_core::Config;
+use xboct_log_core::{Config, Missing, ProjectId};
 use xboct_log_server::auth::AuthStore;
 
 use crate::args::{APP_NAME, User, UserAction};
@@ -73,7 +73,7 @@ pub async fn run(options: User) -> Result<(), String> {
             role,
         } => {
             if !config.db_path.is_file() {
-                Err(format!("project {project_id} not found"))
+                Err(Missing::new(&ProjectId::new(project_id.as_str())).to_string())
             } else {
                 match xboct_log_core::Db::open(&config.db_path).await {
                     Ok(core_db) => {

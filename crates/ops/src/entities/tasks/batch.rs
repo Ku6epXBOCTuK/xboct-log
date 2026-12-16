@@ -25,12 +25,10 @@ async fn check_task_write(
         })?
         .ok_or_else(|| ItemError {
             id: id.clone(),
-            error: AppError::not_found(format!("task {key} not found")),
+            error: AppError::missing(key),
         })?;
     access
-        .check_write(project.as_str(), || {
-            AppError::not_found(format!("task {key} not found"))
-        })
+        .check_write(project.as_str(), || AppError::missing(key))
         .map_err(|error| ItemError { id, error })
 }
 
@@ -43,7 +41,7 @@ async fn create_item(
     let (media_dir, access) = *state;
     access
         .check_write(task.project_id.as_str(), || {
-            AppError::not_found(format!("project {} not found", task.project_id))
+            AppError::missing(&task.project_id)
         })
         .map_err(|error| ItemError { id: None, error })?;
     for link in &task.links {

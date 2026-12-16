@@ -1,11 +1,23 @@
-use std::{future::Future, pin::Pin, sync::LazyLock};
+use std::{fmt, future::Future, pin::Pin, sync::LazyLock};
 
 use serde_json::Value;
-use xboct_log_core::{ActivitySource, AppError, Result, ToolDoc};
+use xboct_log_core::{ActivitySource, AppError, MissingEntity, Result, ToolDoc};
 
 use crate::{
     Call, Ctx, Op, OpInfo, entities, middleware, pipeline, records, schema_of, validation,
 };
+
+struct OperationName<'a>(&'a str);
+
+impl fmt::Display for OperationName<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl MissingEntity for OperationName<'_> {
+    const ENTITY: &'static str = "operation";
+}
 
 mod generated_docs {
     include!(concat!(env!("OUT_DIR"), "/tool_docs.rs"));
@@ -203,7 +215,7 @@ pub fn has_operation(name: &str) -> bool {
 
 pub async fn dispatch(ctx: &Ctx, name: &str, input: Value) -> Result<Value> {
     let Some(op) = OPERATIONS.iter().find(|op| op.name == name) else {
-        return Err(AppError::not_found(format!("no operation named {name}")));
+        return Err(AppError::missing(&OperationName(name)));
     };
     (op.invoke)(ctx, input).await
 }

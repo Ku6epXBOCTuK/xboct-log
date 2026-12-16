@@ -219,9 +219,7 @@ pub async fn create_scope(mut sql: impl Sql, project_id: &ProjectId, name: &str)
         return Err(AppError::validation("scope name is required"));
     }
     let Some(project_id) = canonical_project_id(&mut *conn, project_id).await? else {
-        return Err(AppError::not_found(format!(
-            "project {project_id} not found"
-        )));
+        return Err(AppError::missing(project_id));
     };
     let result = sqlx::query("INSERT INTO scopes (project_id, name, created_at) VALUES (?, ?, ?)")
         .bind(project_id.as_str())
@@ -239,7 +237,7 @@ pub async fn create_scope(mut sql: impl Sql, project_id: &ProjectId, name: &str)
 pub async fn update_scope(mut sql: impl Sql, id: ScopeId, name: Option<&str>) -> Result<Scope> {
     let mut conn = sql.conn().await?;
     let Some(current) = get_scope_unscoped(&mut *conn, id).await? else {
-        return Err(AppError::not_found(format!("scope {id} not found")));
+        return Err(AppError::missing(&id));
     };
     let Some(raw_name) = name else {
         return Ok(current);
@@ -290,7 +288,7 @@ async fn scope_members(
 pub async fn preview_scope_delete(mut sql: impl Sql, id: ScopeId) -> Result<ScopeDeleteReport> {
     let mut conn = sql.conn().await?;
     let Some(scope) = get_scope_unscoped(&mut *conn, id).await? else {
-        return Err(AppError::not_found(format!("scope {id} not found")));
+        return Err(AppError::missing(&id));
     };
     let (task_ids, epic_ids) = scope_members(&mut conn, id).await?;
     Ok(ScopeDeleteReport {
@@ -304,7 +302,7 @@ pub async fn preview_scope_delete(mut sql: impl Sql, id: ScopeId) -> Result<Scop
 pub async fn delete_scope_detailed(mut sql: impl Sql, id: ScopeId) -> Result<ScopeDeleteReport> {
     let mut conn = sql.conn().await?;
     let Some(scope) = get_scope_unscoped(&mut *conn, id).await? else {
-        return Err(AppError::not_found(format!("scope {id} not found")));
+        return Err(AppError::missing(&id));
     };
 
     let (task_ids, epic_ids) = scope_members(&mut conn, id).await?;

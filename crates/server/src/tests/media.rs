@@ -53,7 +53,7 @@ async fn hides_a_deleted_attachment_on_the_live_route() {
     assert_eq!(header(&headers, "x-content-type-options"), "nosniff");
     assert_eq!(
         body,
-        b"no attachment with the id 01900000-0000-7000-8000-0000000000c3"
+        b"attachment 01900000-0000-7000-8000-0000000000c3 not found"
     );
 
     let (status, _, body) = app
@@ -88,7 +88,7 @@ async fn reports_a_file_missing_from_the_media_folder() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(
         body,
-        b"no attachment with the id 01900000-0000-7000-8000-0000000000ff"
+        b"attachment 01900000-0000-7000-8000-0000000000ff not found"
     );
 
     app.stop().await;

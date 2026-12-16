@@ -1,4 +1,5 @@
 use std::{
+    fmt,
     net::IpAddr,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
@@ -10,8 +11,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use xboct_log_core::{
-    Access, ActivitySource, Actor, AppError, Config, Db, InstanceRole, Principal, ProjectId,
-    ProjectRole, RequestMeta, Result,
+    Access, ActivitySource, Actor, AppError, Config, Db, InstanceRole, MissingEntity, Principal,
+    ProjectId, ProjectRole, RequestMeta, Result,
 };
 
 pub const TOKEN_HEADER: &str = "x-xboct-token";
@@ -20,6 +21,33 @@ pub const COOKIE_NAME: &str = "xboct_session";
 const USERNAME_MAX_LENGTH: usize = 128;
 const PASSWORD_MIN_LENGTH: usize = 12;
 const TOKEN_BYTES: usize = 32;
+
+struct UserRef<'a>(&'a str);
+
+impl fmt::Display for UserRef<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl MissingEntity for UserRef<'_> {
+    const ENTITY: &'static str = "user";
+}
+
+struct GrantRef<'a> {
+    username: &'a str,
+    project_id: &'a str,
+}
+
+impl fmt::Display for GrantRef<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} on {}", self.username, self.project_id)
+    }
+}
+
+impl MissingEntity for GrantRef<'_> {
+    const ENTITY: &'static str = "grant";
+}
 
 // NOTE: unknown users verify this hash so their work matches a wrong password.
 const DUMMY_PASSWORD: &str = "xboct-log dummy password";
@@ -304,10 +332,7 @@ impl AuthStore {
                 .fetch_optional(self.db.pool())
                 .await?;
         let Some(user_id) = user_id else {
-            return Err(AppError::not_found(format!(
-                "user not found: {}",
-                username.trim()
-            )));
+            return Err(AppError::missing(&UserRef(username.trim())));
         };
         sqlx::query(
             "INSERT INTO project_grants (user_id, project_id, role) VALUES (?, ?, ?)
@@ -343,7 +368,7 @@ impl AuthStore {
                 .fetch_optional(self.db.pool())
                 .await?;
         match current {
-            None => Err(AppError::not_found(format!("user not found: {username}"))),
+            None => Err(AppError::missing(&UserRef(username))),
             Some(_) => Err(AppError::conflict("cannot demote the last administrator")),
         }
     }
@@ -357,11 +382,10 @@ impl AuthStore {
         .execute(self.db.pool())
         .await?;
         if result.rows_affected() == 0 {
-            return Err(AppError::not_found(format!(
-                "grant not found for {} on {}",
-                username.trim(),
-                project_id.trim()
-            )));
+            return Err(AppError::missing(&GrantRef {
+                username: username.trim(),
+                project_id: project_id.trim(),
+            }));
         }
         Ok(())
     }
@@ -372,7 +396,7 @@ impl AuthStore {
             .fetch_optional(self.db.pool())
             .await?;
         let Some(role) = role else {
-            return Err(AppError::not_found(format!("user not found: {}", actor.id)));
+            return Err(AppError::missing(&UserRef(&actor.id)));
         };
         let grants: Vec<(String, String)> =
             sqlx::query_as("SELECT project_id, role FROM project_grants WHERE user_id = ?")
@@ -417,10 +441,7 @@ impl AuthStore {
                 .execute(&mut *tx)
                 .await?;
         if updated.rows_affected() == 0 {
-            return Err(AppError::not_found(format!(
-                "user not found: {}",
-                username.trim()
-            )));
+            return Err(AppError::missing(&UserRef(username.trim())));
         }
         sqlx::query(
             "DELETE FROM auth_sessions WHERE user_id = (SELECT id FROM users WHERE username = ? COLLATE NOCASE)",

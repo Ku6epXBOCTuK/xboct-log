@@ -1,6 +1,20 @@
+use std::fmt;
+
 use crate::common::stable_refs::StableRef;
-use crate::ids::{ProjectId, TaskKey, fold_task_key_case};
-use crate::{AppError, PatchField, Result, Sql, find_scope_by_name};
+use crate::ids::{ProjectId, ScopeId, TaskKey, fold_task_key_case};
+use crate::{AppError, MissingEntity, PatchField, Result, Sql, find_scope_by_name};
+
+struct EpicRef<'a>(&'a str);
+
+impl fmt::Display for EpicRef<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl MissingEntity for EpicRef<'_> {
+    const ENTITY: &'static str = "epic";
+}
 
 fn is_bare_number(value: &str) -> bool {
     !value.is_empty() && value.chars().all(|character| character.is_ascii_digit())
@@ -183,11 +197,10 @@ pub async fn resolve_task_id_any(mut sql: impl Sql, key: &TaskKey) -> Result<Tas
         return Ok(found);
     }
     let hint = hint_for_full_id(&mut *conn, key.as_str()).await?;
-    let message = match hint {
-        Some(hint) => format!("task {key} not found - {hint}"),
-        None => format!("task {key} not found"),
-    };
-    Err(AppError::not_found(message))
+    match hint {
+        Some(hint) => Err(AppError::missing_with_hint(key, hint)),
+        None => Err(AppError::missing(key)),
+    }
 }
 
 pub async fn resolve_task_id_str(mut sql: impl Sql, id: &str) -> Result<TaskKey> {
@@ -251,14 +264,13 @@ pub async fn resolve_task_id_scoped(
         if visible {
             return Ok(found);
         }
-        return Err(AppError::not_found(format!("task {key} not found")));
+        return Err(AppError::missing(key));
     }
     let hint = hint_for_full_id(&mut *conn, key.as_str()).await?;
-    let message = match hint {
-        Some(hint) => format!("task {key} not found - {hint}"),
-        None => format!("task {key} not found"),
-    };
-    Err(AppError::not_found(message))
+    match hint {
+        Some(hint) => Err(AppError::missing_with_hint(key, hint)),
+        None => Err(AppError::missing(key)),
+    }
 }
 
 pub async fn resolve_task_id(mut sql: impl Sql, key: &TaskKey) -> Result<TaskKey> {
@@ -267,11 +279,10 @@ pub async fn resolve_task_id(mut sql: impl Sql, key: &TaskKey) -> Result<TaskKey
         return Ok(found);
     }
     let hint = hint_for_full_id(&mut *conn, key.as_str()).await?;
-    let message = match hint {
-        Some(hint) => format!("task {key} not found - {hint}"),
-        None => format!("task {key} not found"),
-    };
-    Err(AppError::not_found(message))
+    match hint {
+        Some(hint) => Err(AppError::missing_with_hint(key, hint)),
+        None => Err(AppError::missing(key)),
+    }
 }
 
 async fn epic_candidates(mut sql: impl Sql, number: i64, project_id: &str) -> Result<Vec<String>> {
@@ -318,7 +329,7 @@ pub async fn resolve_epic_id(
         let key = TaskKey::parse(trimmed)?;
         lookup_task(&mut *conn, key.as_str())
             .await?
-            .ok_or_else(|| AppError::not_found(format!("epic {trimmed} not found")))?
+            .ok_or_else(|| AppError::missing(&EpicRef(key.as_str())))?
     };
 
     if let Some(self_key) = self_key
@@ -335,7 +346,7 @@ pub async fn resolve_epic_id(
     .fetch_optional(&mut *conn)
     .await?;
     let Some((epic_project, is_epic)) = row else {
-        return Err(AppError::not_found(format!("epic {trimmed} not found")));
+        return Err(AppError::missing(&EpicRef(key.as_str())));
     };
     if is_epic != 1 {
         return Err(AppError::validation(format!(
@@ -402,7 +413,7 @@ async fn validate_scope(mut sql: impl Sql, scope_id: i64, project_id: &str) -> R
         .fetch_optional(&mut *conn)
         .await?;
     let Some((scope_project,)) = row else {
-        return Err(AppError::validation(format!("scope {scope_id} not found")));
+        return Err(AppError::missing(&ScopeId::new(scope_id)));
     };
     if scope_project != project_id {
         return Err(AppError::validation(

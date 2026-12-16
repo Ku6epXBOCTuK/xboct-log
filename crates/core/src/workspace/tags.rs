@@ -287,7 +287,7 @@ pub async fn set_tag_archived(mut sql: impl Sql, raw: &str, archived: bool) -> R
     let mut conn = sql.conn().await?;
     let name = normalize_tag_name(raw);
     let Some(existing) = get_tag(&mut *conn, &name).await? else {
-        return Err(AppError::not_found(format!("tag {name} not found")));
+        return Err(AppError::missing(&TagName::new(name.as_str())));
     };
     if existing.archived != archived {
         sqlx::query("UPDATE tags SET archived = ? WHERE name = ?")
@@ -307,7 +307,7 @@ pub async fn rename_tag(mut sql: impl Sql, raw: &str, raw_next: &str) -> Result<
     let name = normalize_tag_name(raw);
     let next = normalize_tag_name(raw_next);
     let Some(existing) = get_tag(&mut *conn, &name).await? else {
-        return Err(AppError::not_found(format!("tag {name} not found")));
+        return Err(AppError::missing(&TagName::new(name.as_str())));
     };
     if next == name {
         return Ok(existing);

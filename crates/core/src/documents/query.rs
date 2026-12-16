@@ -248,7 +248,7 @@ pub async fn create_document(
     let mut conn = sql.conn().await?;
     let project = crate::projects::project_by_id(&mut conn, project_id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("project {project_id} not found")))?;
+        .ok_or_else(|| AppError::missing(&crate::ProjectId::new(project_id)))?;
     let title = title.trim();
     if title.is_empty() {
         return Err(AppError::validation("document title is required"));
@@ -293,10 +293,10 @@ pub async fn update_document(
         &mut *conn,
     )
     .await?
-    .ok_or_else(|| AppError::not_found(format!("document {id} not found")))?;
+    .ok_or_else(|| AppError::missing(id))?;
     let current = Document::try_from(current)?;
     if current.deleted_at.is_some() {
-        return Err(AppError::not_found(format!("document {id} not found")));
+        return Err(AppError::missing(id));
     }
     require_version(
         &format!("document {id}"),

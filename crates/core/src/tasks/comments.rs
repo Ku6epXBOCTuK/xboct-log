@@ -127,7 +127,7 @@ pub async fn add_comment(mut sql: impl Sql, task_id: &TaskKey, body: &str) -> Re
 
     comment_by_id_unscoped(&mut conn, &id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
+        .ok_or_else(|| AppError::missing(&id))
 }
 
 pub async fn edit_comment(mut sql: impl Sql, id: &CommentId, body: &str) -> Result<Comment> {
@@ -135,7 +135,7 @@ pub async fn edit_comment(mut sql: impl Sql, id: &CommentId, body: &str) -> Resu
     let current = comment_by_id_unscoped(&mut conn, id)
         .await?
         .filter(|comment| comment.deleted_at.is_none())
-        .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))?;
+        .ok_or_else(|| AppError::missing(id))?;
     let next = normalize_body(body)?;
     let next = linkify_stable_refs(&mut *conn, &next).await?;
     if next == current.body {
@@ -161,7 +161,7 @@ pub async fn edit_comment(mut sql: impl Sql, id: &CommentId, body: &str) -> Resu
 
     comment_by_id_unscoped(&mut conn, id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
+        .ok_or_else(|| AppError::missing(id))
 }
 
 pub async fn delete_comment(mut sql: impl Sql, id: &CommentId) -> Result<Comment> {
@@ -169,7 +169,7 @@ pub async fn delete_comment(mut sql: impl Sql, id: &CommentId) -> Result<Comment
     comment_by_id_unscoped(&mut conn, id)
         .await?
         .filter(|comment| comment.deleted_at.is_none())
-        .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))?;
+        .ok_or_else(|| AppError::missing(id))?;
 
     sqlx::query("UPDATE task_comments SET deleted_at = ? WHERE id = ?")
         .bind(now_iso())
@@ -179,7 +179,7 @@ pub async fn delete_comment(mut sql: impl Sql, id: &CommentId) -> Result<Comment
 
     comment_by_id_unscoped(&mut conn, id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))
+        .ok_or_else(|| AppError::missing(id))
 }
 
 #[cfg(test)]

@@ -308,7 +308,7 @@ pub async fn get_task(mut sql: impl Sql, scope: &crate::ReadScope, id: &str) -> 
         && task.deleted_at.is_none()
     {
         if !scope.allows(task.project_id.as_str()) {
-            return Err(AppError::not_found(format!("task {id} not found")));
+            return Err(AppError::missing(&TaskKey::new(id)));
         }
         return Ok(task);
     }
@@ -317,7 +317,7 @@ pub async fn get_task(mut sql: impl Sql, scope: &crate::ReadScope, id: &str) -> 
         .await?
         .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))?;
     if !scope.allows(task.project_id.as_str()) {
-        return Err(AppError::not_found(format!("task {key} not found")));
+        return Err(AppError::missing(&key));
     }
     Ok(task)
 }

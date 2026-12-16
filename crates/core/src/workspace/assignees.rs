@@ -124,7 +124,7 @@ pub async fn rename_assignee(
     let mut conn = sql.conn().await?;
     let existing = find_assignee(&mut *conn, raw.as_str())
         .await?
-        .ok_or_else(|| AppError::not_found(format!("assignee {raw} not found")))?;
+        .ok_or_else(|| AppError::missing(raw))?;
     let next = AssigneeName::parse(next_raw.as_str())?;
     if next == existing.name {
         return Ok(existing);
@@ -161,7 +161,7 @@ pub async fn delete_assignee(mut sql: impl Sql, raw: &AssigneeName) -> Result<As
     let mut conn = sql.conn().await?;
     let existing = find_assignee(&mut *conn, raw.as_str())
         .await?
-        .ok_or_else(|| AppError::not_found(format!("assignee {raw} not found")))?;
+        .ok_or_else(|| AppError::missing(raw))?;
     sqlx::query("DELETE FROM assignees WHERE name = ?")
         .bind(existing.name.as_str())
         .execute(&mut *conn)

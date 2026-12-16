@@ -1,4 +1,4 @@
-use xboct_log_core::{AppError, Db, ProjectRole, Result, project_exists};
+use xboct_log_core::{AppError, Db, ProjectId, ProjectRole, Result, project_exists};
 
 use crate::auth::AuthStore;
 
@@ -14,9 +14,7 @@ pub async fn grant_project_role(
         return Err(AppError::validation("project_id must not be empty"));
     }
     if !project_exists(core_db, project_id).await? {
-        return Err(AppError::not_found(format!(
-            "project {project_id} not found"
-        )));
+        return Err(AppError::missing(&ProjectId::new(project_id)));
     }
     store.put_project_grant(username, project_id, role).await
 }

@@ -150,7 +150,7 @@ pub async fn restore_task(mut sql: impl Sql, id: &TaskKey) -> Result<Task> {
     let target = crate::tasks::resolve::resolve_task_id_any(&mut *conn, id).await?;
     let task = task_by_key(&mut *conn, target.as_str())
         .await?
-        .ok_or_else(|| AppError::not_found(format!("task {target} not found")))?;
+        .ok_or_else(|| AppError::missing(&target))?;
     if task.deleted_at.is_none() {
         return Err(AppError::conflict(format!("task {target} is not deleted")));
     }
@@ -193,9 +193,7 @@ pub async fn move_task(mut sql: impl Sql, id: &TaskKey, project_id: &str) -> Res
             .fetch_optional(&mut *conn)
             .await?;
     let Some((target_id, target_prefix)) = target else {
-        return Err(AppError::not_found(format!(
-            "project {project_id} not found"
-        )));
+        return Err(AppError::missing(&crate::ProjectId::new(project_id)));
     };
     if task.project_id.as_str() == target_id {
         return Ok(task);

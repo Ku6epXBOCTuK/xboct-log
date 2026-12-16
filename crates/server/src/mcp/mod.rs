@@ -128,7 +128,7 @@ impl Backlog {
         let media_dir = self.media_dir();
         let attachment = attachment_by_id(&self.db, scope, &media_dir, id)
             .await?
-            .ok_or_else(|| AppError::not_found(format!("no attachment with the id {id}")))?;
+            .ok_or_else(|| AppError::missing(id))?;
         let contents = read_attachment_file(&self.db, &media_dir, id, scope).await?;
         Ok((attachment, contents))
     }

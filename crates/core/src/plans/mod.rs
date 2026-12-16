@@ -225,7 +225,7 @@ pub async fn require_plan(
     let mut conn = sql.conn().await?;
     let plan = require_plan_id(&mut *conn, id).await?;
     if !plan_visible(&mut conn, scope, &plan.id).await? {
-        return Err(AppError::not_found(format!("plan {id} not found")));
+        return Err(AppError::missing(id));
     }
     Ok(plan)
 }
@@ -239,7 +239,7 @@ async fn require_plan_id(mut sql: impl Sql, id: &PlanId) -> Result<Plan> {
     let mut conn = sql.conn().await?;
     plan_by_id(&mut *conn, id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("plan {id} not found")))
+        .ok_or_else(|| AppError::missing(id))
 }
 
 pub async fn plan_counts(
@@ -316,9 +316,9 @@ pub async fn update_plan(
     let mut conn = sql.conn().await?;
     let current = plan_by_id(&mut *conn, id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("plan {id} not found")))?;
+        .ok_or_else(|| AppError::missing(id))?;
     if current.deleted_at.is_some() {
-        return Err(AppError::not_found(format!("plan {id} not found")));
+        return Err(AppError::missing(id));
     }
     require_version(
         &format!("plan {id}"),

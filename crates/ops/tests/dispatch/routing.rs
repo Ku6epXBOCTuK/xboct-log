@@ -27,7 +27,7 @@ async fn rejects_unknown_operations_and_fields() {
         .await
         .unwrap_err();
     assert_eq!(unknown.kind(), AppErrorKind::NotFound);
-    assert_eq!(unknown.message(), "no operation named tasks_missing");
+    assert_eq!(unknown.message(), "operation tasks_missing not found");
 
     let field = dispatch(&ctx, "tasks_list", json!({ "titel": "rust" }))
         .await

@@ -3,7 +3,7 @@ use std::{borrow::Borrow, cmp::Ordering, fmt};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::AppError;
+use crate::{AppError, MissingEntity};
 
 use super::stable_refs::StableRef;
 
@@ -101,6 +101,28 @@ macro_rules! text_newtype {
 }
 
 text_newtype!(ProjectId);
+text_newtype!(TagName);
+text_newtype!(TaskKey, parse);
+
+const ASSIGNEE_NAME_MAX_LENGTH: usize = 120;
+
+text_newtype!(AssigneeName, parse);
+
+impl MissingEntity for ProjectId {
+    const ENTITY: &'static str = "project";
+}
+
+impl MissingEntity for TagName {
+    const ENTITY: &'static str = "tag";
+}
+
+impl MissingEntity for TaskKey {
+    const ENTITY: &'static str = "task";
+}
+
+impl MissingEntity for AssigneeName {
+    const ENTITY: &'static str = "assignee";
+}
 
 impl ProjectId {
     pub fn generate() -> Self {
@@ -109,13 +131,6 @@ impl ProjectId {
         Self(simple[simple.len() - LENGTH..].to_ascii_uppercase())
     }
 }
-
-text_newtype!(TagName);
-text_newtype!(TaskKey, parse);
-
-const ASSIGNEE_NAME_MAX_LENGTH: usize = 120;
-
-text_newtype!(AssigneeName, parse);
 
 impl AssigneeName {
     pub fn parse(value: &str) -> Result<Self, AppError> {
@@ -136,6 +151,14 @@ impl AssigneeName {
 text_newtype!(DocumentKey);
 text_newtype!(PlanKey);
 text_newtype!(Prefix);
+
+impl MissingEntity for DocumentKey {
+    const ENTITY: &'static str = "document";
+}
+
+impl MissingEntity for PlanKey {
+    const ENTITY: &'static str = "plan";
+}
 
 fn new_uuid_v7() -> String {
     uuid::Uuid::now_v7().to_string()
@@ -317,8 +340,59 @@ uuid_newtype!(DocumentId, "document id");
 uuid_newtype!(PlanId, "plan id");
 uuid_newtype!(PlanNoteId, "plan note id");
 
+impl MissingEntity for TaskUuid {
+    const ENTITY: &'static str = "task";
+}
+
+impl MissingEntity for CommentId {
+    const ENTITY: &'static str = "comment";
+}
+
+impl MissingEntity for AttachmentId {
+    const ENTITY: &'static str = "attachment";
+}
+
+impl MissingEntity for DocumentId {
+    const ENTITY: &'static str = "document";
+}
+
+impl MissingEntity for PlanId {
+    const ENTITY: &'static str = "plan";
+}
+
+impl MissingEntity for PlanNoteId {
+    const ENTITY: &'static str = "plan note";
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedAttachmentId(AttachmentId);
+
+impl DeletedAttachmentId {
+    pub fn new(id: AttachmentId) -> Self {
+        Self(id)
+    }
+}
+
+impl fmt::Display for DeletedAttachmentId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl MissingEntity for DeletedAttachmentId {
+    const ENTITY: &'static str = "deleted attachment";
+}
+
 key_or_uuid!(PlanIdRef, PlanId, PlanKey);
 key_or_uuid!(DocumentIdRef, DocumentId, DocumentKey);
+
+impl MissingEntity for PlanIdRef {
+    const ENTITY: &'static str = "plan";
+}
+
+impl MissingEntity for DocumentIdRef {
+    const ENTITY: &'static str = "document";
+}
 
 fn split_key(value: &str) -> Option<(&str, &str)> {
     let trimmed = value.trim();
@@ -522,6 +596,10 @@ impl std::fmt::Display for ScopeId {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{}", self.0)
     }
+}
+
+impl MissingEntity for ScopeId {
+    const ENTITY: &'static str = "scope";
 }
 
 #[derive(

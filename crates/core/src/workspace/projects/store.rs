@@ -234,7 +234,7 @@ pub async fn project_with_counts(
     let mut conn = sql.conn().await?;
     let project = get_project(&mut *conn, scope, project.id.as_str())
         .await?
-        .ok_or_else(|| AppError::not_found(format!("project {} not found", project.id)))?;
+        .ok_or_else(|| AppError::missing(&project.id))?;
     let task_counts =
         crate::tasks::count_by_status(&mut *conn, scope, Some(project.id.as_str()), false).await?;
     let epic_counts =
@@ -280,7 +280,7 @@ pub async fn project_details(
     let mut conn = sql.conn().await?;
     let project = get_project(&mut *conn, scope, project.id.as_str())
         .await?
-        .ok_or_else(|| AppError::not_found(format!("project {} not found", project.id)))?;
+        .ok_or_else(|| AppError::missing(&project.id))?;
     let task_counts =
         crate::tasks::count_by_status(&mut *conn, scope, Some(project.id.as_str()), false).await?;
     let epic_counts =

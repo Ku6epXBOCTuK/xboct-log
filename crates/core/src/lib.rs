@@ -84,13 +84,16 @@ pub use documents::{
     resolve_document_id, restore_document, unlink_document_from_plan, update_document,
 };
 pub use effects::IntoEffects;
-pub use error::{AppError, AppErrorKind, ConflictReason, ErrorStatus, Result, require_version};
+pub use error::{
+    AppError, AppErrorKind, ConflictReason, ErrorStatus, Missing, MissingEntity, NotFound, Result,
+    require_version,
+};
 pub use events::{ActivitySource, ChangeEvent, Entity, Events, entity_of};
 pub use idempotency::{IdempotencyKey, find_fresh, fingerprint, store};
 pub use ids::{
-    AssigneeName, AttachmentId, CommentId, DocumentId, DocumentIdRef, DocumentKey, PlanId,
-    PlanIdRef, PlanKey, PlanNoteId, Prefix, ProjectId, ScopeId, Seq, TagName, TaskKey, TaskOrd,
-    TaskUuid,
+    AssigneeName, AttachmentId, CommentId, DeletedAttachmentId, DocumentId, DocumentIdRef,
+    DocumentKey, PlanId, PlanIdRef, PlanKey, PlanNoteId, Prefix, ProjectId, ScopeId, Seq, TagName,
+    TaskKey, TaskOrd, TaskUuid,
 };
 pub use media::{
     AttachmentContents, AttachmentFormat, AttachmentKind, attachment_format, read_attachment_file,
@@ -120,7 +123,7 @@ pub use request_log::{
     record_request, search_request_log,
 };
 pub use restore::{
-    RestoreOutcome, SnapshotInfo, inspect_snapshot, resolve_backup, restore_backup,
+    BackupPath, RestoreOutcome, SnapshotInfo, inspect_snapshot, resolve_backup, restore_backup,
     restore_snapshot_offline,
 };
 pub use scheduler::{

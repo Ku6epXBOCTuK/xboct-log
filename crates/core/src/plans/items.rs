@@ -42,7 +42,7 @@ async fn task_uuid(mut sql: impl Sql, key: &TaskKey) -> Result<TaskUuid> {
         .fetch_optional(&mut *conn)
         .await?;
     id.map(|id| TaskUuid::parse(&id))
-        .unwrap_or_else(|| Err(AppError::not_found(format!("task {key} not found"))))
+        .unwrap_or_else(|| Err(AppError::missing(key)))
 }
 
 pub async fn list_plan_items(
@@ -368,7 +368,7 @@ async fn get_plan_note(mut sql: impl Sql, id: &PlanNoteId) -> Result<PlanNote> {
         &mut *conn,
     )
     .await?
-    .ok_or_else(|| AppError::not_found(format!("plan note {id} not found")))
+    .ok_or_else(|| AppError::missing(id))
 }
 
 pub async fn edit_plan_note(
@@ -395,9 +395,9 @@ pub async fn edit_plan_note(
         &mut *conn,
     )
     .await?
-    .ok_or_else(|| AppError::not_found(format!("plan note {id} not found")))?;
+    .ok_or_else(|| AppError::missing(id))?;
     if current.deleted_at.is_some() {
-        return Err(AppError::not_found(format!("plan note {id} not found")));
+        return Err(AppError::missing(id));
     }
     let version = current
         .edited_at
@@ -499,7 +499,7 @@ pub async fn list_plan_note_revisions(
     scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
     let found: Option<String> = qb.build_query_scalar().fetch_optional(&mut *conn).await?;
     if found.is_none() {
-        return Err(AppError::not_found(format!("plan note {id} not found")));
+        return Err(AppError::missing(id));
     }
     let rows = sqlx::query_as::<_, TextRevision>(
         "SELECT id, entity, entity_id, field, body, created_at FROM text_revisions

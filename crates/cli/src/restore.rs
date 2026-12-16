@@ -5,7 +5,7 @@ use std::{
 };
 
 use chrono::{SecondsFormat, Utc};
-use xboct_log_core::{list_backups, restore_snapshot_offline};
+use xboct_log_core::{BackupPath, Missing, list_backups, restore_snapshot_offline};
 
 use crate::{
     args::{APP_NAME, Restore, RestoreAction},
@@ -81,7 +81,7 @@ async fn apply(
 ) -> Result<(), String> {
     let source = absolute(source)?;
     if !source.is_file() {
-        return Err(format!("backup not found: {}", source.display()));
+        return Err(Missing::new(&BackupPath::new(&source)).to_string());
     }
     if let Some(port) = port
         && listening(port).await

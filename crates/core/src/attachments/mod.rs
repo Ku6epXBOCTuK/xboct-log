@@ -7,7 +7,7 @@ use sqlx::FromRow;
 
 use crate::common::now_iso;
 use crate::fetch::fetch_by_id;
-use crate::ids::{AttachmentId, TaskKey};
+use crate::ids::{AttachmentId, DeletedAttachmentId, TaskKey};
 use crate::media::{attachment_format, extension_of, stored_path};
 use crate::{AppError, Result, Sql};
 

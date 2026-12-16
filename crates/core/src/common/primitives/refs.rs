@@ -19,7 +19,7 @@ pub async fn resolve_plan_id(mut sql: impl Sql, id: &PlanIdRef) -> Result<PlanId
             .bind(key.as_str())
             .fetch_optional(&mut *conn)
             .await?
-            .ok_or_else(|| AppError::not_found(format!("plan {key} not found")))?;
+            .ok_or_else(|| AppError::missing(key))?;
             PlanId::parse(&raw)
         }
     }

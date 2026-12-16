@@ -123,9 +123,9 @@ async fn read_stored(
 
     let not_found = || {
         if deleted {
-            crate::AppError::not_found(format!("no deleted attachment with the id {id}"))
+            crate::AppError::missing(&crate::DeletedAttachmentId::new(id.clone()))
         } else {
-            crate::AppError::not_found(format!("no attachment with the id {id}"))
+            crate::AppError::missing(id)
         }
     };
 

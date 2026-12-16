@@ -176,9 +176,7 @@ impl Access {
     }
 
     pub fn require_write(&self, project: &str) -> Result<()> {
-        self.check_write(project, || {
-            AppError::not_found(format!("project {project} not found"))
-        })
+        self.check_write(project, || AppError::missing(&ProjectId::new(project)))
     }
 
     pub fn check_write(&self, project: &str, hidden: impl FnOnce() -> AppError) -> Result<()> {

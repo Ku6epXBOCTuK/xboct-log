@@ -32,10 +32,7 @@ pub struct PreparedTask {
 pub async fn prepare_task(mut sql: impl Sql, input: &NewTask) -> Result<PreparedTask> {
     let mut conn = sql.conn().await?;
     let Some(prefix) = project_prefix(&mut *conn, input.project_id.as_str()).await? else {
-        return Err(AppError::not_found(format!(
-            "project {} not found",
-            input.project_id
-        )));
+        return Err(AppError::missing(&input.project_id));
     };
 
     let status = input.status.unwrap_or(Status::Backlog);

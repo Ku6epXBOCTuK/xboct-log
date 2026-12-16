@@ -79,7 +79,7 @@ pub async fn create_project(mut sql: impl Sql, input: NewProject) -> Result<Proj
 pub async fn update_project(mut sql: impl Sql, id: &str, patch: ProjectPatch) -> Result<Project> {
     let mut conn = sql.conn().await?;
     let Some(current) = project_by_id(&mut conn, id).await? else {
-        return Err(AppError::not_found(format!("project {id} not found")));
+        return Err(AppError::missing(&ProjectId::new(id)));
     };
 
     if patch.archived == Some(true) && id == INBOX_PROJECT_ID {

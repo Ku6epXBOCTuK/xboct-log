@@ -188,11 +188,9 @@ impl<'a> Call<'a> {
         let resolved = xboct_log_core::resolve_task_id(&mut *self, key).await?;
         let project = xboct_log_core::project_of_task(&mut *self, &resolved)
             .await?
-            .ok_or_else(|| AppError::not_found(format!("task {key} not found")))?;
+            .ok_or_else(|| AppError::missing(key))?;
         let access = self.access.clone();
-        access.check_write(project.as_str(), || {
-            AppError::not_found(format!("task {key} not found"))
-        })
+        access.check_write(project.as_str(), || AppError::missing(key))
     }
 
     pub(crate) async fn authorize_task_write_any(
@@ -202,16 +200,14 @@ impl<'a> Call<'a> {
         let resolved = xboct_log_core::resolve_task_id_any(&mut *self, key).await?;
         let project = xboct_log_core::project_of_task(&mut *self, &resolved)
             .await?
-            .ok_or_else(|| AppError::not_found(format!("task {key} not found")))?;
+            .ok_or_else(|| AppError::missing(key))?;
         let access = self.access.clone();
-        access.check_write(project.as_str(), || {
-            AppError::not_found(format!("task {key} not found"))
-        })
+        access.check_write(project.as_str(), || AppError::missing(key))
     }
 
     pub(crate) fn authorize_project_write(&self, project: &str) -> Result<()> {
         self.access.check_write(project, || {
-            AppError::not_found(format!("project {project} not found"))
+            AppError::missing(&xboct_log_core::ProjectId::new(project))
         })
     }
 
@@ -221,11 +217,9 @@ impl<'a> Call<'a> {
     ) -> Result<()> {
         let project = xboct_log_core::project_of_document(&mut *self, id)
             .await?
-            .ok_or_else(|| AppError::not_found(format!("document {id} not found")))?;
+            .ok_or_else(|| AppError::missing(id))?;
         let access = self.access.clone();
-        access.check_write(project.as_str(), || {
-            AppError::not_found(format!("document {id} not found"))
-        })
+        access.check_write(project.as_str(), || AppError::missing(id))
     }
 
     pub(crate) async fn authorize_document_ref(
@@ -244,11 +238,9 @@ impl<'a> Call<'a> {
     ) -> Result<()> {
         let project = xboct_log_core::project_of_comment(&mut *self, id)
             .await?
-            .ok_or_else(|| AppError::not_found(format!("comment {id} not found")))?;
+            .ok_or_else(|| AppError::missing(id))?;
         let access = self.access.clone();
-        access.check_write(project.as_str(), || {
-            AppError::not_found(format!("comment {id} not found"))
-        })
+        access.check_write(project.as_str(), || AppError::missing(id))
     }
 
     pub(crate) async fn authorize_attachment_write(
@@ -257,11 +249,9 @@ impl<'a> Call<'a> {
     ) -> Result<()> {
         let project = xboct_log_core::project_of_attachment(&mut *self, id)
             .await?
-            .ok_or_else(|| AppError::not_found(format!("no attachment with the id {id}")))?;
+            .ok_or_else(|| AppError::missing(id))?;
         let access = self.access.clone();
-        access.check_write(project.as_str(), || {
-            AppError::not_found(format!("no attachment with the id {id}"))
-        })
+        access.check_write(project.as_str(), || AppError::missing(id))
     }
 
     pub(crate) async fn authorize_scope_write(
@@ -270,11 +260,9 @@ impl<'a> Call<'a> {
     ) -> Result<()> {
         let project = xboct_log_core::project_of_scope(&mut *self, id)
             .await?
-            .ok_or_else(|| AppError::not_found(format!("scope {id} not found")))?;
+            .ok_or_else(|| AppError::missing(&id))?;
         let access = self.access.clone();
-        access.check_write(project.as_str(), || {
-            AppError::not_found(format!("scope {id} not found"))
-        })
+        access.check_write(project.as_str(), || AppError::missing(&id))
     }
 
     pub fn tx(&mut self) -> Result<&mut Tx> {

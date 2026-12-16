@@ -421,7 +421,7 @@ pub async fn resolve_document_id(
         DocumentIdRef::Key(key) => {
             let document = get_document_by_key(&mut sql, scope, key)
                 .await?
-                .ok_or_else(|| AppError::not_found(format!("document {key} not found")))?;
+                .ok_or_else(|| AppError::missing(key))?;
             Ok(document.id)
         }
     }
@@ -434,7 +434,7 @@ pub async fn require_document(
 ) -> Result<Document> {
     let document = get_document(&mut sql, scope, id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("document {id} not found")))?;
+        .ok_or_else(|| AppError::missing(id))?;
     Ok(document)
 }
 
@@ -444,7 +444,7 @@ pub(crate) async fn require_document_unscoped(
 ) -> Result<Document> {
     let document = get_document_unscoped(&mut sql, id)
         .await?
-        .ok_or_else(|| AppError::not_found(format!("document {id} not found")))?;
+        .ok_or_else(|| AppError::missing(id))?;
     Ok(document)
 }
 

@@ -254,10 +254,10 @@ pub async fn add_link_in_tx(
     report_key: &TaskKey,
 ) -> Result<LinkOutcome> {
     let Some(source_uuid) = task_uuid(conn, source_key).await? else {
-        return Err(AppError::not_found(format!("task {source_key} not found")));
+        return Err(AppError::missing(source_key));
     };
     let Some(target_uuid) = task_uuid(conn, target_key).await? else {
-        return Err(AppError::not_found(format!("task {target_key} not found")));
+        return Err(AppError::missing(target_key));
     };
     if source_uuid == target_uuid {
         return Err(AppError::validation(format!(
