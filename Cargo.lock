@@ -2871,6 +2871,7 @@ dependencies = [
 name = "xboct-log-core"
 version = "0.25.1"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "icu_casemap",
  "icu_locale_core",

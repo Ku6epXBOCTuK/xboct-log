@@ -7,9 +7,7 @@ use crate::attachments::add_attachment_tx;
 use crate::common::{NumberSequence, allocate_number_tx};
 use crate::media::MediaStore;
 use crate::tasks::links::{add_link_in_tx, add_link_tx, link_fields_tx};
-use crate::{
-    LinkType, MAX_ATTACHMENT_SIZE, Seq, Tx, WriteTarget, attachment_format, linkify_stable_refs,
-};
+use crate::{LinkType, Seq, Tx, WriteTarget, linkify_stable_refs};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PreparedTask {
@@ -202,28 +200,8 @@ async fn insert_prepared(
 
 async fn create_task_tx(tx: &mut Tx, media: &MediaStore, input: NewTask) -> Result<Created> {
     let task = prepare_task(&mut *tx, &input).await?;
-    let mut files = Vec::with_capacity(input.attachments.len());
-    for file in &input.attachments {
-        if attachment_format(&file.filename).is_none() {
-            return Err(AppError::validation(format!(
-                "the file type of {} is not supported",
-                file.filename
-            )));
-        }
-        let data = file.data();
-        if data.is_empty() {
-            return Err(AppError::validation("the file is empty"));
-        }
-        if data.len() as u64 > MAX_ATTACHMENT_SIZE {
-            return Err(AppError::validation(
-                "the file is too large, the limit is 20 MB",
-            ));
-        }
-        files.push((file.filename.clone(), data));
-    }
-
     let now = now_iso();
-    let mut created = insert_prepared(&mut *tx, &task, &now, files.len()).await?;
+    let mut created = insert_prepared(&mut *tx, &task, &now, input.attachments.len()).await?;
     let child_id: String = sqlx::query_scalar(
         "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
@@ -274,8 +252,15 @@ async fn create_task_tx(tx: &mut Tx, media: &MediaStore, input: NewTask) -> Resu
         created.links.push(link.clone());
     }
 
-    for (name, data) in files {
-        let item = add_attachment_tx(tx, media, created.task.id.as_str(), &name, &data).await?;
+    for file in &input.attachments {
+        let item = add_attachment_tx(
+            tx,
+            media,
+            created.task.id.as_str(),
+            file.attachment_name(),
+            file.attachment_data(),
+        )
+        .await?;
         created.attachments.push(item);
     }
 

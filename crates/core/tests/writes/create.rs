@@ -729,6 +729,48 @@ fn rejects_bad_attachment_data_at_the_boundary() {
 }
 
 #[test]
+fn rejects_non_canonical_attachment_base64() {
+    for invalid in ["A=", "cGFyaXR5=", "cGFyaXR5==", "YR==", "aGVs bG8="] {
+        let error = serde_json::from_value::<NewTask>(json!({
+            "project_id": "log",
+            "title": "Bad file",
+            "attachments": [{"filename": "note.txt", "content_base64": invalid}]
+        }))
+        .expect_err("non-canonical base64");
+        assert!(
+            error.to_string().contains("not valid base64"),
+            "{invalid}: {error}"
+        );
+
+        let error = xboct_log_core::NewTaskAttachment::from_base64("note.txt", invalid)
+            .expect_err("non-canonical base64");
+        assert!(
+            error.message().contains("not valid base64"),
+            "{invalid}: {error}"
+        );
+    }
+}
+
+#[test]
+fn builds_a_validated_attachment_programmatically() {
+    let attachment =
+        xboct_log_core::NewTaskAttachment::from_base64("note.txt", "aGVsbG8=").expect("attachment");
+    assert_eq!(attachment.filename(), "note.txt");
+    assert_eq!(attachment.data(), b"hello");
+
+    let error = xboct_log_core::NewTaskAttachment::from_base64("binary.exe", "aGVsbG8=")
+        .expect_err("unsupported type");
+    assert_eq!(
+        error.message(),
+        "the file type of binary.exe is not supported"
+    );
+
+    let error =
+        xboct_log_core::NewTaskAttachment::from_base64("note.txt", "").expect_err("empty content");
+    assert_eq!(error.message(), "the file is empty");
+}
+
+#[test]
 fn link_mutation_keeps_the_create_link_shape() {
     let link: xboct_log_core::LinkMutation = serde_json::from_value(json!({
         "field": "relates_to",

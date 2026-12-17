@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 
+use crate::attachments::{AttachmentData, AttachmentName};
 use crate::ids::{AssigneeName, CommentId, ProjectId, ScopeId, TagName, TaskKey, TaskUuid};
 use crate::{AppError, Overlay, PatchField, Result, Sql};
 
@@ -131,60 +132,43 @@ pub struct NewTask {
     pub links: Vec<LinkMutation>,
 }
 
-fn deserialize_attachment_name<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = String::deserialize(deserializer)?;
-    if crate::attachment_format(&value).is_none() {
-        return Err(serde::de::Error::custom(format!(
-            "the file type of {value} is not supported"
-        )));
-    }
-    Ok(value)
-}
-
-fn deserialize_attachment_data<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = String::deserialize(deserializer)?;
-    let cleaned: String = value
-        .chars()
-        .filter(|character| !character.is_whitespace())
-        .collect();
-    let data = crate::attachments::decode_base64(&cleaned)
-        .ok_or_else(|| serde::de::Error::custom("the content is not valid base64"))?;
-    if data.is_empty() {
-        return Err(serde::de::Error::custom("the file is empty"));
-    }
-    if data.len() as u64 > crate::MAX_ATTACHMENT_SIZE {
-        return Err(serde::de::Error::custom(
-            "the file is too large, the limit is 20 MB",
-        ));
-    }
-    Ok(value)
-}
-
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewTaskAttachment {
-    #[schemars(description = "File name. Its extension decides the attachment type.")]
-    #[serde(deserialize_with = "deserialize_attachment_name")]
-    pub filename: String,
-    #[schemars(description = "Base64-encoded file content, at most 20 MB after decoding.")]
-    #[serde(deserialize_with = "deserialize_attachment_data")]
-    pub content_base64: String,
+    #[schemars(
+        with = "String",
+        description = "File name. Its extension decides the attachment type."
+    )]
+    filename: AttachmentName,
+    #[schemars(
+        with = "String",
+        description = "Base64-encoded file content, at most 20 MB after decoding."
+    )]
+    content_base64: AttachmentData,
 }
 
 impl NewTaskAttachment {
-    pub fn data(&self) -> Vec<u8> {
-        let cleaned: String = self
-            .content_base64
-            .chars()
-            .filter(|character| !character.is_whitespace())
-            .collect();
-        crate::attachments::decode_base64(&cleaned).unwrap_or_default()
+    pub fn from_base64(filename: impl AsRef<str>, content_base64: impl AsRef<str>) -> Result<Self> {
+        Ok(Self {
+            filename: AttachmentName::parse(filename.as_ref())?,
+            content_base64: AttachmentData::from_base64(content_base64.as_ref())?,
+        })
+    }
+
+    pub fn filename(&self) -> &str {
+        self.filename.as_str()
+    }
+
+    pub fn data(&self) -> &[u8] {
+        self.content_base64.as_bytes()
+    }
+
+    pub(crate) fn attachment_name(&self) -> &AttachmentName {
+        &self.filename
+    }
+
+    pub(crate) fn attachment_data(&self) -> &AttachmentData {
+        &self.content_base64
     }
 }
 

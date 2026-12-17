@@ -8,7 +8,7 @@ use sqlx::FromRow;
 use crate::common::now_iso;
 use crate::fetch::fetch_by_id;
 use crate::ids::{AttachmentId, DeletedAttachmentId, TaskKey};
-use crate::media::{MediaStore, attachment_format, extension_of};
+use crate::media::{MediaStore, extension_of};
 use crate::{AppError, Result, Sql};
 
 pub const MAX_ATTACHMENT_SIZE: u64 = 20 * 1024 * 1024;
@@ -121,9 +121,11 @@ async fn with_missing(media: &MediaStore, rows: Vec<Row>) -> Result<Vec<Attachme
     Ok(items)
 }
 
+mod input;
 mod lifecycle;
 mod read;
 mod write;
+pub(crate) use input::{AttachmentData, AttachmentName};
 pub use lifecycle::{
     copy_attachment, delete_attachment, move_attachment, purge_attachment, restore_attachment,
 };
@@ -132,7 +134,6 @@ pub use read::{
     verify_attachments,
 };
 pub(crate) use write::add_attachment_tx;
-pub(crate) use write::decode_base64;
 #[cfg(test)]
 pub(crate) use write::safe_name;
 pub use write::{add_attachment, add_attachment_from_base64, add_attachment_from_path};

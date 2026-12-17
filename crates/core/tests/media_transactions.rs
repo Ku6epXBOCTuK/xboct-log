@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use xboct_log_core::{
-    AppError, AttachmentId, Created, Db, MediaStore, NewTask, Tx, copy_attachment, create_task,
-    delete_attachment, purge_attachment,
+    AppError, AttachmentId, Created, Db, MediaStore, NewTask, Tx, add_attachment_from_base64,
+    copy_attachment, create_task, delete_attachment, purge_attachment,
 };
 
 fn new_task(value: Value) -> NewTask {
@@ -78,6 +78,36 @@ async fn create_one(
         return Err(AppError::validation("fail after attachment write"));
     }
     Ok(created)
+}
+
+#[tokio::test]
+async fn base64_attachment_requires_canonical_encoding() {
+    let (db, media) = setup("strict-base64").await;
+    let task = create_task(
+        &db,
+        &media,
+        new_task(json!({"project_id": "log", "title": "Strict base64"})),
+    )
+    .await
+    .expect("task");
+
+    for content in ["A=", "cGFyaXR5=", "cGFyaXR5==", "YR==", "aGVs bG8="] {
+        let error =
+            add_attachment_from_base64(&db, &media, task.task.id.as_str(), "note.txt", content)
+                .await
+                .expect_err("non-canonical base64");
+        assert_eq!(
+            error.message(),
+            "the content is not valid base64",
+            "{content}"
+        );
+    }
+
+    let created =
+        add_attachment_from_base64(&db, &media, task.task.id.as_str(), "note.txt", "aGVsbG8=")
+            .await
+            .expect("attachment");
+    assert_eq!(created.size, 5);
 }
 
 #[tokio::test]
