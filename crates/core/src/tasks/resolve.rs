@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::common::stable_refs::StableRef;
-use crate::ids::{ProjectId, ScopeId, TaskKey, fold_task_key_case};
+use crate::ids::{ProjectId, ScopeId, TaskKey, fold_task_key_case, parse_reference_number};
 use crate::{AppError, MissingEntity, PatchField, Result, Sql, find_scope_by_name};
 
 struct EpicRef<'a>(&'a str);
@@ -40,8 +40,8 @@ async fn near_task_keys(mut sql: impl Sql, project_id: &str, number: i64) -> Res
          ORDER BY ABS(t.number - ?) LIMIT 3",
     )
     .bind(project_id)
-    .bind(number - 3)
-    .bind(number + 3)
+    .bind(number.saturating_sub(3))
+    .bind(number.saturating_add(3))
     .bind(number)
     .fetch_all(&mut *conn)
     .await?;
@@ -84,7 +84,7 @@ async fn hint_for_full_id(mut sql: impl Sql, id: &str) -> Result<Option<String>>
     if !is_bare_number(number) {
         return Ok(None);
     }
-    let Ok(number) = number.parse::<i64>() else {
+    let Some(number) = parse_reference_number(number) else {
         return Ok(None);
     };
     let Some((project_id, _)) = project_prefix(&mut *conn, prefix).await? else {
@@ -100,7 +100,7 @@ async fn hint_for_full_id(mut sql: impl Sql, id: &str) -> Result<Option<String>>
             known.join(", ")
         )));
     };
-    let keys = near_task_keys(&mut *conn, &project_id, number).await?;
+    let keys = near_task_keys(&mut *conn, &project_id, number.get()).await?;
     if keys.is_empty() {
         return Ok(None);
     }

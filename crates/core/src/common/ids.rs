@@ -1,11 +1,9 @@
-use std::{borrow::Borrow, cmp::Ordering, fmt};
+use std::{borrow::Borrow, cmp::Ordering, fmt, num::NonZeroI64};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{AppError, MissingEntity};
-
-use super::stable_refs::StableRef;
 
 macro_rules! text_newtype_base {
     ($name:ident) => {
@@ -403,6 +401,175 @@ fn split_key(value: &str) -> Option<(&str, &str)> {
     Some((prefix, number))
 }
 
+pub(crate) fn parse_reference_number(value: &str) -> Option<NonZeroI64> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse::<i64>().ok().and_then(NonZeroI64::new)
+}
+
+fn parse_project_id(value: &str) -> Option<ProjectId> {
+    let valid = (value.len() == 8 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        || value.eq_ignore_ascii_case("inbox");
+    valid.then(|| ProjectId::new(value.to_owned()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RefKind {
+    Task,
+    Document,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HumanRef {
+    kind: RefKind,
+    prefix: Prefix,
+    number: NonZeroI64,
+}
+
+impl HumanRef {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        let trimmed = value.trim();
+        let (head, number) = trimmed.rsplit_once('-')?;
+        let number = parse_reference_number(number)?;
+        let (prefix, kind) = match head.rsplit_once('-') {
+            Some((prefix, marker)) if marker.eq_ignore_ascii_case(DocumentKey::MARKER) => {
+                (prefix, RefKind::Document)
+            }
+            Some(_) | None => (head, RefKind::Task),
+        };
+        if prefix != prefix.trim() {
+            return None;
+        }
+        let prefix = Prefix::parse(prefix).ok()?;
+        Some(Self {
+            kind,
+            prefix,
+            number,
+        })
+    }
+
+    pub(crate) fn kind(&self) -> RefKind {
+        self.kind
+    }
+
+    pub(crate) fn prefix(&self) -> &Prefix {
+        &self.prefix
+    }
+
+    pub(crate) fn number(&self) -> NonZeroI64 {
+        self.number
+    }
+
+    fn into_key(self) -> String {
+        match self.kind {
+            RefKind::Task => format!("{}-{}", self.prefix, self.number),
+            RefKind::Document => format!("{}-{}-{}", self.prefix, DocumentKey::MARKER, self.number),
+        }
+    }
+}
+
+const STABLE_SCHEME: &str = "xboctlog";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StableTarget {
+    project_id: ProjectId,
+    number: NonZeroI64,
+}
+
+impl StableTarget {
+    pub(crate) fn new(project_id: ProjectId, number: NonZeroI64) -> Self {
+        Self { project_id, number }
+    }
+
+    pub fn project_id(&self) -> &ProjectId {
+        &self.project_id
+    }
+
+    pub fn number(&self) -> NonZeroI64 {
+        self.number
+    }
+
+    pub fn task_id(&self) -> String {
+        format!("{}-{}", self.project_id, self.number)
+    }
+
+    pub fn document_id(&self) -> String {
+        format!(
+            "{}-{}-{}",
+            self.project_id,
+            DocumentKey::MARKER,
+            self.number
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StableRef {
+    Task(StableTarget),
+    Document(StableTarget),
+}
+
+impl StableRef {
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::parse_uri(value).or_else(|| Self::parse_id(value))
+    }
+
+    fn parse_uri(value: &str) -> Option<Self> {
+        let (scheme, rest) = value.trim().split_once("://")?;
+        if !scheme.eq_ignore_ascii_case(STABLE_SCHEME) {
+            return None;
+        }
+        let (kind, rest) = rest.split_once('/')?;
+        let (project_id, number) = rest.rsplit_once('/')?;
+        let target = StableTarget {
+            project_id: parse_project_id(project_id)?,
+            number: parse_reference_number(number)?,
+        };
+        if kind.eq_ignore_ascii_case("task") {
+            Some(Self::Task(target))
+        } else if kind.eq_ignore_ascii_case("document") {
+            Some(Self::Document(target))
+        } else {
+            None
+        }
+    }
+
+    fn parse_id(value: &str) -> Option<Self> {
+        let (head, number) = value.trim().rsplit_once('-')?;
+        let number = parse_reference_number(number)?;
+        let (project_id, document) = match head.rsplit_once('-') {
+            Some((project_id, marker)) if marker.eq_ignore_ascii_case(DocumentKey::MARKER) => {
+                (project_id, true)
+            }
+            Some(_) => return None,
+            None => (head, false),
+        };
+        let project_id = parse_project_id(project_id)?;
+        let target = StableTarget::new(project_id, number);
+        Some(if document {
+            Self::Document(target)
+        } else {
+            Self::Task(target)
+        })
+    }
+
+    pub fn uri(&self) -> String {
+        match self {
+            Self::Task(target) => {
+                format!(
+                    "{STABLE_SCHEME}://task/{}/{}",
+                    target.project_id, target.number
+                )
+            }
+            Self::Document(target) => format!(
+                "{STABLE_SCHEME}://document/{}/{}",
+                target.project_id, target.number
+            ),
+        }
+    }
+}
+
 pub(crate) fn fold_task_key_case(value: &str) -> String {
     match split_key(value) {
         Some((prefix, number)) => format!("{}-{number}", prefix.to_ascii_uppercase()),
@@ -410,36 +577,16 @@ pub(crate) fn fold_task_key_case(value: &str) -> String {
     }
 }
 
-fn parse_prefixed_key(value: &str) -> Result<String, AppError> {
-    let Some((prefix, number)) = split_key(value) else {
-        return Err(bare_key());
-    };
-    if !prefix
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        || !prefix
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        || !prefix
-            .as_bytes()
-            .last()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        || prefix
-            .split('-')
-            .any(|part| part.eq_ignore_ascii_case(DocumentKey::MARKER))
-    {
-        return Err(bare_key());
-    }
-    Ok(format!("{}-{}", prefix.to_ascii_uppercase(), number))
-}
-
 impl TaskKey {
     pub fn parse(value: &str) -> Result<Self, AppError> {
         if let Some(StableRef::Task(target)) = StableRef::parse(value) {
             return Ok(Self(target.task_id()));
         }
-        Ok(Self(parse_prefixed_key(value)?))
+        let reference = HumanRef::parse(value).ok_or_else(bare_key)?;
+        if reference.kind() != RefKind::Task {
+            return Err(bare_key());
+        }
+        Ok(Self(reference.into_key()))
     }
 }
 
@@ -492,21 +639,11 @@ impl DocumentKey {
                 "Use the document id 'PREFIX-DOC-NUMBER' (e.g. 'BRUL-DOC-1'); '{trimmed}' is not a document id."
             ))
         };
-        let (prefix_and_marker, number) = trimmed.rsplit_once('-').ok_or_else(invalid)?;
-        let (prefix, marker) = prefix_and_marker.rsplit_once('-').ok_or_else(invalid)?;
-        if !marker.eq_ignore_ascii_case(Self::MARKER)
-            || number.is_empty()
-            || !number.bytes().all(|byte| byte.is_ascii_digit())
-        {
-            return Err(invalid());
-        }
-        let prefix = Prefix::parse(prefix)?;
-        Ok(Self(format!(
-            "{}-{}-{}",
-            prefix.as_str(),
-            Self::MARKER,
-            number
-        )))
+        let reference = match HumanRef::parse(trimmed) {
+            Some(reference) if reference.kind() == RefKind::Document => reference,
+            _ => return Err(invalid()),
+        };
+        Ok(Self(reference.into_key()))
     }
 }
 
@@ -514,13 +651,14 @@ impl PlanKey {
     pub const PREFIX: &'static str = "PL";
 
     pub fn parse(value: &str) -> Result<Self, AppError> {
-        let key = parse_prefixed_key(value)?;
-        match key.split_once('-') {
-            Some((prefix, _)) if prefix == Self::PREFIX => Ok(Self(key)),
-            _ => Err(AppError::validation(format!(
+        let reference = HumanRef::parse(value).ok_or_else(bare_key)?;
+        if reference.kind() != RefKind::Task || reference.prefix().as_str() != Self::PREFIX {
+            let key = reference.into_key();
+            return Err(AppError::validation(format!(
                 "Use the plan id 'PL-NUMBER' (e.g. 'PL-1'); '{key}' is not a plan id."
-            ))),
+            )));
         }
+        Ok(Self(reference.into_key()))
     }
 
     pub fn number(&self) -> Result<i64, AppError> {
@@ -528,9 +666,11 @@ impl PlanKey {
             .0
             .split_once('-')
             .ok_or_else(|| AppError::validation("a plan id must have a number"))?;
-        number.parse::<i64>().map_err(|_| {
-            AppError::validation(format!("the plan number in '{}' is too large", self.0))
-        })
+        parse_reference_number(number)
+            .map(NonZeroI64::get)
+            .ok_or_else(|| {
+                AppError::validation(format!("the plan number in '{}' is too large", self.0))
+            })
     }
 }
 
@@ -543,12 +683,18 @@ fn bare_key() -> AppError {
 impl Prefix {
     pub fn parse(value: &str) -> Result<Self, AppError> {
         let normalized = value.trim().to_ascii_uppercase();
-        let (base, suffix) = normalized.split_once("-ARCH").unwrap_or((&normalized, ""));
+        let (base, suffix) = match normalized.split_once("-ARCH") {
+            Some((base, suffix)) => (base, Some(suffix)),
+            None => (normalized.as_str(), None),
+        };
         let valid_base = !base.is_empty()
             && base.len() <= 6
             && base.bytes().all(|byte| byte.is_ascii_alphanumeric());
-        let valid_suffix = suffix.is_empty()
-            || (!suffix.starts_with('0') && suffix.bytes().all(|byte| byte.is_ascii_digit()));
+        let valid_suffix = suffix.is_none_or(|suffix| {
+            !suffix.is_empty()
+                && !suffix.starts_with('0')
+                && suffix.bytes().all(|byte| byte.is_ascii_digit())
+        });
         if !valid_base || !valid_suffix {
             return Err(AppError::validation(
                 "prefix must be 1-6 uppercase letters or digits, optionally followed by -ARCHn",
@@ -637,11 +783,14 @@ mod tests {
     #[test]
     fn parses_task_keys() {
         assert_eq!(TaskKey::parse("log-82").unwrap().as_str(), "LOG-82");
+        assert_eq!(TaskKey::parse("LOG-01").unwrap().as_str(), "LOG-1");
         assert_eq!(
             TaskKey::parse("twivil-arch1-7").unwrap().as_str(),
             "TWIVIL-ARCH1-7"
         );
         assert!(TaskKey::parse("82").is_err());
+        assert!(TaskKey::parse("LOG-0").is_err());
+        assert!(TaskKey::parse("LOG-99999999999999999999").is_err());
         assert!(TaskKey::parse("LOG-").is_err());
         assert!(TaskKey::parse("LOG-x").is_err());
         assert!(TaskKey::parse("log -1").is_err());
@@ -676,6 +825,12 @@ mod tests {
             DocumentKey::parse("twivil-arch1-doc-7").unwrap().as_str(),
             "TWIVIL-ARCH1-DOC-7"
         );
+        assert_eq!(
+            DocumentKey::parse("brul-doc-01").unwrap().as_str(),
+            "BRUL-DOC-1"
+        );
+        assert!(DocumentKey::parse("BRUL-DOC-0").is_err());
+        assert!(DocumentKey::parse("BRUL-DOC-99999999999999999999").is_err());
         assert!(DocumentKey::parse("BRUL-DOC-1-2").is_err());
         assert!(DocumentKey::parse("BRUL-NOTE-1").is_err());
         assert!(DocumentKey::parse("BRUL-DOC-x").is_err());
@@ -703,6 +858,7 @@ mod tests {
             "TWIVIL-ARCH1"
         );
         assert!(Prefix::parse("toolong").is_err());
+        assert!(Prefix::parse("TWIVIL-ARCH").is_err());
         assert!(Prefix::parse("TWIVIL-ARCH0").is_err());
         assert!(Prefix::parse("TWIVIL-ARCH1-ARCH2").is_err());
     }

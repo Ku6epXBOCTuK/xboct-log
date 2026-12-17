@@ -1,8 +1,9 @@
 use serde_json::json;
 use xboct_log_core::{
-    Db, DocumentIdRef, DocumentKey, DocumentKind, NewProject, NewTask, ProjectPatch, TaskKey,
-    create_document, create_project, create_task, get_project, resolve_document_id,
-    resolve_task_id, update_project,
+    Db, DocumentIdRef, DocumentKey, DocumentKind, DocumentPatch, NewProject, NewTask, PlanStatus,
+    ProjectPatch, TaskKey, TaskPatch, add_comment, add_plan_items, add_plan_note, create_document,
+    create_plan, create_project, create_task, get_project, resolve_document_id, resolve_task_id,
+    resolve_task_id_str, update_document, update_project, update_task,
 };
 
 async fn database() -> Db {
@@ -71,6 +72,127 @@ async fn generated_key_stays_stable_and_slug_follows_the_name() {
             .await
             .expect("task key");
     assert_eq!(after, "TWIVIL-1");
+}
+
+#[tokio::test]
+async fn saves_long_reference_numbers_as_text() {
+    let db = database().await;
+    let created = create_project(&db, project("Long refs", "LOG"))
+        .await
+        .expect("create project");
+    let long = "LOG-99999999999999999999";
+    let task_uri = format!("xboctlog://task/{}/1", created.id.as_str());
+    let document_uri = format!("xboctlog://document/{}/1", created.id.as_str());
+
+    let first = create_task(
+        &db,
+        std::path::Path::new(""),
+        serde_json::from_value::<NewTask>(
+            json!({"project_id": created.id.as_str(), "title": "One"}),
+        )
+        .expect("task"),
+    )
+    .await
+    .expect("create first task");
+    let second = create_task(
+        &db,
+        std::path::Path::new(""),
+        serde_json::from_value::<NewTask>(json!({
+            "project_id": created.id.as_str(),
+            "title": "Two",
+            "description": format!("see {long} and LOG-1")
+        }))
+        .expect("task"),
+    )
+    .await
+    .expect("create second task");
+    assert_eq!(
+        second.task.description.as_deref(),
+        Some(format!("see {long} and [LOG-1]({task_uri})").as_str())
+    );
+
+    let updated = update_task(
+        &db,
+        &second.task.id,
+        TaskPatch {
+            description: Some(format!("edit {long} LOG-1")),
+            ..TaskPatch::default()
+        },
+    )
+    .await
+    .expect("update task");
+    assert_eq!(
+        updated.task.description.as_deref(),
+        Some(format!("edit {long} [LOG-1]({task_uri})").as_str())
+    );
+
+    let first_doc = create_document(
+        &db,
+        created.id.as_str(),
+        DocumentKind::Adr,
+        "First",
+        "",
+        None,
+    )
+    .await
+    .expect("create first document");
+    let second_doc = create_document(
+        &db,
+        created.id.as_str(),
+        DocumentKind::Adr,
+        "Second",
+        &format!("{long} log-doc-1"),
+        None,
+    )
+    .await
+    .expect("create second document");
+    assert_eq!(
+        second_doc.body,
+        format!("{long} [log-doc-1]({document_uri})")
+    );
+    let updated_doc = update_document(
+        &db,
+        &first_doc.id,
+        &DocumentPatch {
+            body: Some(format!("updated {long} LOG-DOC-1")),
+            ..DocumentPatch::default()
+        },
+        None,
+    )
+    .await
+    .expect("update document");
+    assert_eq!(
+        updated_doc.body,
+        format!("updated {long} [LOG-DOC-1]({document_uri})")
+    );
+
+    let comment = add_comment(&db, &first.task.id, &format!("comment {long} LOG-1"))
+        .await
+        .expect("comment");
+    assert_eq!(comment.body, format!("comment {long} [LOG-1]({task_uri})"));
+
+    let plan = create_plan(
+        &db,
+        "Plan",
+        &format!("plan {long} LOG-1"),
+        PlanStatus::Active,
+    )
+    .await
+    .expect("plan");
+    assert_eq!(plan.description, format!("plan {long} [LOG-1]({task_uri})"));
+    add_plan_items(&db, &plan.id, std::slice::from_ref(&first.task.id))
+        .await
+        .expect("plan item");
+    let note = add_plan_note(&db, &plan.id, &first.task.id, &format!("note {long} LOG-1"))
+        .await
+        .expect("plan note");
+    assert_eq!(note.body, format!("note {long} [LOG-1]({task_uri})"));
+
+    assert!(
+        resolve_task_id_str(&db, "LOG-9223372036854775807")
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]

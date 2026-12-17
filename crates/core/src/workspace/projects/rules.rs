@@ -3,14 +3,8 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::{ARCHIVE_SEGMENT, PROJECT_ID_MAX_LENGTH, REPO_MAX_LENGTH, RESERVED_PROJECT_PREFIXES};
+use crate::ids::Prefix;
 use crate::{AppError, Result};
-
-fn prefix_pattern() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| {
-        Regex::new(r"^[A-Z0-9]{1,6}(?:-ARCH[1-9][0-9]*)?$").expect("a valid prefix pattern")
-    })
-}
 
 fn repo_host_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
@@ -47,13 +41,13 @@ pub fn project_prefix_error(prefix: &str) -> Option<String> {
     if prefix.is_empty() {
         return Some("Project prefix is required".to_string());
     }
-    if !prefix_pattern().is_match(prefix) {
+    let normalized = normalize_prefix(prefix);
+    if prefix != normalized || Prefix::parse(&normalized).is_err() {
         return Some(
             "Project prefix must be 1-6 uppercase letters or digits, optionally followed by -ARCHn"
                 .to_string(),
         );
     }
-    let normalized = normalize_prefix(prefix);
     if normalized.contains(&format!("-{ARCHIVE_SEGMENT}")) {
         return Some(format!(
             "Project prefix {normalized} is reserved for archived projects"
