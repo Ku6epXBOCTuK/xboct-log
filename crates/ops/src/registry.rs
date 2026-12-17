@@ -213,6 +213,10 @@ pub fn has_operation(name: &str) -> bool {
     operation(name).is_some()
 }
 
+pub fn is_command(name: &str) -> bool {
+    operation(name).is_some_and(|op| op.info.kind == crate::Kind::Command)
+}
+
 pub async fn dispatch(ctx: &Ctx, name: &str, input: Value) -> Result<Value> {
     let Some(op) = OPERATIONS.iter().find(|op| op.name == name) else {
         return Err(AppError::missing(&OperationName(name)));

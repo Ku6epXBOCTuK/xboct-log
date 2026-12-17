@@ -18,7 +18,9 @@ generated Rust output. Tool counts, test scenarios and work status live in
   one transaction per command and passes it to `core` through `Sql`; state,
   activity and idempotency receipts commit together. Queries use a pooled
   connection. Backups, the request log and change events stay outside the
-  transaction.
+  transaction. The MCP layer runs auto-backup before a command, so the snapshot
+  shows the state before the change. A backup failure rejects the command before
+  any change.
 - `unsafe` is allowed only in `core::db::ulower`. Other crates use
   `#![forbid(unsafe_code)]`.
 - The SPA has no hand-written DTOs or API paths. OpenAPI publishes schema data

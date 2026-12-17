@@ -20,9 +20,12 @@ use xboct_log_core::{
     APP_NAME, Access, ActivitySource, AppError, Attachment, AttachmentContents, AttachmentId,
     AutoBackup, Config, Db, Document, DocumentIdRef, Events, ReadScope, RequestLogRecord,
     RequestMeta, RequestOutcome, attachment_by_id, attachment_format, list_all_attachments,
-    list_documents, read_attachment_file, record_request, require_document, resolve_document_id,
+    list_documents, maybe_auto_backup, read_attachment_file, record_request, require_document,
+    resolve_document_id,
 };
-use xboct_log_ops::{Ctx, Kind, OpInfo, OpScope, dispatch, metadata, schema_of, tool_schema};
+use xboct_log_ops::{
+    Ctx, Kind, OpInfo, OpScope, dispatch, is_command, metadata, schema_of, tool_schema,
+};
 
 use crate::mcp_text;
 
@@ -96,16 +99,25 @@ impl Backlog {
     }
 
     fn context(&self, meta: RequestMeta, access: Access) -> Ctx {
-        Ctx {
-            auto_backup: self.auto_backup.clone(),
-            ..Ctx::new(
-                self.db.clone(),
-                self.events.clone(),
-                self.config.clone(),
-                access,
-                meta,
-            )
-        }
+        Ctx::new(
+            self.db.clone(),
+            self.events.clone(),
+            self.config.clone(),
+            access,
+            meta,
+        )
+    }
+
+    async fn run_auto_backup(&self) -> xboct_log_core::Result<()> {
+        maybe_auto_backup(
+            &self.db,
+            &self.config.backup_dir,
+            &self.config.backup,
+            &self.auto_backup,
+            Local::now(),
+        )
+        .await
+        .map(|_| ())
     }
 
     fn media_dir(&self) -> std::path::PathBuf {

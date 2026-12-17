@@ -66,6 +66,11 @@ impl Backlog {
         access: Access,
     ) -> (String, Value, CallToolResult) {
         let scope = access.read_scope();
+        if is_command(name)
+            && let Err(error) = self.run_auto_backup().await
+        {
+            return (name.to_string(), arguments, failure(&error));
+        }
         let ctx = self.context(meta.clone(), access);
         let result = if name == "attachments_read" {
             self.call_attachments_read(&arguments, &scope).await

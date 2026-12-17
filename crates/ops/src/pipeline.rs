@@ -1,9 +1,6 @@
 use chrono::Local;
 use serde_json::Value;
-use xboct_log_core::{
-    ActivitySource, AppError, CommandOutcome, Result, find_fresh, maybe_auto_backup,
-    record_activity, store,
-};
+use xboct_log_core::{AppError, CommandOutcome, Result, find_fresh, record_activity, store};
 
 use crate::{Call, Ctx, Kind, Op, OpScope};
 
@@ -20,16 +17,6 @@ pub(crate) async fn execute<O: Op>(ctx: &Ctx, input: O::Input) -> Result<Value> 
     } else {
         Vec::new()
     };
-    if O::KIND == Kind::Command && ctx.meta.source == ActivitySource::Mcp {
-        maybe_auto_backup(
-            &ctx.db,
-            &ctx.config.backup_dir,
-            &ctx.config.backup,
-            &ctx.auto_backup,
-            Local::now(),
-        )
-        .await?;
-    }
     for change in pending {
         ctx.events
             .publish_change(change.entity, change.op, &change.meta);
