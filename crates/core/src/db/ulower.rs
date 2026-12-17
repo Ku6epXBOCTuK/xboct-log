@@ -1,4 +1,10 @@
+#![expect(
+    unsafe_code,
+    reason = "SQLite has no safe API for registering a scalar function"
+)]
+
 use std::{
+    borrow::Cow,
     ffi::{c_char, c_int},
     ptr, slice,
 };
@@ -6,10 +12,10 @@ use std::{
 use icu_casemap::CaseMapper;
 use icu_locale_core::langid;
 use libsqlite3_sys::{
-    SQLITE_BLOB, SQLITE_DETERMINISTIC, SQLITE_FLOAT, SQLITE_INTEGER, SQLITE_NULL, SQLITE_TRANSIENT,
-    SQLITE_UTF8, sqlite3_context, sqlite3_create_function_v2, sqlite3_result_null,
-    sqlite3_result_text64, sqlite3_value, sqlite3_value_blob, sqlite3_value_bytes,
-    sqlite3_value_double, sqlite3_value_int64, sqlite3_value_text, sqlite3_value_type,
+    SQLITE_DETERMINISTIC, SQLITE_ERROR, SQLITE_NULL, SQLITE_TRANSIENT, SQLITE_UTF8,
+    sqlite3_context, sqlite3_create_function_v2, sqlite3_result_error_code,
+    sqlite3_result_error_nomem, sqlite3_result_null, sqlite3_result_text64, sqlite3_value,
+    sqlite3_value_bytes, sqlite3_value_text, sqlite3_value_type,
 };
 use sqlx::SqliteConnection;
 
@@ -17,6 +23,7 @@ pub(crate) async fn register(conn: &mut SqliteConnection) -> Result<(), sqlx::Er
     let mut handle = conn.lock_handle().await?;
     let db = handle.as_raw_handle().as_ptr();
 
+    // SAFETY: the locked handle keeps db valid for the call, and lower matches the callback ABI.
     let result = unsafe {
         sqlite3_create_function_v2(
             db,
@@ -42,64 +49,53 @@ pub(crate) async fn register(conn: &mut SqliteConnection) -> Result<(), sqlx::Er
 
 unsafe extern "C" fn lower(
     context: *mut sqlite3_context,
-    argc: c_int,
+    _argc: c_int,
     argv: *mut *mut sqlite3_value,
 ) {
-    if argc != 1 || argv.is_null() {
-        unsafe { sqlite3_result_null(context) };
-        return;
-    }
-
+    // SAFETY: SQLite calls a function registered with one argument with a valid argv array.
     let value = unsafe { *argv };
-    if value.is_null() {
+
+    // SAFETY: value is valid for the callback, so its type can be read.
+    let value_type = unsafe { sqlite3_value_type(value) };
+    if value_type == SQLITE_NULL {
+        // SAFETY: context is valid for the callback and sqlite3_result_null accepts it.
         unsafe { sqlite3_result_null(context) };
         return;
     }
 
-    let text = match unsafe { sqlite3_value_type(value) } {
-        SQLITE_NULL => {
-            unsafe { sqlite3_result_null(context) };
-            return;
-        }
-        SQLITE_INTEGER => unsafe { sqlite3_value_int64(value) }.to_string(),
-        SQLITE_FLOAT => unsafe { sqlite3_value_double(value) }.to_string(),
-        SQLITE_BLOB => blob_text(value),
-        _ => text_value(value),
+    // SAFETY: value is not SQL NULL, so a null result means SQLite ran out of memory.
+    let pointer = unsafe { sqlite3_value_text(value) };
+    if pointer.is_null() {
+        // SAFETY: context is valid for the callback and sqlite3_result_error_nomem sets an error.
+        unsafe { sqlite3_result_error_nomem(context) };
+        return;
+    }
+
+    // SAFETY: sqlite3_value_text returns text whose byte length is reported by sqlite3_value_bytes.
+    let length = unsafe { sqlite3_value_bytes(value) };
+    let Ok(length) = usize::try_from(length) else {
+        // SAFETY: context is valid for the callback and sqlite3_result_error_code sets an error.
+        unsafe { sqlite3_result_error_code(context, SQLITE_ERROR) };
+        return;
     };
+    // SAFETY: pointer is valid for length bytes while value is alive in this callback.
+    let bytes = unsafe { slice::from_raw_parts(pointer, length) };
 
-    let lowered = CaseMapper::new()
-        .lowercase_to_string(&text, &langid!("und"))
-        .into_owned();
-    let bytes = lowered.as_bytes();
+    let text = String::from_utf8_lossy(bytes);
+    let lowered = lowercase(&text);
 
+    // SAFETY: context is valid, lowered stays alive for the call, SQLITE_TRANSIENT copies it.
     unsafe {
         sqlite3_result_text64(
             context,
-            bytes.as_ptr().cast::<c_char>(),
-            bytes.len() as u64,
+            lowered.as_ptr().cast::<c_char>(),
+            lowered.len() as u64,
             SQLITE_TRANSIENT(),
             SQLITE_UTF8 as u8,
         );
     }
 }
 
-fn text_value(value: *mut libsqlite3_sys::sqlite3_value) -> String {
-    let pointer = unsafe { sqlite3_value_text(value) };
-    if pointer.is_null() {
-        return String::new();
-    }
-    let length = unsafe { sqlite3_value_bytes(value) }.max(0) as usize;
-    let bytes = unsafe { slice::from_raw_parts(pointer, length) };
-    String::from_utf8_lossy(bytes).into_owned()
-}
-
-fn blob_text(value: *mut libsqlite3_sys::sqlite3_value) -> String {
-    let pointer = unsafe { sqlite3_value_blob(value) };
-    if pointer.is_null() {
-        return String::new();
-    }
-    let length = unsafe { sqlite3_value_bytes(value) }.max(0) as usize;
-    let bytes = unsafe { slice::from_raw_parts(pointer.cast::<u8>(), length) };
-    let parts: Vec<String> = bytes.iter().map(u8::to_string).collect();
-    parts.join(",")
+fn lowercase(text: &str) -> Cow<'_, str> {
+    CaseMapper::new().lowercase_to_string(text, &langid!("und"))
 }

@@ -1,4 +1,3 @@
-#[allow(unsafe_code)]
 mod ulower;
 
 pub(crate) use ulower::register as register_ulower;
@@ -655,5 +654,26 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(null, None);
+    }
+
+    #[tokio::test]
+    async fn lowercases_non_text_values_like_sqlite_text() {
+        let db = memory_db().await;
+        let integer: String = sqlx::query_scalar("SELECT ULOWER(123)")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        let real: String = sqlx::query_scalar("SELECT ULOWER(12.5)")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        let blob: String = sqlx::query_scalar("SELECT ULOWER(X'4142')")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+
+        assert_eq!(integer, "123");
+        assert_eq!(real, "12.5");
+        assert_eq!(blob, "ab");
     }
 }
