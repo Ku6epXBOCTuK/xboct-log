@@ -9,7 +9,7 @@ use chrono::{DateTime, Local};
 use serde::Serialize;
 use sqlx::{Connection, Row, SqliteConnection, sqlite::SqliteConnectOptions};
 
-use crate::{AppError, BackupKind, Db, MissingEntity, Result};
+use crate::{AppError, BackupKind, Db, MissingEntity, RelativePath, Result};
 
 const SQLITE_HEADER: &[u8; 15] = b"SQLite format 3";
 
@@ -44,13 +44,13 @@ pub struct RestoreOutcome {
     pub safety_path: String,
 }
 
-pub fn resolve_backup(dir: &Path, kind: BackupKind, name: &str) -> Result<PathBuf> {
+pub fn resolve_backup(dir: &Path, kind: BackupKind, name: &RelativePath) -> Result<PathBuf> {
     if dir.as_os_str().is_empty() {
         return Err(AppError::validation(
             "the backup directory is not configured",
         ));
     }
-    let path = dir.join(kind.directory()).join(name);
+    let path = name.resolve_under(&dir.join(kind.directory()));
     if !path.is_file() {
         return Err(AppError::missing(&BackupPath::new(&path)));
     }
@@ -356,7 +356,7 @@ pub async fn restore_backup(
     db_path: &Path,
     backup_dir: &Path,
     kind: BackupKind,
-    name: &str,
+    name: &RelativePath,
     now: DateTime<Local>,
 ) -> Result<RestoreOutcome> {
     let _guard = db
@@ -415,6 +415,21 @@ mod tests {
             .unwrap();
         db.close().await;
         count
+    }
+
+    #[test]
+    fn resolves_a_backup_inside_its_kind_directory() {
+        let dir = xboct_log_test_support::scratch_dir("resolve-backup");
+        let manual = dir.join("manual");
+        std::fs::create_dir_all(&manual).unwrap();
+        let file = manual.join("snapshot.db");
+        std::fs::write(&file, b"snapshot").unwrap();
+        let name = RelativePath::file("snapshot.db").unwrap();
+
+        let resolved = resolve_backup(&dir, BackupKind::Manual, &name).unwrap();
+
+        assert_eq!(resolved, file);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

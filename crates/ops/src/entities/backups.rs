@@ -6,11 +6,16 @@ use std::path::PathBuf;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    BackupKind, RestoreOutcome, Result, SnapshotInfo, inspect_snapshot, list_backups,
-    resolve_backup, restore_backup, run_backup,
+    AppError, BackupKind, RelativePath, RestoreOutcome, Result, SnapshotInfo, inspect_snapshot,
+    list_backups, resolve_backup, restore_backup, run_backup,
 };
 
 use crate::{EmptyInput, Kind};
+
+fn target_name(name: &str) -> Result<RelativePath> {
+    RelativePath::file(name)
+        .ok_or_else(|| AppError::validation(format!("invalid backup name: {name}")))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -108,7 +113,8 @@ impl crate::Op for BackupsInspect {
         input: TargetInput,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
-            let path = resolve_backup(&ctx.config.backup_dir, input.kind, &input.name)?;
+            let name = target_name(&input.name)?;
+            let path = resolve_backup(&ctx.config.backup_dir, input.kind, &name)?;
             inspect_snapshot(&path).await
         })
         .await
@@ -134,12 +140,13 @@ impl crate::Op for BackupsRestore {
         input: TargetInput,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
+            let name = target_name(&input.name)?;
             let outcome = restore_backup(
                 &ctx.db,
                 &ctx.config.db_path,
                 &ctx.config.backup_dir,
                 input.kind,
-                &input.name,
+                &name,
                 Local::now(),
             )
             .await?;

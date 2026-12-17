@@ -71,6 +71,7 @@ pub use common::fetch;
 pub use common::ids;
 pub use common::pagination;
 pub use common::patch::{Overlay, PatchField};
+pub use common::paths::RelativePath;
 pub use common::query;
 pub use common::stable_refs::{StableRef, StableTarget, linkify_stable_refs};
 pub use common::tool_doc::ToolDoc;

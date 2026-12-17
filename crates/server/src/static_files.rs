@@ -1,8 +1,9 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use xboct_log_core::RelativePath;
 
 pub async fn serve(dir: &Path, method: Method, uri: Uri) -> Response {
     if method != Method::GET && method != Method::HEAD {
@@ -16,24 +17,28 @@ pub async fn serve(dir: &Path, method: Method, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
 
-    if let Some(response) = file_response(dir, path, &method).await {
+    if let Some(response) = path_response(dir, path, &method).await {
         return response;
     }
     if !path.contains('.')
-        && let Some(response) = file_response(dir, "index.html", &method).await
+        && let Some(response) = path_response(dir, "index.html", &method).await
     {
         return response;
     }
     StatusCode::NOT_FOUND.into_response()
 }
 
-async fn file_response(dir: &Path, path: &str, method: &Method) -> Option<Response> {
-    let relative = safe_path(path)?;
-    let data = tokio::fs::read(dir.join(relative)).await.ok()?;
-    let mime = mime_guess::from_path(path).first_or_octet_stream();
+async fn path_response(dir: &Path, path: &str, method: &Method) -> Option<Response> {
+    let relative = RelativePath::parse(path)?;
+    file_response(dir, &relative, method).await
+}
+
+async fn file_response(dir: &Path, relative: &RelativePath, method: &Method) -> Option<Response> {
+    let data = tokio::fs::read(relative.resolve_under(dir)).await.ok()?;
+    let mime = mime_guess::from_path(relative.as_path()).first_or_octet_stream();
     let headers = [
         (header::CONTENT_TYPE, mime.as_ref().to_owned()),
-        (header::CACHE_CONTROL, cache_control(path)),
+        (header::CACHE_CONTROL, cache_control(relative.as_path())),
     ];
     let body = if *method == Method::HEAD {
         Body::empty()
@@ -43,21 +48,7 @@ async fn file_response(dir: &Path, path: &str, method: &Method) -> Option<Respon
     Some((headers, body).into_response())
 }
 
-fn safe_path(path: &str) -> Option<PathBuf> {
-    if path.contains('\\') {
-        return None;
-    }
-    let mut safe = PathBuf::new();
-    for segment in path.split('/') {
-        if segment.is_empty() || segment == "." || segment == ".." {
-            return None;
-        }
-        safe.push(segment);
-    }
-    (!safe.as_os_str().is_empty()).then_some(safe)
-}
-
-fn cache_control(path: &str) -> String {
+fn cache_control(path: &Path) -> String {
     if path.starts_with("_app/immutable/") {
         "public, max-age=31536000, immutable".to_owned()
     } else {
@@ -67,6 +58,8 @@ fn cache_control(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use axum::body::to_bytes;
 
     use super::*;
@@ -87,20 +80,14 @@ mod tests {
     #[test]
     fn immutable_assets_are_cached_for_a_year() {
         assert_eq!(
-            cache_control("_app/immutable/chunks/app.js"),
+            cache_control(Path::new("_app/immutable/chunks/app.js")),
             "public, max-age=31536000, immutable"
         );
     }
 
     #[test]
     fn other_files_are_revalidated() {
-        assert_eq!(cache_control("index.html"), "no-cache");
-    }
-
-    #[test]
-    fn parent_segments_are_not_assets() {
-        assert!(safe_path("../Cargo.toml").is_none());
-        assert!(safe_path("_app/..\\Cargo.toml").is_none());
+        assert_eq!(cache_control(Path::new("index.html")), "no-cache");
     }
 
     #[tokio::test]
