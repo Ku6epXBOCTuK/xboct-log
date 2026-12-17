@@ -26,7 +26,8 @@ use tracing_subscriber::{
     util::SubscriberInitExt,
 };
 use xboct_log_core::{
-    Config, Db, Events, ensure_inbox, prune_activity, prune_request_log, start_scheduler,
+    Config, Db, Events, MediaStore, ensure_inbox, prune_activity, prune_request_log,
+    start_scheduler,
 };
 use xboct_log_server::{
     AppState, SqliteSessionStore, app,
@@ -194,6 +195,10 @@ async fn run(options: Options) -> Result<(), String> {
         .await
         .map_err(|error| error.to_string())?;
     db.migrate().await.map_err(|error| error.to_string())?;
+    MediaStore::new(config.resolved_media_dir())
+        .recover_at_startup(&db)
+        .await
+        .map_err(|error| error.to_string())?;
     prune_activity(&db, config.activity_keep_days, Local::now())
         .await
         .map_err(|error| error.to_string())?;

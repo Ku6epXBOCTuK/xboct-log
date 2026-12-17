@@ -5,8 +5,11 @@ use serde::Serialize;
 use super::*;
 use crate::attachments::add_attachment_tx;
 use crate::common::{NumberSequence, allocate_number_tx};
+use crate::media::MediaStore;
 use crate::tasks::links::{add_link_in_tx, add_link_tx, link_fields_tx};
-use crate::{LinkType, MAX_ATTACHMENT_SIZE, Seq, attachment_format, linkify_stable_refs};
+use crate::{
+    LinkType, MAX_ATTACHMENT_SIZE, Seq, Tx, WriteTarget, attachment_format, linkify_stable_refs,
+};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PreparedTask {
@@ -197,9 +200,8 @@ async fn insert_prepared(
     })
 }
 
-pub async fn create_task(mut sql: impl Sql, media_dir: &Path, input: NewTask) -> Result<Created> {
-    let mut conn = sql.conn().await?;
-    let task = prepare_task(&mut *conn, &input).await?;
+async fn create_task_tx(tx: &mut Tx, media: &MediaStore, input: NewTask) -> Result<Created> {
+    let task = prepare_task(&mut *tx, &input).await?;
     let mut files = Vec::with_capacity(input.attachments.len());
     for file in &input.attachments {
         if attachment_format(&file.filename).is_none() {
@@ -221,25 +223,25 @@ pub async fn create_task(mut sql: impl Sql, media_dir: &Path, input: NewTask) ->
     }
 
     let now = now_iso();
-    let mut created = insert_prepared(&mut *conn, &task, &now, files.len()).await?;
+    let mut created = insert_prepared(&mut *tx, &task, &now, files.len()).await?;
     let child_id: String = sqlx::query_scalar(
         "SELECT id FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
     .bind(created.task.id.as_str())
-    .fetch_one(&mut *conn)
+    .fetch_one(&mut **tx)
     .await?;
 
     if let Some(epic) = task.epic_id.as_ref() {
         let row: Option<(String, String)> =
             sqlx::query_as("SELECT id, status FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?) AND deleted_at IS NULL")
                 .bind(epic.as_str())
-                .fetch_optional(&mut *conn)
+                .fetch_optional(&mut **tx)
                 .await?;
         if let Some((epic_id, epic_status)) = row
             && Status::parse_db(&epic_status, "epic")? == Status::Blocked
         {
             let shifts = add_link_tx(
-                &mut conn,
+                tx,
                 LinkType::Blocks,
                 epic_id.as_str(),
                 child_id.as_str(),
@@ -262,7 +264,7 @@ pub async fn create_task(mut sql: impl Sql, media_dir: &Path, input: NewTask) ->
         } else {
             (link.other_task_id.clone(), created.task.id.clone())
         };
-        let outcome = add_link_in_tx(&mut conn, kind, &source, &target, &created.task.id).await?;
+        let outcome = add_link_in_tx(tx, kind, &source, &target, &created.task.id).await?;
         let released = outcome
             .released
             .into_iter()
@@ -272,15 +274,12 @@ pub async fn create_task(mut sql: impl Sql, media_dir: &Path, input: NewTask) ->
         created.links.push(link.clone());
     }
 
-    let mut written = Vec::with_capacity(files.len());
     for (name, data) in files {
-        let (item, guard) =
-            add_attachment_tx(&mut conn, media_dir, created.task.id.as_str(), &name, &data).await?;
-        written.push(guard);
+        let item = add_attachment_tx(tx, media, created.task.id.as_str(), &name, &data).await?;
         created.attachments.push(item);
     }
 
-    let fields = link_fields_tx(&mut conn, &child_id).await?;
+    let fields = link_fields_tx(tx, &child_id).await?;
     created.task.blocked_by = fields.blocked_by;
     created.task.blocks = fields.blocks;
     created.task.relates_to = fields.relates_to;
@@ -288,13 +287,32 @@ pub async fn create_task(mut sql: impl Sql, media_dir: &Path, input: NewTask) ->
     created.task.duplicated_by = fields.duplicated_by;
     let status: String = sqlx::query_scalar("SELECT status FROM tasks WHERE id = ?")
         .bind(&child_id)
-        .fetch_one(&mut *conn)
+        .fetch_one(&mut **tx)
         .await?;
     created.task.status = Status::parse_db(&status, "task")?;
-
-    for guard in written {
-        guard.release();
-    }
-    created.warnings = warnings_for(&mut *conn, &created.task).await?;
+    created.warnings = warnings_for(&mut *tx, &created.task).await?;
     Ok(created)
+}
+
+pub async fn create_task(
+    target: impl Into<WriteTarget<'_>>,
+    media_dir: impl AsRef<Path>,
+    input: NewTask,
+) -> Result<Created> {
+    let media = MediaStore::new(media_dir.as_ref());
+    match target.into() {
+        WriteTarget::Db(db) => {
+            let mut tx = db.begin().await?;
+            let value = create_task_tx(&mut tx, &media, input).await?;
+            tx.commit().await?;
+            Ok(value)
+        }
+        WriteTarget::ArcDb(db) => {
+            let mut tx = db.begin().await?;
+            let value = create_task_tx(&mut tx, &media, input).await?;
+            tx.commit().await?;
+            Ok(value)
+        }
+        WriteTarget::Tx(tx) => create_task_tx(tx, &media, input).await,
+    }
 }

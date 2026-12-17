@@ -175,11 +175,11 @@ impl Op for AttachmentsAdd {
                 let media = ctx.config.resolved_media_dir();
                 let item = match (&input.path, &input.content_base64) {
                     (Some(path), _) => {
-                        add_attachment_from_path(&mut *ctx, &media, task_id.as_str(), path).await?
+                        add_attachment_from_path(ctx.tx()?, &media, task_id.as_str(), path).await?
                     }
                     (None, Some(content)) => {
                         add_attachment_from_base64(
-                            &mut *ctx,
+                            ctx.tx()?,
                             &media,
                             task_id.as_str(),
                             &input.filename,
@@ -390,7 +390,7 @@ impl Op for AttachmentsCopy {
                 let target = resolve_task_id(&mut *ctx, &input.task_id).await?;
                 let media = ctx.config.resolved_media_dir();
                 let item =
-                    copy_attachment(&mut *ctx, &media, &input.attachment_id, &target).await?;
+                    copy_attachment(ctx.tx()?, &media, &input.attachment_id, &target).await?;
                 Ok(Created { item })
             },
             move |output| {
@@ -434,7 +434,7 @@ impl Op for AttachmentsPurge {
         crate::change_with(
             async {
                 let media = ctx.config.resolved_media_dir();
-                purge_attachment(&mut *ctx, &media, &input.attachment_id).await
+                purge_attachment(ctx.tx()?, &media, &input.attachment_id).await
             },
             move |output| {
                 let __entries = vec![crate::effects::attachment(

@@ -19,6 +19,7 @@ use sqlx::{
 use tokio::sync::Mutex;
 
 use crate::error::Result;
+use crate::media::{CreatedFile, PendingFile};
 
 pub struct Db {
     pool: SqlitePool,
@@ -77,7 +78,11 @@ impl Db {
 
     pub async fn begin(&self) -> Result<Tx> {
         let inner = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        Ok(Tx { inner })
+        Ok(Tx {
+            inner: Some(inner),
+            pool: self.pool.clone(),
+            files: FileJournal::default(),
+        })
     }
 
     pub async fn migrate(&self) -> Result<()> {
@@ -148,8 +153,94 @@ impl<S: Sql + Send + ?Sized> Sql for &mut S {
     }
 }
 
+pub enum WriteTarget<'a> {
+    Db(&'a Db),
+    ArcDb(&'a Arc<Db>),
+    Tx(&'a mut Tx),
+}
+
+impl<'a> From<&'a Db> for WriteTarget<'a> {
+    fn from(db: &'a Db) -> Self {
+        Self::Db(db)
+    }
+}
+
+impl<'a> From<&'a Arc<Db>> for WriteTarget<'a> {
+    fn from(db: &'a Arc<Db>) -> Self {
+        Self::ArcDb(db)
+    }
+}
+
+impl<'a> From<&'a mut Tx> for WriteTarget<'a> {
+    fn from(tx: &'a mut Tx) -> Self {
+        Self::Tx(tx)
+    }
+}
+
+#[derive(Default)]
+struct FileJournal {
+    created: Vec<CreatedFile>,
+    deletions: Vec<PendingFile>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FileSavepoint {
+    created: usize,
+    deletions: usize,
+}
+
+impl FileJournal {
+    fn mark(&self) -> FileSavepoint {
+        FileSavepoint {
+            created: self.created.len(),
+            deletions: self.deletions.len(),
+        }
+    }
+
+    async fn rollback_to(&mut self, mark: FileSavepoint) {
+        let discarded = self.created.split_off(mark.created);
+        self.deletions.truncate(mark.deletions);
+        for file in discarded {
+            file.remove().await;
+        }
+    }
+
+    async fn discard(&mut self) {
+        for file in self.created.drain(..) {
+            file.remove().await;
+        }
+        self.deletions.clear();
+    }
+
+    fn discard_sync(&mut self) {
+        for file in self.created.drain(..) {
+            file.remove_sync();
+        }
+        self.deletions.clear();
+    }
+}
+
+async fn apply_pending_deletion(pool: &SqlitePool, deletion: PendingFile) {
+    if !deletion.remove().await {
+        return;
+    }
+    if let Err(error) = sqlx::query("DELETE FROM pending_file_deletions WHERE attachment_id = ?")
+        .bind(deletion.attachment_id())
+        .execute(pool)
+        .await
+    {
+        tracing::warn!(
+            attachment_id = %deletion.attachment_id(),
+            %error,
+            "cannot clear a completed attachment deletion"
+        );
+    }
+}
+
 pub struct Tx {
-    inner: Transaction<'static, Sqlite>,
+    inner: Option<Transaction<'static, Sqlite>>,
+    pool: SqlitePool,
+    files: FileJournal,
 }
 
 macro_rules! item_savepoint {
@@ -163,6 +254,37 @@ const RELEASE_SAVEPOINT_SQL: &str = concat!("RELEASE SAVEPOINT ", item_savepoint
 const ROLLBACK_SAVEPOINT_SQL: &str = concat!("ROLLBACK TO SAVEPOINT ", item_savepoint!());
 
 impl Tx {
+    pub(crate) fn record_created_file(&mut self, file: CreatedFile) {
+        self.files.created.push(file);
+    }
+
+    pub(crate) fn record_pending_deletion(&mut self, file: PendingFile) {
+        self.files.deletions.push(file);
+    }
+
+    async fn begin_savepoint(&mut self) -> Result<FileSavepoint> {
+        sqlx::query(SAVEPOINT_SQL).execute(&mut **self).await?;
+        Ok(self.files.mark())
+    }
+
+    async fn rollback_savepoint(&mut self, mark: FileSavepoint) -> Result<()> {
+        sqlx::query(ROLLBACK_SAVEPOINT_SQL)
+            .execute(&mut **self)
+            .await?;
+        self.files.rollback_to(mark).await;
+        sqlx::query(RELEASE_SAVEPOINT_SQL)
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
+    async fn release_savepoint(&mut self) -> Result<()> {
+        sqlx::query(RELEASE_SAVEPOINT_SQL)
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
     pub async fn map_items<I, T, E, S: ?Sized, F>(
         &mut self,
         items: I,
@@ -175,22 +297,15 @@ impl Tx {
     {
         let mut results = Vec::new();
         for (index, item) in items.into_iter().enumerate() {
-            sqlx::query(SAVEPOINT_SQL).execute(&mut **self).await?;
+            let mark = self.begin_savepoint().await?;
             let result = f(self, index, item, state).await;
             match result {
                 Ok(value) => {
-                    sqlx::query(RELEASE_SAVEPOINT_SQL)
-                        .execute(&mut **self)
-                        .await?;
+                    self.release_savepoint().await?;
                     results.push(Ok(value));
                 }
                 Err(error) => {
-                    sqlx::query(ROLLBACK_SAVEPOINT_SQL)
-                        .execute(&mut **self)
-                        .await?;
-                    sqlx::query(RELEASE_SAVEPOINT_SQL)
-                        .execute(&mut **self)
-                        .await?;
+                    self.rollback_savepoint(mark).await?;
                     results.push(Err(error));
                 }
             }
@@ -198,14 +313,38 @@ impl Tx {
         Ok(results)
     }
 
-    pub async fn commit(self) -> Result<()> {
-        self.inner.commit().await?;
+    pub async fn commit(mut self) -> Result<()> {
+        let inner = self
+            .inner
+            .take()
+            .expect("the transaction is active until commit");
+        if let Err(error) = inner.commit().await {
+            self.files.discard().await;
+            return Err(error.into());
+        }
+        let deletions = std::mem::take(&mut self.files.deletions);
+        self.files.created.clear();
+        for deletion in deletions {
+            apply_pending_deletion(&self.pool, deletion).await;
+        }
         Ok(())
     }
 
-    pub async fn rollback(self) -> Result<()> {
-        self.inner.rollback().await?;
+    pub async fn rollback(mut self) -> Result<()> {
+        let inner = self
+            .inner
+            .take()
+            .expect("the transaction is active until rollback");
+        let outcome = inner.rollback().await;
+        self.files.discard().await;
+        outcome?;
         Ok(())
+    }
+}
+
+impl Drop for Tx {
+    fn drop(&mut self) {
+        self.files.discard_sync();
     }
 }
 
@@ -213,13 +352,17 @@ impl Deref for Tx {
     type Target = sqlx::SqliteConnection;
 
     fn deref(&self) -> &Self::Target {
-        &self.inner
+        self.inner
+            .as_ref()
+            .expect("the transaction is active while borrowed")
     }
 }
 
 impl DerefMut for Tx {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.inner
+        self.inner
+            .as_mut()
+            .expect("the transaction is active while borrowed")
     }
 }
 

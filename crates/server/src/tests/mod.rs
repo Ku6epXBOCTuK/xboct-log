@@ -147,11 +147,13 @@ impl TestApp {
         .unwrap();
 
         if let Some(data) = data {
-            let path = xboct_log_core::media::stored_path(
-                &self.state.config.resolved_media_dir(),
-                id,
-                stored_name,
-            );
+            let prefix = id.get(..2).unwrap_or(id);
+            let path = self
+                .state
+                .config
+                .resolved_media_dir()
+                .join(prefix)
+                .join(stored_name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, data).unwrap();
         }

@@ -490,3 +490,56 @@ async fn records_the_manual_reason_in_the_creation_activity() {
     assert_eq!(changes[0]["from"], serde_json::Value::Null);
     assert_eq!(changes[0]["to"], "vendor answer");
 }
+
+fn contains_files(directory: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        path.is_file() || (path.is_dir() && contains_files(&path))
+    })
+}
+
+#[tokio::test]
+async fn failed_activity_insert_rolls_back_attachment_files() {
+    let media = xboct_log_test_support::scratch_dir("dispatch-activity-failure");
+    let ctx = media_context(&media).await;
+    sqlx::query("INSERT INTO projects (id, prefix, name, created_at) VALUES ('log', 'LOG', 'Log', '2026-01-01T00:00:00.000Z')")
+        .execute(ctx.db.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER fail_activity BEFORE INSERT ON activity
+         BEGIN SELECT RAISE(ABORT, 'activity failed'); END;",
+    )
+    .execute(ctx.db.pool())
+    .await
+    .unwrap();
+
+    let error = dispatch(
+        &ctx,
+        "tasks_create",
+        json!({
+            "project_id": "log",
+            "title": "No files after failure",
+            "attachments": [{"filename": "note.txt", "content_base64": "aGVsbG8="}]
+        }),
+    )
+    .await
+    .expect_err("activity insert must fail");
+
+    assert!(error.message().contains("activity failed"), "{error}");
+    let tasks: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks")
+        .fetch_one(ctx.db.pool())
+        .await
+        .unwrap();
+    let attachments: i64 = sqlx::query_scalar("SELECT count(*) FROM task_attachments")
+        .fetch_one(ctx.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(tasks, 0);
+    assert_eq!(attachments, 0);
+    assert!(!contains_files(&media));
+    let _ = std::fs::remove_dir_all(&media);
+}

@@ -103,7 +103,7 @@ impl Op for TasksCreate {
     ) -> Result<CommandOutcome<Self::Output>> {
         let media_dir = ctx.config.resolved_media_dir();
         crate::change(
-            async { create_task(&mut *ctx, &media_dir, input).await },
+            async { create_task(ctx.tx()?, &media_dir, input).await },
             xboct_log_core::Entity::Tasks,
         )
         .await

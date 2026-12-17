@@ -1,26 +1,7 @@
-use std::path::{Path, PathBuf};
-
-use sqlx::SqliteConnection;
+use std::path::Path;
 
 use super::*;
-
-pub(crate) struct WrittenFile {
-    path: PathBuf,
-}
-
-impl WrittenFile {
-    pub(crate) fn release(mut self) {
-        self.path = PathBuf::new();
-    }
-}
-
-impl Drop for WrittenFile {
-    fn drop(&mut self) {
-        if !self.path.as_os_str().is_empty() {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
+use crate::{Tx, WriteTarget};
 
 pub(crate) fn safe_name(name: &str) -> String {
     let base = name.rsplit(['\\', '/']).next().unwrap_or("file").trim();
@@ -42,27 +23,13 @@ pub(crate) fn safe_name(name: &str) -> String {
     }
 }
 
-pub(crate) async fn write_stored_file(
-    media_dir: &Path,
-    id: &str,
-    stored_name: &str,
-    data: &[u8],
-) -> Result<()> {
-    let path = stored_path(media_dir, id, stored_name);
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    tokio::fs::write(&path, data).await?;
-    Ok(())
-}
-
 pub(crate) async fn add_attachment_tx(
-    conn: &mut SqliteConnection,
-    media_dir: &Path,
+    tx: &mut Tx,
+    media: &MediaStore,
     task_id: &str,
     file_name: &str,
     data: &[u8],
-) -> Result<(Attachment, WrittenFile)> {
+) -> Result<Attachment> {
     let format = attachment_format(file_name).ok_or_else(|| {
         AppError::validation(format!("the file type of {file_name} is not supported"))
     })?;
@@ -79,9 +46,7 @@ pub(crate) async fn add_attachment_tx(
     let id = AttachmentId::generate();
     let extension = extension_of(file_name).unwrap_or_default();
     let stored_name = format!("{id}.{extension}");
-    let path = stored_path(media_dir, id.as_str(), &stored_name);
-    write_stored_file(media_dir, id.as_str(), &stored_name, data).await?;
-    let written = WrittenFile { path };
+    media.create(tx, id.as_str(), &stored_name, data).await?;
 
     let created_at = now_iso();
     sqlx::query(
@@ -95,10 +60,10 @@ pub(crate) async fn add_attachment_tx(
     .bind(data.len() as i64)
     .bind(&stored_name)
     .bind(&created_at)
-    .execute(&mut *conn)
+    .execute(&mut **tx)
     .await?;
 
-    let item = Attachment {
+    Ok(Attachment {
         id: id.clone(),
         task_id: TaskKey::new(task_id),
         file_name: name,
@@ -108,38 +73,49 @@ pub(crate) async fn add_attachment_tx(
         uri: attachment_uri(&id),
         missing: false,
         deleted_at: None,
-    };
-    Ok((item, written))
+    })
 }
 
-pub async fn add_attachment(
-    mut sql: impl Sql,
-    media_dir: &Path,
+pub async fn add_attachment<'a>(
+    target: impl Into<WriteTarget<'a>>,
+    media_dir: impl AsRef<Path>,
     task_id: &str,
     file_name: &str,
     data: &[u8],
 ) -> Result<Attachment> {
-    let mut conn = sql.conn().await?;
-    let (item, written) = add_attachment_tx(&mut conn, media_dir, task_id, file_name, data).await?;
-    written.release();
-    Ok(item)
+    let media = MediaStore::new(media_dir.as_ref());
+    match target.into() {
+        WriteTarget::Db(db) => {
+            let mut tx = db.begin().await?;
+            let value = add_attachment_tx(&mut tx, &media, task_id, file_name, data).await?;
+            tx.commit().await?;
+            Ok(value)
+        }
+        WriteTarget::ArcDb(db) => {
+            let mut tx = db.begin().await?;
+            let value = add_attachment_tx(&mut tx, &media, task_id, file_name, data).await?;
+            tx.commit().await?;
+            Ok(value)
+        }
+        WriteTarget::Tx(tx) => add_attachment_tx(tx, &media, task_id, file_name, data).await,
+    }
 }
 
 pub async fn add_attachment_from_path(
-    sql: impl Sql,
-    media_dir: &Path,
+    target: impl Into<WriteTarget<'_>>,
+    media_dir: impl AsRef<Path>,
     task_id: &str,
     source_path: &str,
 ) -> Result<Attachment> {
     let data = tokio::fs::read(source_path)
         .await
         .map_err(|_| AppError::not_found(format!("the file {source_path} cannot be read")))?;
-    add_attachment(sql, media_dir, task_id, source_path, &data).await
+    add_attachment(target, media_dir, task_id, source_path, &data).await
 }
 
 pub async fn add_attachment_from_base64(
-    sql: impl Sql,
-    media_dir: &Path,
+    target: impl Into<WriteTarget<'_>>,
+    media_dir: impl AsRef<Path>,
     task_id: &str,
     file_name: &str,
     content: &str,
@@ -150,7 +126,7 @@ pub async fn add_attachment_from_base64(
         .collect();
     let data = decode_base64(&cleaned)
         .ok_or_else(|| AppError::validation("the content is not valid base64"))?;
-    add_attachment(sql, media_dir, task_id, file_name, &data).await
+    add_attachment(target, media_dir, task_id, file_name, &data).await
 }
 
 pub(crate) fn decode_base64(value: &str) -> Option<Vec<u8>> {

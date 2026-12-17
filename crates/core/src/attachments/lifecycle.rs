@@ -1,4 +1,5 @@
 use super::*;
+use crate::{Tx, WriteTarget};
 
 pub async fn delete_attachment(mut sql: impl Sql, id: &AttachmentId) -> Result<Attachment> {
     let mut conn = sql.conn().await?;
@@ -50,9 +51,9 @@ pub async fn restore_attachment(
             row.task_id
         )));
     }
-    if tokio::fs::metadata(stored_path(media_dir, &row.id, &row.stored_name))
+    if !MediaStore::new(media_dir)
+        .exists(&row.id, &row.stored_name)
         .await
-        .is_err()
     {
         return Err(AppError::not_found(format!(
             "the file {} of the attachment {id} is gone from the media folder, there is nothing to restore",
@@ -125,7 +126,7 @@ pub async fn move_attachment(
     .bind(id.as_str())
     .execute(&mut *conn)
     .await?;
-    let missing = is_missing(media_dir, &row).await;
+    let missing = is_missing(&MediaStore::new(media_dir), &row).await;
     let was_deleted = row.deleted_at.is_some();
     Ok(MovedAttachment {
         item: to_attachment(
@@ -141,27 +142,21 @@ pub async fn move_attachment(
     })
 }
 
-pub async fn copy_attachment(
-    mut sql: impl Sql,
-    media_dir: &Path,
+async fn copy_attachment_tx(
+    tx: &mut Tx,
+    media: &MediaStore,
     id: &AttachmentId,
     target_task_id: &TaskKey,
 ) -> Result<Attachment> {
-    let mut conn = sql.conn().await?;
-    let row = row_by_id(&mut *conn, id)
+    let row = row_by_id(&mut *tx, id)
         .await?
         .ok_or_else(|| AppError::missing(id))?;
-    check_target(&mut *conn, id, &row, target_task_id).await?;
-    let source = stored_path(media_dir, &row.id, &row.stored_name);
-    let data = match tokio::fs::read(&source).await {
-        Ok(data) => data,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(AppError::not_found(format!(
-                "the file {} of the attachment {id} is gone from the media folder, there is nothing to copy",
-                row.file_name
-            )));
-        }
-        Err(error) => return Err(error.into()),
+    check_target(&mut *tx, id, &row, target_task_id).await?;
+    let Some(data) = media.read(&row.id, &row.stored_name).await? else {
+        return Err(AppError::not_found(format!(
+            "the file {} of the attachment {id} is gone from the media folder, there is nothing to copy",
+            row.file_name
+        )));
     };
     let new_id = AttachmentId::generate();
     let extension = row
@@ -174,10 +169,12 @@ pub async fn copy_attachment(
     } else {
         format!("{new_id}.{extension}")
     };
-    write_stored_file(media_dir, new_id.as_str(), &stored_name, &data).await?;
+    media
+        .create(tx, new_id.as_str(), &stored_name, &data)
+        .await?;
 
     let created_at = now_iso();
-    let inserted = sqlx::query(
+    sqlx::query(
         "INSERT INTO task_attachments (id, task_id, file_name, mime_type, size, stored_name, created_at)
          VALUES (?, (SELECT task_id FROM task_keys WHERE key = ?), ?, ?, ?, ?, ?)",
     )
@@ -188,12 +185,8 @@ pub async fn copy_attachment(
     .bind(row.size)
     .bind(&stored_name)
     .bind(&created_at)
-    .execute(&mut *conn)
-    .await;
-    if let Err(error) = inserted {
-        let _ = tokio::fs::remove_file(stored_path(media_dir, new_id.as_str(), &stored_name)).await;
-        return Err(error.into());
-    }
+    .execute(&mut **tx)
+    .await?;
 
     Ok(Attachment {
         id: new_id.clone(),
@@ -208,29 +201,70 @@ pub async fn copy_attachment(
     })
 }
 
-pub async fn purge_attachment(
-    mut sql: impl Sql,
-    media_dir: &Path,
+pub async fn copy_attachment(
+    target: impl Into<WriteTarget<'_>>,
+    media_dir: impl AsRef<Path>,
+    id: &AttachmentId,
+    target_task_id: &TaskKey,
+) -> Result<Attachment> {
+    let media = MediaStore::new(media_dir.as_ref());
+    match target.into() {
+        WriteTarget::Db(db) => {
+            let mut tx = db.begin().await?;
+            let value = copy_attachment_tx(&mut tx, &media, id, target_task_id).await?;
+            tx.commit().await?;
+            Ok(value)
+        }
+        WriteTarget::ArcDb(db) => {
+            let mut tx = db.begin().await?;
+            let value = copy_attachment_tx(&mut tx, &media, id, target_task_id).await?;
+            tx.commit().await?;
+            Ok(value)
+        }
+        WriteTarget::Tx(tx) => copy_attachment_tx(tx, &media, id, target_task_id).await,
+    }
+}
+
+async fn purge_attachment_tx(
+    tx: &mut Tx,
+    media: &MediaStore,
     id: &AttachmentId,
 ) -> Result<PurgedAttachment> {
-    let mut conn = sql.conn().await?;
-    let row = row_by_id(&mut *conn, id)
+    let row = row_by_id(&mut *tx, id)
         .await?
         .filter(|row| row.deleted_at.is_some())
         .ok_or_else(|| AppError::missing(&DeletedAttachmentId::new(id.clone())))?;
-    let path = stored_path(media_dir, &row.id, &row.stored_name);
-    let file_removed = tokio::fs::metadata(&path).await.is_ok();
-    if file_removed {
-        let _ = tokio::fs::remove_file(&path).await;
-    }
     sqlx::query("DELETE FROM task_attachments WHERE id = ?")
         .bind(id.as_str())
-        .execute(&mut *conn)
+        .execute(&mut **tx)
         .await?;
+    media.schedule_delete(tx, &row.id, &row.stored_name).await?;
     Ok(PurgedAttachment {
         id: AttachmentId::parse(&row.id)?,
         task_id: TaskKey::new(row.task_id),
         file_name: row.file_name,
-        file_removed,
     })
+}
+
+pub async fn purge_attachment(
+    target: impl Into<WriteTarget<'_>>,
+    media_dir: impl AsRef<Path>,
+    id: &AttachmentId,
+) -> Result<PurgedAttachment> {
+    let media = MediaStore::new(media_dir.as_ref());
+    match target.into() {
+        WriteTarget::Db(db) => {
+            let mut tx = db.begin().await?;
+            let value = purge_attachment_tx(&mut tx, &media, id).await?;
+            tx.commit().await?;
+            Ok(value)
+        }
+        WriteTarget::ArcDb(db) => {
+            let mut tx = db.begin().await?;
+            let value = purge_attachment_tx(&mut tx, &media, id).await?;
+            tx.commit().await?;
+            Ok(value)
+        }
+        WriteTarget::Tx(tx) => purge_attachment_tx(tx, &media, id).await,
+    }
 }

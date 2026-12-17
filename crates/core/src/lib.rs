@@ -76,7 +76,7 @@ pub use common::query;
 pub use common::stable_refs::{StableRef, StableTarget, linkify_stable_refs};
 pub use common::tool_doc::ToolDoc;
 pub use config::{BackupConfig, Config, ConfigError};
-pub use db::{ConnRef, Db, Sql, Tx};
+pub use db::{ConnRef, Db, Sql, Tx, WriteTarget};
 pub use documents::{
     Document, DocumentKind, DocumentList, DocumentListEntry, DocumentPatch, DocumentQuery,
     DocumentSort, DocumentStatus, DocumentView, TextRevision, create_document, delete_document,
@@ -97,8 +97,8 @@ pub use ids::{
     TaskKey, TaskOrd, TaskUuid,
 };
 pub use media::{
-    AttachmentContents, AttachmentFormat, AttachmentKind, attachment_format, read_attachment_file,
-    read_deleted_attachment_file,
+    AttachmentContents, AttachmentFormat, AttachmentKind, MediaStore, attachment_format,
+    read_attachment_file, read_deleted_attachment_file,
 };
 pub use pagination::{DEFAULT_LIMIT, Limit, MAX_LIMIT, Offset, validate_limit, validate_offset};
 pub use plans::items::{

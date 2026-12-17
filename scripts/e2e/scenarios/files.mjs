@@ -145,7 +145,6 @@ export async function run({ client, data, check }) {
 			"attachments_purge",
 		);
 		assert.equal(result.id, copy.id);
-		assert.equal(result.file_removed, true);
 	});
 
 	let backupName;

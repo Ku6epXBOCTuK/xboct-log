@@ -8,7 +8,7 @@ use sqlx::FromRow;
 use crate::common::now_iso;
 use crate::fetch::fetch_by_id;
 use crate::ids::{AttachmentId, DeletedAttachmentId, TaskKey};
-use crate::media::{attachment_format, extension_of, stored_path};
+use crate::media::{MediaStore, attachment_format, extension_of};
 use crate::{AppError, Result, Sql};
 
 pub const MAX_ATTACHMENT_SIZE: u64 = 20 * 1024 * 1024;
@@ -77,7 +77,6 @@ pub struct PurgedAttachment {
     pub id: AttachmentId,
     pub task_id: TaskKey,
     pub file_name: String,
-    pub file_removed: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
@@ -104,10 +103,8 @@ fn to_attachment(row: &Row, missing: bool) -> Result<Attachment> {
     })
 }
 
-async fn is_missing(media_dir: &Path, row: &Row) -> bool {
-    tokio::fs::metadata(stored_path(media_dir, &row.id, &row.stored_name))
-        .await
-        .is_err()
+async fn is_missing(media: &MediaStore, row: &Row) -> bool {
+    !media.exists(&row.id, &row.stored_name).await
 }
 
 async fn row_by_id(mut sql: impl Sql, id: &AttachmentId) -> Result<Option<Row>> {
@@ -115,10 +112,10 @@ async fn row_by_id(mut sql: impl Sql, id: &AttachmentId) -> Result<Option<Row>> 
     fetch_by_id(sqlx::query(SELECT_BY_ID).bind(id.as_str()), &mut *conn).await
 }
 
-async fn with_missing(media_dir: &Path, rows: Vec<Row>) -> Result<Vec<Attachment>> {
+async fn with_missing(media: &MediaStore, rows: Vec<Row>) -> Result<Vec<Attachment>> {
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
-        let missing = is_missing(media_dir, &row).await;
+        let missing = is_missing(media, &row).await;
         items.push(to_attachment(&row, missing)?);
     }
     Ok(items)
@@ -138,7 +135,6 @@ pub(crate) use write::add_attachment_tx;
 pub(crate) use write::decode_base64;
 #[cfg(test)]
 pub(crate) use write::safe_name;
-pub(crate) use write::write_stored_file;
 pub use write::{add_attachment, add_attachment_from_base64, add_attachment_from_path};
 
 #[cfg(test)]

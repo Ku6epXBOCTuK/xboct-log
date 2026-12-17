@@ -47,7 +47,7 @@ pub async fn list_attachments(
     let mut conn = sql.conn().await?;
     let task_id = crate::resolve_task_id_scoped(&mut *conn, scope, task_id).await?;
     let rows = scoped_rows(&mut conn, scope, Some(&task_id)).await?;
-    with_missing(media_dir, rows).await
+    with_missing(&MediaStore::new(media_dir), rows).await
 }
 
 pub async fn list_all_attachments(
@@ -57,7 +57,7 @@ pub async fn list_all_attachments(
 ) -> Result<Vec<Attachment>> {
     let mut conn = sql.conn().await?;
     let rows = scoped_rows(&mut conn, scope, None).await?;
-    with_missing(media_dir, rows).await
+    with_missing(&MediaStore::new(media_dir), rows).await
 }
 
 pub async fn list_deleted_attachments(
@@ -85,9 +85,10 @@ pub async fn list_deleted_attachments(
     scope.push_project_filter(&mut qb, crate::access::ProjectColumn::TaskAlias);
     qb.push(" ORDER BY a.deleted_at DESC, a.id ASC");
     let rows: Vec<DeletedRow> = qb.build_query_as().fetch_all(&mut *conn).await?;
+    let media = MediaStore::new(media_dir);
     let mut items = Vec::new();
     for row in rows {
-        let missing = is_missing(media_dir, &row.row).await;
+        let missing = is_missing(&media, &row.row).await;
         items.push(DeletedAttachment {
             attachment: to_attachment(&row.row, missing)?,
             task_title: row.task_title,
@@ -114,7 +115,7 @@ pub async fn attachment_by_id(
     let Some(row) = row else {
         return Ok(None);
     };
-    let missing = is_missing(media_dir, &row).await;
+    let missing = is_missing(&MediaStore::new(media_dir), &row).await;
     Ok(Some(to_attachment(&row, missing)?))
 }
 
@@ -131,7 +132,7 @@ pub async fn verify_attachments(
     };
     let rows = scoped_rows(&mut conn, scope, task_id.as_ref()).await?;
     let mut check = AttachmentCheck::default();
-    for item in with_missing(media_dir, rows).await? {
+    for item in with_missing(&MediaStore::new(media_dir), rows).await? {
         if item.missing {
             check.missing.push(item);
         } else {
