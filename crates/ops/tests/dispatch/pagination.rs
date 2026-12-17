@@ -175,6 +175,42 @@ async fn mcp_keeps_its_own_pagination_and_budget() {
 }
 
 #[tokio::test]
+async fn mcp_returns_an_oversized_element_whole_and_advances_paging() {
+    let mut ctx = context().await;
+    let project_id = project(&ctx).await;
+    let description = "x".repeat(24 * 1024 * 2);
+    for (title, text) in [("A huge", description.as_str()), ("B small", "small")] {
+        dispatch(
+            &ctx,
+            "tasks_create",
+            json!({
+                "project_id": project_id,
+                "title": title,
+                "description": text,
+            }),
+        )
+        .await
+        .unwrap();
+    }
+    ctx.meta.source = ActivitySource::Mcp;
+
+    let page = dispatch(
+        &ctx,
+        "tasks_list",
+        json!({"limit": 100, "include_description": true, "sort": "title"}),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(page["size"], 1);
+    assert_eq!(page["next_offset"], 1);
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+    assert_eq!(page["items"][0]["title"], "A huge");
+    assert_eq!(page["items"][0]["description"], description);
+    assert!(serde_json::to_string(&page).unwrap().len() > 24 * 1024);
+}
+
+#[tokio::test]
 async fn mcp_budget_applies_to_any_list_response() {
     let mut ctx = context().await;
     let project_id = project(&ctx).await;

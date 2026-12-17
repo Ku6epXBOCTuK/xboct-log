@@ -6,9 +6,9 @@ fn within_budget(value: &Value) -> bool {
     serde_json::to_string(value).is_ok_and(|json| json.len() <= RESPONSE_BUDGET_BYTES)
 }
 
-fn truncate_array(value: &mut Value, key: &str) -> Option<usize> {
+fn truncate_items(value: &mut Value) -> Option<usize> {
     let full = serde_json::to_string(value).ok()?;
-    let items = value.get_mut(key)?.as_array_mut()?;
+    let items = value.get_mut("items")?.as_array_mut()?;
     let lengths = items
         .iter()
         .map(|item| {
@@ -35,17 +35,7 @@ pub fn mcp_response(value: &mut Value) {
     if within_budget(value) {
         return;
     }
-    let mut items_kept = None;
-    for key in ["items", "attachments", "links"] {
-        let kept = truncate_array(value, key);
-        if key == "items" {
-            items_kept = kept;
-        }
-        if within_budget(value) {
-            break;
-        }
-    }
-    let Some(keep) = items_kept else {
+    let Some(keep) = truncate_items(value) else {
         return;
     };
     if value.get("size").is_some() {
@@ -112,16 +102,39 @@ mod tests {
     }
 
     #[test]
-    fn mcp_response_truncates_attachment_lists() {
+    fn mcp_response_keeps_an_oversized_item_whole() {
+        let description = "x".repeat(RESPONSE_BUDGET_BYTES * 2);
+        let mut page = json!({
+            "items": [
+                {"id": "LOG-1", "description": description},
+                {"id": "LOG-2", "description": "small"}
+            ],
+            "total": 2,
+            "offset": 0,
+            "size": 2,
+            "page_size": 100
+        });
+        mcp_response(&mut page);
+        assert_eq!(page["items"].as_array().unwrap().len(), 1);
+        assert_eq!(page["items"][0]["description"], description);
+        assert_eq!(page["size"], 1);
+        assert_eq!(page["next_offset"], 1);
+        assert!(serde_json::to_string(&page).unwrap().len() > RESPONSE_BUDGET_BYTES);
+    }
+
+    #[test]
+    fn mcp_response_keeps_attachment_and_link_lists_whole() {
         let mut reply = json!({
             "id": "LOG-1",
             "attachments": (1..=40)
                 .map(|number| json!({"id": format!("ATT-{number}"), "file_name": "x".repeat(1000)}))
+                .collect::<Vec<_>>(),
+            "links": (1..=40)
+                .map(|number| json!({"id": format!("LINK-{number}"), "title": "x".repeat(1000)}))
                 .collect::<Vec<_>>()
         });
+        let before = reply.clone();
         mcp_response(&mut reply);
-        let count = reply["attachments"].as_array().unwrap().len();
-        assert!(count > 0 && count < 40);
-        assert!(serde_json::to_string(&reply).unwrap().len() <= RESPONSE_BUDGET_BYTES);
+        assert_eq!(reply, before);
     }
 }
