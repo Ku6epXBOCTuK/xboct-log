@@ -6,9 +6,8 @@ pub(crate) fn access_for_context(
     context
         .extensions
         .get::<axum::http::request::Parts>()
-        .and_then(|parts| crate::auth::from_extensions(&parts.extensions))
-        .ok_or_else(|| AppError::unauthorized("sign in required"))?
-        .access()
+        .and_then(|parts| parts.extensions.get::<Access>().cloned())
+        .ok_or_else(|| AppError::unauthorized("sign in required"))
 }
 
 pub(crate) fn request_meta(

@@ -17,12 +17,12 @@ use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    APP_NAME, AppError, AttachmentId, BackupKind, attachment_format, media::AttachmentKind as Kind,
-    read_attachment_file, read_deleted_attachment_file, run_backup,
+    APP_NAME, Access, AppError, AttachmentId, BackupKind, attachment_format,
+    media::AttachmentKind as Kind, read_attachment_file, read_deleted_attachment_file, run_backup,
 };
 use xboct_log_ops::{operation_schema, schema_of};
 
-use crate::auth::{Auth, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt};
+use crate::auth::{AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt};
 use crate::contract::{
     AuthState, Health, LoginInput, LoginOutput, LogoutOutput, Session, SessionSlot,
 };
@@ -31,7 +31,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Access {
+pub(crate) enum RouteAccess {
     Public,
     Session,
 }
@@ -89,7 +89,7 @@ pub(crate) enum Transport {
 pub(crate) struct Route {
     pub(crate) method: RouteMethod,
     pub(crate) path: &'static str,
-    pub(crate) access: Access,
+    pub(crate) access: RouteAccess,
     pub(crate) transport: Transport,
 }
 
@@ -109,7 +109,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: RouteMethod::Get,
         path: "/api/health",
-        access: Access::Public,
+        access: RouteAccess::Public,
         transport: Transport::Json(JsonRoute {
             operation_id: "health",
             summary: "Report the app name, version and instance id",
@@ -122,7 +122,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: RouteMethod::Get,
         path: "/api/auth/state",
-        access: Access::Public,
+        access: RouteAccess::Public,
         transport: Transport::Json(JsonRoute {
             operation_id: "auth_state",
             summary: "Report whether authentication is required and if the caller is signed in",
@@ -135,7 +135,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: RouteMethod::Post,
         path: "/api/auth/login",
-        access: Access::Public,
+        access: RouteAccess::Public,
         transport: Transport::Json(JsonRoute {
             operation_id: "auth_login",
             summary: "Exchange a username and password for a session",
@@ -152,7 +152,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: RouteMethod::Post,
         path: "/api/auth/logout",
-        access: Access::Public,
+        access: RouteAccess::Public,
         transport: Transport::Json(JsonRoute {
             operation_id: "auth_logout",
             summary: "Revoke the current session and clear the cookie",
@@ -165,7 +165,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: RouteMethod::Post,
         path: "/api/hook",
-        access: Access::Public,
+        access: RouteAccess::Public,
         transport: Transport::Json(JsonRoute {
             operation_id: "hook",
             summary: "Close tasks found by repository from a hook payload",
@@ -185,54 +185,54 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: RouteMethod::Get,
         path: "/api/openapi.json",
-        access: Access::Session,
+        access: RouteAccess::Session,
         transport: Transport::Document,
     },
     Route {
         method: RouteMethod::Get,
         path: "/api/events",
-        access: Access::Session,
+        access: RouteAccess::Session,
         transport: Transport::Stream,
     },
     Route {
         method: RouteMethod::Post,
         path: "/api/backup",
-        access: Access::Session,
+        access: RouteAccess::Session,
         transport: Transport::Snapshot,
     },
     Route {
         method: RouteMethod::Get,
         path: "/media/{id}",
-        access: Access::Session,
+        access: RouteAccess::Session,
         transport: Transport::Binary,
     },
     Route {
         method: RouteMethod::Get,
         path: "/deleted/media/{id}",
-        access: Access::Session,
+        access: RouteAccess::Session,
         transport: Transport::Binary,
     },
     Route {
         method: RouteMethod::Any,
         path: "/mcp",
-        access: Access::Session,
+        access: RouteAccess::Session,
         transport: Transport::Protocol,
     },
 ];
 
-pub(crate) fn is_public(path: &str) -> bool {
-    ROUTES
-        .iter()
-        .any(|route| route.access == Access::Public && route.path == path)
+pub(crate) fn stateless_router() -> Router<AppState> {
+    Router::new()
+        .route("/api/health", get(health))
+        .route("/api/auth/logout", post(logout))
 }
 
-pub(crate) fn router(hook_enabled: bool) -> Router<AppState> {
+pub(crate) fn auth_context_router(hook_enabled: bool) -> Router<AppState> {
     Router::new()
         .route(
             "/api/hook",
             post(
                 move |State(state): State<AppState>,
-                      Extension(auth): Extension<Auth>,
+                      Extension(auth): Extension<AuthContext>,
                       headers: HeaderMap,
                       body: Bytes| async move {
                     hook_endpoint(&state, &headers, &auth, &body, hook_enabled).await
@@ -241,8 +241,10 @@ pub(crate) fn router(hook_enabled: bool) -> Router<AppState> {
         )
         .route("/api/auth/state", get(auth_state))
         .route("/api/auth/login", post(login))
-        .route("/api/auth/logout", post(logout))
-        .route("/api/health", get(health))
+}
+
+pub(crate) fn protected_router() -> Router<AppState> {
+    Router::new()
         .route("/api/openapi.json", get(openapi_document))
         .route("/api/events", get(events))
         .route("/api/backup", post(backup))
@@ -254,7 +256,7 @@ pub(crate) fn router(hook_enabled: bool) -> Router<AppState> {
 async fn hook_endpoint(
     state: &AppState,
     headers: &HeaderMap,
-    auth: &Auth,
+    auth: &AuthContext,
     body: &[u8],
     hook_enabled: bool,
 ) -> Response {
@@ -267,17 +269,18 @@ async fn hook_endpoint(
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let ctx = match request_ctx(state, headers, auth) {
-        Ok(ctx) => ctx,
+    let access = match auth.access() {
+        Ok(access) => access,
         Err(error) => return error_response(&error),
     };
+    let ctx = request_ctx(state, headers, access);
     match xboct_log_ops::dispatch(&ctx, "hook", input).await {
         Ok(value) => ok_response(value),
         Err(error) => error_response(&error),
     }
 }
 
-async fn auth_state(Extension(auth): Extension<Auth>) -> Response {
+async fn auth_state(Extension(auth): Extension<AuthContext>) -> Response {
     let state = match auth.mode() {
         AuthMode::Local => AuthState::Local,
         AuthMode::Required => AuthState::Required {
@@ -295,7 +298,7 @@ async fn auth_state(Extension(auth): Extension<Auth>) -> Response {
 
 async fn login(
     State(state): State<AppState>,
-    Extension(auth): Extension<Auth>,
+    Extension(auth): Extension<AuthContext>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Bytes,
@@ -437,16 +440,13 @@ async fn openapi_document() -> Json<serde_json::Value> {
 
 async fn events(
     State(state): State<AppState>,
-    Extension(auth): Extension<Auth>,
+    Extension(access): Extension<Access>,
     headers: HeaderMap,
 ) -> Response {
     let events = state.events.clone();
     let store = state.auth.clone();
     let token = request_token(&headers);
-    let restricted = auth
-        .access()
-        .map(|access| !access.is_admin())
-        .unwrap_or(true);
+    let restricted = !access.is_admin();
     let mut changes = events.subscribe();
     let mut resets = events.subscribe_reset();
     let stream = async_stream::stream! {
@@ -531,8 +531,8 @@ struct BackupFailed {
     error: String,
 }
 
-async fn backup(State(state): State<AppState>, Extension(auth): Extension<Auth>) -> Response {
-    if let Err(error) = auth.access().and_then(|access| access.require_admin()) {
+async fn backup(State(state): State<AppState>, Extension(access): Extension<Access>) -> Response {
+    if let Err(error) = access.require_admin() {
         return error_response(&error);
     }
     let saved = run_backup(
@@ -566,13 +566,9 @@ async fn backup(State(state): State<AppState>, Extension(auth): Extension<Auth>)
 
 async fn media(
     State(state): State<AppState>,
-    Extension(auth): Extension<Auth>,
+    Extension(access): Extension<Access>,
     Path(id): Path<AttachmentId>,
 ) -> Response {
-    let access = match auth.access() {
-        Ok(access) => access,
-        Err(error) => return error_response(&error),
-    };
     let scope = access.read_scope();
     let contents =
         read_attachment_file(&state.db, &state.config.resolved_media_dir(), &id, &scope).await;
@@ -581,13 +577,9 @@ async fn media(
 
 async fn deleted_media(
     State(state): State<AppState>,
-    Extension(auth): Extension<Auth>,
+    Extension(access): Extension<Access>,
     Path(id): Path<AttachmentId>,
 ) -> Response {
-    let access = match auth.access() {
-        Ok(access) => access,
-        Err(error) => return error_response(&error),
-    };
     let scope = access.read_scope();
     let contents =
         read_deleted_attachment_file(&state.db, &state.config.resolved_media_dir(), &id, &scope)

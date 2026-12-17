@@ -312,32 +312,73 @@ async fn remote_login_sets_a_secure_cookie() {
 }
 
 #[tokio::test]
-async fn adding_a_user_switches_mode_without_restart() {
+async fn adding_a_user_switches_mode_on_the_next_request() {
     let app = test_migrated_app().await;
     let path = app.state.config.auth_db_path();
     let external = AuthStore::open(&path, &app.state.config).await.unwrap();
     external.create_user("alice", PASSWORD).await.unwrap();
 
-    let state = tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        loop {
-            let (status, _, body) = app.get("/api/auth/state").await;
-            if status == StatusCode::OK {
-                let value: Value = serde_json::from_slice(&body).unwrap();
-                if value["mode"] == "required" {
-                    break value;
-                }
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the watcher switches the mode");
+    let (status, _, body) = app.get("/api/auth/state").await;
+    assert_eq!(status, StatusCode::OK);
+    let state: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(state["mode"], "required");
     assert_eq!(state["session"], Value::Null);
 
     let (status, _, _) = app.post_json("/api/tasks_list", "{}", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     external.close().await;
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn resetting_a_password_revokes_the_session_on_the_next_request() {
+    let (app, router, _) = required_app("alice").await;
+    let token = sign_in_token(&router, "alice").await;
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        Some(&token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let path = app.state.config.auth_db_path();
+    let external = AuthStore::open(&path, &app.state.config).await.unwrap();
+    external
+        .reset_password("alice", "another correct horse")
+        .await
+        .unwrap();
+    external.close().await;
+
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        Some(&token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn stateless_routes_do_not_read_the_auth_database() {
+    let app = test_migrated_app().await;
+    app.state.auth.close().await;
+
+    let (status, _, _) = app.get("/api/health").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = app.get("/").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _, _) = app.post_json("/api/tasks_list", "{}", None).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     app.stop().await;
 }
 

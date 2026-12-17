@@ -122,7 +122,6 @@ async fn router(dir: &Path) -> Router {
             .await
             .unwrap(),
     );
-    auth.watch().await.unwrap();
     app(
         AppState {
             db,

@@ -88,9 +88,9 @@ xboct-log user reset bob --data <dir>
 The commands read the password from the terminal or stdin. A password never goes
 into argv, logs or the request log. `reset` also revokes all sessions of that
 user. Adding, resetting and changing grants take effect without restarting the
-server; the running server notices changes made by the `user` commands within
-about 100 milliseconds. Existing accounts from an older `auth.db` become
-administrators on the first start.
+server; the running server reads the current accounts and permissions on the
+next request. Existing accounts from an older `auth.db` become administrators on
+the first start.
 
 A member gets access only to projects with an explicit grant. A `read` grant
 allows queries, list counts, comments and attachment reads in that project. A
@@ -107,13 +107,12 @@ rename tags. Any member with write access to at least one project can create or
 restore a tag; a member can add or remove tasks of projects with write access in
 a plan the member can read. An empty plan is visible only to administrators.
 Project grants require an existing project id; archived projects stay valid for
-grants. Permissions are stored in `<data>/auth.db`. The server picks up grant
-changes made by the `user` commands within about 100 milliseconds; changes made
-inside the server process apply to the next HTTP or MCP call. Sessions stay
-valid unless the password is reset. A project the caller cannot read is reported
-as `404 Not Found`; a readable project where the caller lacks write access is
-`403 Forbidden`. An operation that fails the permission check is not cached by
-idempotency.
+grants. Permissions are stored in `<data>/auth.db`. The server reads grant
+changes made by the `user` commands and changes made inside the server process
+on the next HTTP or MCP call. Sessions stay valid unless the password is reset.
+A project the caller cannot read is reported as `404 Not Found`; a readable
+project where the caller lacks write access is `403 Forbidden`. An operation
+that fails the permission check is not cached by idempotency.
 
 The live change stream at `/api/events` sends full invalidation metadata
 (sequence, entity, operation, source and client) to administrators and local

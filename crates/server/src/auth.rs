@@ -1,20 +1,11 @@
-use std::{
-    collections::HashMap,
-    fmt,
-    net::IpAddr,
-    path::Path,
-    sync::{Arc, Mutex, PoisonError, RwLock, Weak},
-    time::Duration,
-};
+use std::{fmt, net::IpAddr, path::Path, sync::Arc};
 
 use argon2::{Argon2, PasswordHash, PasswordHasher as _, PasswordVerifier};
-use axum::http::Extensions;
 use chrono::Utc;
 use schemars::JsonSchema;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{Connection as _, SqliteConnection, sqlite::SqliteConnectOptions};
-use tokio::{sync::Semaphore, task::JoinHandle};
+use tokio::sync::Semaphore;
 use xboct_log_core::{
     Access, ActivitySource, Actor, AppError, Config, Db, InstanceRole, MissingEntity, Principal,
     ProjectId, ProjectRole, RequestMeta, Result, SqliteWriteResult,
@@ -26,8 +17,6 @@ pub const COOKIE_NAME: &str = "xboct_session";
 const USERNAME_MAX_LENGTH: usize = 128;
 const PASSWORD_MIN_LENGTH: usize = 12;
 const TOKEN_BYTES: usize = 32;
-const AUTH_WATCH_INTERVAL: Duration = Duration::from_millis(100);
-const AUTH_WATCH_RETRY: Duration = Duration::from_secs(1);
 
 struct UserRef<'a>(&'a str);
 
@@ -67,11 +56,11 @@ pub enum AuthMode {
 }
 
 impl AuthMode {
-    pub fn from_user_count(count: i64) -> Self {
-        if count == 0 {
-            Self::Local
-        } else {
+    pub fn from_has_users(has_users: bool) -> Self {
+        if has_users {
             Self::Required
+        } else {
+            Self::Local
         }
     }
 }
@@ -90,12 +79,12 @@ pub struct UserProjectGrant {
 }
 
 #[derive(Debug, Clone)]
-pub enum Auth {
+pub enum AuthContext {
     Local,
     Required { principal: Option<Principal> },
 }
 
-impl Auth {
+impl AuthContext {
     pub fn mode(&self) -> AuthMode {
         match self {
             Self::Local => AuthMode::Local,
@@ -158,10 +147,6 @@ struct AttemptWindow {
     started_at: i64,
 }
 
-pub(crate) fn from_extensions(extensions: &Extensions) -> Option<&Auth> {
-    extensions.get::<Auth>()
-}
-
 pub(crate) fn request_meta(
     source: ActivitySource,
     client: Option<String>,
@@ -174,21 +159,6 @@ pub(crate) fn request_meta(
         actor,
         instance_id: instance_id.to_owned(),
     }
-}
-
-#[derive(Debug, Clone)]
-struct CachedSession {
-    principal: Principal,
-    expires_at: i64,
-}
-
-#[derive(Debug)]
-struct AuthCache {
-    mode: AuthMode,
-    revision: i64,
-    generation: u64,
-    degraded: bool,
-    sessions: HashMap<String, CachedSession>,
 }
 
 struct PasswordHasher {
@@ -249,8 +219,6 @@ pub struct AuthStore {
     dummy_hash: String,
     login: LoginLimits,
     passwords: PasswordHasher,
-    cache: Arc<RwLock<AuthCache>>,
-    watcher: Mutex<Option<JoinHandle<()>>>,
 }
 
 static AUTH_MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
@@ -280,112 +248,24 @@ impl AuthStore {
         }
         let passwords = PasswordHasher::new();
         let dummy_hash = passwords.hash(DUMMY_PASSWORD.to_owned()).await?;
-        let mut connection = db.pool().acquire().await?;
-        let mode = load_mode(&mut connection).await?;
-        let revision = load_revision(&mut connection).await?;
-        drop(connection);
         Ok(Self {
             db,
             ttl_secs: config.session_ttl_secs,
             dummy_hash,
             login: LoginLimits::from(config),
             passwords,
-            cache: Arc::new(RwLock::new(AuthCache {
-                mode,
-                revision,
-                generation: 0,
-                degraded: false,
-                sessions: HashMap::new(),
-            })),
-            watcher: Mutex::new(None),
         })
     }
 
     pub async fn close(&self) {
-        self.stop_watcher();
         self.db.pool().close().await;
     }
 
-    pub async fn watch(self: &Arc<Self>) -> Result<()> {
-        let already_watching = {
-            let slot = self.watcher.lock().expect("auth watcher lock");
-            slot.is_some()
-        };
-        if already_watching {
-            return Ok(());
-        }
-        let connection = open_watch_connection(self.db.path()).await?;
-        let mut slot = self.watcher.lock().expect("auth watcher lock");
-        if slot.is_some() {
-            return Ok(());
-        }
-        let weak = Arc::downgrade(self);
-        *slot = Some(tokio::spawn(run_watcher(weak, Some(connection))));
-        Ok(())
-    }
-
-    fn stop_watcher(&self) {
-        let handle = {
-            let mut slot = self.watcher.lock().expect("auth watcher lock");
-            slot.take()
-        };
-        if let Some(handle) = handle {
-            handle.abort();
-        }
-    }
-
     pub async fn mode(&self) -> Result<AuthMode> {
-        let (mode, degraded) = {
-            let cache = self.cache.read().expect("auth cache lock");
-            (cache.mode, cache.degraded)
-        };
-        if !degraded {
-            return Ok(mode);
-        }
-        let mode = AuthMode::from_user_count(self.user_count().await?);
-        let mut cache = self.cache.write().expect("auth cache lock");
-        cache.mode = mode;
-        cache.degraded = false;
-        Ok(mode)
-    }
-
-    fn apply_snapshot(&self, mode: AuthMode, revision: i64) {
-        let mut cache = self.cache.write().expect("auth cache lock");
-        let changed = cache.mode != mode || cache.revision != revision;
-        cache.mode = mode;
-        cache.revision = revision;
-        cache.degraded = false;
-        if changed {
-            cache.generation = cache.generation.wrapping_add(1);
-            cache.sessions.clear();
-        }
-    }
-
-    fn mark_degraded(&self) {
-        let mut cache = self.cache.write().expect("auth cache lock");
-        cache.degraded = true;
-        cache.generation = cache.generation.wrapping_add(1);
-        cache.sessions.clear();
-    }
-
-    fn apply_user_change(&self) {
-        let mut cache = self.cache.write().expect("auth cache lock");
-        cache.mode = AuthMode::Required;
-        cache.generation = cache.generation.wrapping_add(1);
-        cache.sessions.clear();
-    }
-
-    fn invalidate_sessions(&self) {
-        let mut cache = self.cache.write().expect("auth cache lock");
-        cache.generation = cache.generation.wrapping_add(1);
-        cache.sessions.clear();
-    }
-
-    pub async fn user_count(&self) -> Result<i64> {
-        sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        let has_users: i64 = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users)")
             .fetch_one(self.db.pool())
-            .await
-            .map_err(Into::into)
+            .await?;
+        Ok(AuthMode::from_has_users(has_users != 0))
     }
 
     pub async fn admin_count(&self) -> Result<i64> {
@@ -484,7 +364,6 @@ impl AuthStore {
         .await
         .conflict_with(format!("user already exists: {username}"))?;
         tx.commit().await?;
-        self.apply_user_change();
         Ok(Actor::new(id, username))
     }
 
@@ -511,7 +390,6 @@ impl AuthStore {
         .bind(role.as_str())
         .execute(self.db.pool())
         .await?;
-        self.invalidate_sessions();
         Ok(())
     }
 
@@ -529,7 +407,6 @@ impl AuthStore {
         .execute(self.db.pool())
         .await?;
         if updated.rows_affected() > 0 {
-            self.invalidate_sessions();
             return Ok(());
         }
         let current: Option<String> =
@@ -557,7 +434,6 @@ impl AuthStore {
                 project_id: project_id.trim(),
             }));
         }
-        self.invalidate_sessions();
         Ok(())
     }
 
@@ -592,17 +468,6 @@ impl AuthStore {
 
     pub async fn resolve_principal(&self, token: &str) -> Result<Option<Principal>> {
         let token_hash = hex_digest(token.as_bytes());
-        let (generation, cached) = {
-            let cache = self.cache.read().expect("auth cache lock");
-            (cache.generation, cache.sessions.get(&token_hash).cloned())
-        };
-        if let Some(session) = cached {
-            if session.expires_at > now_secs() {
-                return Ok(Some(session.principal));
-            }
-            self.expire_session(&token_hash).await?;
-            return Ok(None);
-        }
         let Some((actor, expires_at)) = self.session_from_db(&token_hash).await? else {
             return Ok(None);
         };
@@ -610,26 +475,11 @@ impl AuthStore {
             self.expire_session(&token_hash).await?;
             return Ok(None);
         }
-        let principal = match self.principal_for_actor(actor).await {
-            Ok(principal) => principal,
-            Err(error) if error.kind() == xboct_log_core::AppErrorKind::NotFound => {
-                return Ok(None);
-            }
-            Err(error) => return Err(error),
-        };
-        {
-            let mut cache = self.cache.write().expect("auth cache lock");
-            if cache.generation == generation && !cache.degraded {
-                cache.sessions.insert(
-                    token_hash,
-                    CachedSession {
-                        principal: principal.clone(),
-                        expires_at,
-                    },
-                );
-            }
+        match self.principal_for_actor(actor).await {
+            Ok(principal) => Ok(Some(principal)),
+            Err(error) if error.kind() == xboct_log_core::AppErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
         }
-        Ok(Some(principal))
     }
 
     pub async fn reset_password(&self, username: &str, password: &str) -> Result<()> {
@@ -652,7 +502,6 @@ impl AuthStore {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        self.invalidate_sessions();
         Ok(())
     }
 
@@ -799,36 +648,12 @@ impl AuthStore {
         Ok(token)
     }
 
-    pub async fn resolve_token(&self, token: &str) -> Result<Option<Actor>> {
-        let token_hash = hex_digest(token.as_bytes());
-        let cached = {
-            let cache = self.cache.read().expect("auth cache lock");
-            cache.sessions.get(&token_hash).cloned()
-        };
-        if let Some(session) = cached {
-            if session.expires_at > now_secs() {
-                return Ok(Some(session.principal.actor().clone()));
-            }
-            self.expire_session(&token_hash).await?;
-            return Ok(None);
-        }
-        let Some((actor, expires_at)) = self.session_from_db(&token_hash).await? else {
-            return Ok(None);
-        };
-        if expires_at <= now_secs() {
-            self.expire_session(&token_hash).await?;
-            return Ok(None);
-        }
-        Ok(Some(actor))
-    }
-
     pub async fn revoke_token(&self, token: &str) -> Result<()> {
         let token_hash = hex_digest(token.as_bytes());
         sqlx::query("DELETE FROM auth_sessions WHERE token_hash = ?")
             .bind(&token_hash)
             .execute(self.db.pool())
             .await?;
-        self.remove_cached_session(&token_hash);
         Ok(())
     }
 
@@ -847,23 +672,7 @@ impl AuthStore {
             .bind(token_hash)
             .execute(self.db.pool())
             .await?;
-        self.remove_cached_session(token_hash);
         Ok(())
-    }
-
-    fn remove_cached_session(&self, token_hash: &str) {
-        let mut cache = self.cache.write().expect("auth cache lock");
-        cache.generation = cache.generation.wrapping_add(1);
-        cache.sessions.remove(token_hash);
-    }
-}
-
-impl Drop for AuthStore {
-    fn drop(&mut self) {
-        let mut slot = self.watcher.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(handle) = slot.take() {
-            handle.abort();
-        }
     }
 }
 
@@ -913,96 +722,10 @@ fn now_secs() -> i64 {
     Utc::now().timestamp()
 }
 
-async fn load_mode(connection: &mut SqliteConnection) -> Result<AuthMode> {
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-        .fetch_one(&mut *connection)
-        .await?;
-    Ok(AuthMode::from_user_count(count))
-}
-
-async fn load_revision(connection: &mut SqliteConnection) -> Result<i64> {
-    sqlx::query_scalar("SELECT value FROM auth_revision WHERE id = 1")
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(Into::into)
-}
-
-async fn open_watch_connection(path: &Path) -> Result<SqliteConnection> {
-    let options = SqliteConnectOptions::new()
-        .filename(path)
-        .busy_timeout(Duration::from_secs(5));
-    SqliteConnection::connect_with(&options)
-        .await
-        .map_err(|error| AppError::unexpected(format!("cannot open auth watcher: {error}")))
-}
-
-async fn run_watcher(weak: Weak<AuthStore>, mut connection: Option<SqliteConnection>) {
-    let mut interval = tokio::time::interval(AUTH_WATCH_INTERVAL);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut last_data_version: Option<i64> = None;
-    loop {
-        interval.tick().await;
-        let Some(store) = weak.upgrade() else {
-            break;
-        };
-        if connection.is_none() {
-            match open_watch_connection(store.db.path()).await {
-                Ok(opened) => {
-                    connection = Some(opened);
-                    last_data_version = None;
-                }
-                Err(error) => {
-                    tracing::error!(%error, "auth watcher cannot reconnect");
-                    store.mark_degraded();
-                    tokio::time::sleep(AUTH_WATCH_RETRY).await;
-                    continue;
-                }
-            }
-        }
-        let Some(active) = connection.as_mut() else {
-            continue;
-        };
-        match watch_once(active, &store, &mut last_data_version).await {
-            Ok(()) => {}
-            Err(error) => {
-                tracing::error!(%error, "auth watcher failed");
-                store.mark_degraded();
-                connection = None;
-                last_data_version = None;
-                tokio::time::sleep(AUTH_WATCH_RETRY).await;
-            }
-        }
-    }
-}
-
-async fn watch_once(
-    connection: &mut SqliteConnection,
-    store: &AuthStore,
-    last_data_version: &mut Option<i64>,
-) -> Result<()> {
-    let data_version: i64 = sqlx::query_scalar("PRAGMA data_version")
-        .fetch_one(&mut *connection)
-        .await?;
-    if *last_data_version == Some(data_version) {
-        return Ok(());
-    }
-    let revision = load_revision(connection).await?;
-    let (cached_mode, cached_revision) = {
-        let cache = store.cache.read().expect("auth cache lock");
-        (cache.mode, cache.revision)
-    };
-    let mode = if cached_revision == revision {
-        cached_mode
-    } else {
-        load_mode(connection).await?
-    };
-    store.apply_snapshot(mode, revision);
-    *last_data_version = Some(data_version);
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use xboct_log_test_support::scratch_dir;
 
@@ -1032,9 +755,9 @@ mod tests {
     }
 
     #[test]
-    fn derives_the_mode_from_the_user_count() {
-        assert_eq!(AuthMode::from_user_count(0), AuthMode::Local);
-        assert_eq!(AuthMode::from_user_count(1), AuthMode::Required);
+    fn derives_the_mode_from_has_users() {
+        assert_eq!(AuthMode::from_has_users(false), AuthMode::Local);
+        assert_eq!(AuthMode::from_has_users(true), AuthMode::Required);
     }
 
     #[tokio::test]
@@ -1068,7 +791,11 @@ mod tests {
         let token = store.create_session(&actor).await.unwrap();
         assert_ne!(token, "correct horse battery");
         assert_eq!(
-            store.resolve_token(&token).await.unwrap(),
+            store
+                .resolve_principal(&token)
+                .await
+                .unwrap()
+                .map(|principal| principal.actor().clone()),
             Some(actor.clone())
         );
 
@@ -1085,7 +812,7 @@ mod tests {
         assert!(!stored[0].contains(&token));
 
         store.revoke_token(&token).await.unwrap();
-        assert!(store.resolve_token(&token).await.unwrap().is_none());
+        assert!(store.resolve_principal(&token).await.unwrap().is_none());
         store.close().await;
     }
 
@@ -1099,7 +826,7 @@ mod tests {
             .reset_password("bob", "second password")
             .await
             .unwrap();
-        assert!(store.resolve_token(&token).await.unwrap().is_none());
+        assert!(store.resolve_principal(&token).await.unwrap().is_none());
         assert_eq!(
             store
                 .authenticate(attempt("Bob", "first password"))
@@ -1136,7 +863,7 @@ mod tests {
             .await
             .unwrap();
         let token = store.create_session(&actor).await.unwrap();
-        assert!(store.resolve_token(&token).await.unwrap().is_none());
+        assert!(store.resolve_principal(&token).await.unwrap().is_none());
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM auth_sessions")
             .fetch_one(store.db.pool())
             .await
@@ -1330,64 +1057,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn watcher_applies_changes_made_by_another_store() {
-        let dir = scratch_dir("auth-watcher");
+    async fn changes_made_by_another_store_are_visible_immediately() {
+        let dir = scratch_dir("auth-two-stores");
         let path = dir.join("auth.db");
         let config = test_config(3600);
-        let primary = Arc::new(AuthStore::open(&path, &config).await.unwrap());
-        primary.watch().await.unwrap();
+        let primary = AuthStore::open(&path, &config).await.unwrap();
         let external = AuthStore::open(&path, &config).await.unwrap();
+        assert_eq!(primary.mode().await.unwrap(), AuthMode::Local);
+
         let actor = external
             .create_user("alice", "correct horse battery")
             .await
             .unwrap();
+        assert_eq!(primary.mode().await.unwrap(), AuthMode::Required);
         let token = external.create_session(&actor).await.unwrap();
-
-        let _principal = tokio::time::timeout(Duration::from_secs(2), async {
-            loop {
-                if primary.mode().await.unwrap() == AuthMode::Required
-                    && let Some(principal) = primary.resolve_principal(&token).await.unwrap()
-                {
-                    break principal;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the watcher switches to required mode");
+        let principal = primary
+            .resolve_principal(&token)
+            .await
+            .unwrap()
+            .expect("the session is visible");
+        assert!(principal.projects().is_empty());
 
         external
             .put_project_grant("alice", "PROJ", ProjectRole::Write)
             .await
             .unwrap();
-        tokio::time::timeout(Duration::from_secs(2), async {
-            loop {
-                let principal = primary.resolve_principal(&token).await.unwrap().unwrap();
-                if principal.projects().get(&ProjectId::new("proj")) == Some(&ProjectRole::Write) {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the watcher applies an external grant");
+        let principal = primary.resolve_principal(&token).await.unwrap().unwrap();
+        assert_eq!(
+            principal.projects().get(&ProjectId::new("proj")),
+            Some(&ProjectRole::Write)
+        );
 
         external
             .remove_project_grant("alice", "PROJ")
             .await
             .unwrap();
-        let final_principal = tokio::time::timeout(Duration::from_secs(2), async {
-            loop {
-                let principal = primary.resolve_principal(&token).await.unwrap().unwrap();
-                if principal.projects().is_empty() {
-                    break principal;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the watcher drops an external grant");
-        assert!(final_principal.projects().is_empty());
+        let principal = primary.resolve_principal(&token).await.unwrap().unwrap();
+        assert!(principal.projects().is_empty());
+
+        external
+            .reset_password("alice", "another correct horse")
+            .await
+            .unwrap();
+        assert!(primary.resolve_principal(&token).await.unwrap().is_none());
 
         primary.close().await;
         external.close().await;

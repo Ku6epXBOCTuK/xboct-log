@@ -16,10 +16,10 @@ use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService,
     session::{SessionStore, local::LocalSessionManager},
 };
-use xboct_log_core::{ActivitySource, AppError, CLIENT_HEADER, Config, Db, Events};
+use xboct_log_core::{Access, ActivitySource, AppError, CLIENT_HEADER, Config, Db, Events};
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
-use crate::auth::{Auth, AuthMode, AuthStore, COOKIE_NAME, TOKEN_HEADER};
+use crate::auth::{AuthContext, AuthMode, AuthStore, COOKIE_NAME, TOKEN_HEADER};
 use crate::contract::ErrorBody;
 
 pub mod accounts;
@@ -48,14 +48,20 @@ pub struct AppState {
 pub fn app(state: AppState, hook_enabled: bool) -> Router {
     let service = mcp_service(&state);
     let web_dir = state.config.web_dir.clone();
-    Router::new()
-        .merge(ops_router())
-        .merge(routes::router(hook_enabled))
+    let auth = state.auth.clone();
+    let protected = ops_router()
+        .merge(routes::protected_router())
         .layer(Extension(service))
         .layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth_middleware,
-        ))
+            auth.clone(),
+            require_session,
+        ));
+    let auth_context = routes::auth_context_router(hook_enabled)
+        .layer(middleware::from_fn_with_state(auth, load_auth_context));
+    Router::new()
+        .merge(routes::stateless_router())
+        .merge(auth_context)
+        .merge(protected)
         .with_state(state)
         .fallback(move |method: axum::http::Method, uri: axum::http::Uri| {
             let web_dir = web_dir.clone();
@@ -72,10 +78,10 @@ fn ops_router() -> Router<AppState> {
             &path,
             post(
                 move |State(state): State<AppState>,
-                      Extension(auth): Extension<Auth>,
+                      Extension(access): Extension<Access>,
                       headers: HeaderMap,
                       body: Bytes| async move {
-                    op_endpoint(&state, &headers, &auth, &body, name).await
+                    op_endpoint(&state, &headers, access, &body, name).await
                 },
             ),
         );
@@ -93,12 +99,7 @@ pub(crate) fn parse_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> xboct_l
         .map_err(|error| AppError::validation(format!("the request body is not json: {error}")))
 }
 
-pub(crate) fn request_ctx(
-    state: &AppState,
-    headers: &HeaderMap,
-    auth: &Auth,
-) -> xboct_log_core::Result<Ctx> {
-    let access = auth.access()?;
+pub(crate) fn request_ctx(state: &AppState, headers: &HeaderMap, access: Access) -> Ctx {
     let client = headers
         .get(CLIENT_HEADER)
         .and_then(|value| value.to_str().ok())
@@ -109,19 +110,19 @@ pub(crate) fn request_ctx(
         access.actor().cloned(),
         &state.instance_id,
     );
-    Ok(Ctx::new(
+    Ctx::new(
         state.db.clone(),
         state.events.clone(),
         state.config.clone(),
         access,
         meta,
-    ))
+    )
 }
 
 async fn op_endpoint(
     state: &AppState,
     headers: &HeaderMap,
-    auth: &Auth,
+    access: Access,
     body: &[u8],
     name: &str,
 ) -> Response {
@@ -129,10 +130,7 @@ async fn op_endpoint(
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let ctx = match request_ctx(state, headers, auth) {
-        Ok(ctx) => ctx,
-        Err(error) => return error_response(&error),
-    };
+    let ctx = request_ctx(state, headers, access);
     match dispatch(&ctx, name, input).await {
         Ok(value) => ok_response(value),
         Err(error) => error_response(&error),
@@ -154,20 +152,19 @@ pub(crate) fn error_response(error: &AppError) -> Response {
     (status, Json(body)).into_response()
 }
 
-async fn auth_middleware(
-    State(state): State<AppState>,
+async fn load_auth_context(
+    State(auth): State<Arc<AuthStore>>,
     mut request: Request<Body>,
     next: Next,
 ) -> Response {
-    let mode = match state.auth.mode().await {
+    let mode = match auth.mode().await {
         Ok(mode) => mode,
         Err(error) => return error_response(&error),
     };
     let principal = if mode == AuthMode::Required {
         match request_token(request.headers()) {
-            Some(token) => match state.auth.resolve_principal(&token).await {
-                Ok(Some(principal)) => Some(principal),
-                Ok(None) => None,
+            Some(token) => match auth.resolve_principal(&token).await {
+                Ok(principal) => principal,
                 Err(error) => return error_response(&error),
             },
             None => None,
@@ -175,23 +172,38 @@ async fn auth_middleware(
     } else {
         None
     };
-    if mode == AuthMode::Required && principal.is_none() && !is_public_path(request.uri().path()) {
-        return error_response(&AppError::unauthorized("sign in required"));
-    }
-    let auth = match mode {
-        AuthMode::Local => Auth::Local,
-        AuthMode::Required => Auth::Required { principal },
+    let context = match mode {
+        AuthMode::Local => AuthContext::Local,
+        AuthMode::Required => AuthContext::Required { principal },
     };
-    request.extensions_mut().insert(auth);
+    request.extensions_mut().insert(context);
     next.run(request).await
 }
 
-fn is_public_path(path: &str) -> bool {
-    routes::is_public(path)
-        || !(path.starts_with("/api/")
-            || path.starts_with("/mcp")
-            || path.starts_with("/media/")
-            || path.starts_with("/deleted/media/"))
+async fn require_session(
+    State(auth): State<Arc<AuthStore>>,
+    mut request: Request<Body>,
+    next: Next,
+) -> Response {
+    let mode = match auth.mode().await {
+        Ok(mode) => mode,
+        Err(error) => return error_response(&error),
+    };
+    let access = match mode {
+        AuthMode::Local => Access::local(),
+        AuthMode::Required => {
+            let Some(token) = request_token(request.headers()) else {
+                return error_response(&AppError::unauthorized("sign in required"));
+            };
+            match auth.resolve_principal(&token).await {
+                Ok(Some(principal)) => Access::user(principal),
+                Ok(None) => return error_response(&AppError::unauthorized("sign in required")),
+                Err(error) => return error_response(&error),
+            }
+        }
+    };
+    request.extensions_mut().insert(access);
+    next.run(request).await
 }
 
 pub(crate) fn request_token(headers: &HeaderMap) -> Option<String> {

@@ -5,7 +5,7 @@ use xboct_log_ops::schema::{self, Surface};
 use xboct_log_ops::{metadata, operation_schema};
 
 use crate::contract::ErrorBody;
-use crate::routes::{self, Access, Transport};
+use crate::routes::{self, RouteAccess, Transport};
 
 pub fn document() -> Value {
     let mut paths = Map::new();
@@ -93,7 +93,7 @@ pub fn document() -> Value {
             responses.insert(status.to_string(), error_response(description));
         }
         operation.insert("responses".to_owned(), Value::Object(responses));
-        if route.access == Access::Public {
+        if route.access == RouteAccess::Public {
             operation.insert("security".to_owned(), json!([]));
         }
         operation.insert("x-xboct-kind".to_owned(), json!(api.kind.as_str()));
@@ -252,7 +252,7 @@ mod tests {
             let operation = &document["paths"][route.path][method];
             assert_eq!(operation["operationId"], api.operation_id);
             assert_eq!(operation["x-xboct-kind"], api.kind.as_str());
-            if route.access == Access::Public {
+            if route.access == RouteAccess::Public {
                 assert_eq!(operation["security"], json!([]), "{}", route.path);
             } else {
                 assert!(operation.get("security").is_none(), "{}", route.path);
