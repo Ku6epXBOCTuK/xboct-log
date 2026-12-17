@@ -2,6 +2,38 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.26.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/1f08d118e85e1e90e45b8444f6bc93622f860325..v0.26.0) - 2026-12-17
+#### Features
+- (**activity**) store and expose full call context - ([fb1f3ad](https://github.com/Ku6epXBOCTuK/xboct-log/commit/fb1f3ad59889cdc7492ac540ff935f2e0a641ef2)) - Ku6epXBOCTuK
+- (**api**) separate MCP operations from HTTP route policy - ([166d283](https://github.com/Ku6epXBOCTuK/xboct-log/commit/166d283a60830011a937ec4e2dd6dedd2c8ce04f)) - Ku6epXBOCTuK
+- (**auth**) enforce project-scoped authorization across operations - ([617b1bc](https://github.com/Ku6epXBOCTuK/xboct-log/commit/617b1bcbbb7a75b201ce07008591852063c2e447)) - Ku6epXBOCTuK
+- (**auth**) support signing out and switching accounts - ([8298a60](https://github.com/Ku6epXBOCTuK/xboct-log/commit/8298a6089fcf865b5a2aef9d5a17114a93721b44)) - Ku6epXBOCTuK
+- (**auth**) add user authentication and actor tracking - ([1f08d11](https://github.com/Ku6epXBOCTuK/xboct-log/commit/1f08d118e85e1e90e45b8444f6bc93622f860325)) - Ku6epXBOCTuK
+#### Bug Fixes
+- (**auth**) remove cached auth state and cross-process watcher - ([018f5cd](https://github.com/Ku6epXBOCTuK/xboct-log/commit/018f5cdd888826d0b1ce621e97191613e6ecd42b)) - Ku6epXBOCTuK
+- (**auth**) offload password hashing and cache auth state - ([4519170](https://github.com/Ku6epXBOCTuK/xboct-log/commit/45191709cf4aba511091fcc5671a3e4d810bc611)) - Ku6epXBOCTuK
+- (**auth**) limit sign-in attempts per source and user - ([e79db81](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e79db811636d45a1aa2358b5123cbe1a8fd91e1f)) - Ku6epXBOCTuK
+- (**clipboard**) frame helper input with a bounded binary length prefix - ([6c4ea3d](https://github.com/Ku6epXBOCTuK/xboct-log/commit/6c4ea3d15bbea6cbd2c10d3824c9c4fd3a3a1160)) - Ku6epXBOCTuK
+- (**contract**) separate operations from server endpoints - ([d696a30](https://github.com/Ku6epXBOCTuK/xboct-log/commit/d696a3030963b4fe84d899ed1df49738825ce6bf)) - Ku6epXBOCTuK
+- (**core**) make ULOWER SQLite FFI boundary sound - ([fe42ed2](https://github.com/Ku6epXBOCTuK/xboct-log/commit/fe42ed279238725791e9e9658f3b92fae0550c04)) - Ku6epXBOCTuK
+- (**core**) make backup snapshots consistent, validated and retryable - ([d4adcde](https://github.com/Ku6epXBOCTuK/xboct-log/commit/d4adcdec18a241cf3b792281e20ed477754e3421)) - Ku6epXBOCTuK
+- (**core**) validate attachments input and reject invalid base64 - ([6e39adb](https://github.com/Ku6epXBOCTuK/xboct-log/commit/6e39adb0c5bd9ac1c19e9f808fe58712e06dfd16)) - Ku6epXBOCTuK
+- (**core**) keep attachment files consistent with transactions - ([fb12f44](https://github.com/Ku6epXBOCTuK/xboct-log/commit/fb12f449f338853cdf15b5f79688c8fb3bf344ee)) - Ku6epXBOCTuK
+- (**core**) confine request path to backup and web roots - ([bf75a08](https://github.com/Ku6epXBOCTuK/xboct-log/commit/bf75a08a11f3b0758b1b936e4db9b2ffb3fc5eb9)) - Ku6epXBOCTuK
+- (**mcp**) run auto-backup before commands - ([7050f5b](https://github.com/Ku6epXBOCTuK/xboct-log/commit/7050f5b0eacbc266514087ef862717dd944c4cdd)) - Ku6epXBOCTuK
+- (**protocol**) keep MCP elements whole and page metadate consistent - ([990708b](https://github.com/Ku6epXBOCTuK/xboct-log/commit/990708b3c8043a19791c82ff49f9d8716e3febf5)) - Ku6epXBOCTuK
+- (**refs**) unify reference parsing and keep invalid numbers as text - ([f59ab37](https://github.com/Ku6epXBOCTuK/xboct-log/commit/f59ab37278f72c28eff6f9fc76a7dbbf0badd60c)) - Ku6epXBOCTuK
+#### Refactoring
+- (**auth**) derive auth session from generated contract - ([e4f549e](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e4f549efb80d7a71c00dbd12293a3f1d94f8e9d3)) - Ku6epXBOCTuK
+- (**auth**) move session gate to the app shell - ([7e5f785](https://github.com/Ku6epXBOCTuK/xboct-log/commit/7e5f785407e4a517073d7865c1d1b88858e342da)) - Ku6epXBOCTuK
+- (**core**) unify missing-entity error messages through typed ids - ([0a8a5a6](https://github.com/Ku6epXBOCTuK/xboct-log/commit/0a8a5a65a2bdf8fd3f615230418278bd2cc82147)) - Ku6epXBOCTuK
+- (**core**) unify request metadate into a single type - ([c218f58](https://github.com/Ku6epXBOCTuK/xboct-log/commit/c218f58f73652f98e45c93c4c02b9a2fc09712f0)) - Ku6epXBOCTuK
+- (**server**) derive auth and error schemas from shared DTOs - ([03451bf](https://github.com/Ku6epXBOCTuK/xboct-log/commit/03451bf33fb89311c2d1a8a6568986e201d50f21)) - Ku6epXBOCTuK
+- (**server**) unify authentication context - ([1753223](https://github.com/Ku6epXBOCTuK/xboct-log/commit/1753223c2d775e5efb0d58e44c6ee9d360733cd4)) - Ku6epXBOCTuK
+- (**state**) use Svelte createContext for provided contexts - ([d3664c9](https://github.com/Ku6epXBOCTuK/xboct-log/commit/d3664c9a9c15892a71f5dfce3d007bd3339e6c0b)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.25.1](https://github.com/Ku6epXBOCTuK/xboct-log/compare/94643b86637bcb5e62a7c6f8f9d9a6f4c6009d8a..v0.25.1) - 2026-12-14
 #### Bug Fixes
 - (**core**) make stale version chechks atomic on write - ([94643b8](https://github.com/Ku6epXBOCTuK/xboct-log/commit/94643b86637bcb5e62a7c6f8f9d9a6f4c6009d8a)) - Ku6epXBOCTuK
