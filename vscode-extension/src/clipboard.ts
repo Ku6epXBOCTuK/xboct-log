@@ -44,7 +44,7 @@ export async function copyImageToClipboard(png: string): Promise<boolean> {
 		"copyImage",
 		`valid png, bytes=${data.byteLength}, platform=${process.platform}`,
 	);
-	if (process.platform === "win32" && (await copyWithHelper(png))) return true;
+	if (process.platform === "win32" && (await copyWithHelper(data))) return true;
 	return copyWithCommand(data);
 }
 
@@ -101,6 +101,7 @@ export function ensureClipboardHelper(): ClipboardHelper | undefined {
 	};
 	child.on("exit", reset);
 	child.on("error", reset);
+	child.stdin?.on("error", reset);
 	clipboardHelper = helper;
 	return helper;
 }
@@ -113,7 +114,7 @@ export function stopClipboardHelper(): void {
 	helper.process.kill();
 }
 
-function copyWithHelper(png: string): Promise<boolean> {
+function copyWithHelper(data: Buffer): Promise<boolean> {
 	const helper = ensureClipboardHelper();
 	if (helper === undefined) {
 		debugLog("helper unavailable", "no helper command");
@@ -130,8 +131,11 @@ function copyWithHelper(png: string): Promise<boolean> {
 			debugLog("helper result", String(copied));
 			resolve(copied);
 		});
-		debugLog("helper stdin", `chars=${png.length}`);
-		helper.process.stdin?.write(`${png}\n`);
+		debugLog("helper stdin", `bytes=${data.byteLength}`);
+		const header = Buffer.alloc(4);
+		header.writeUInt32BE(data.byteLength);
+		helper.process.stdin?.write(header);
+		helper.process.stdin?.write(data);
 	});
 }
 

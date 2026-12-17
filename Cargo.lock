@@ -2863,7 +2863,6 @@ name = "xboct-log-clipboard"
 version = "0.25.1"
 dependencies = [
  "arboard",
- "base64 0.23.1",
  "image",
 ]
 

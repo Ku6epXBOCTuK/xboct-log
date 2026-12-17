@@ -15,5 +15,4 @@ path = "src/main.rs"
 
 [dependencies]
 arboard.workspace = true
-base64.workspace = true
 image.workspace = true

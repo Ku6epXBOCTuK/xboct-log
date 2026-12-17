@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const helper = vi.hoisted(() => ({
-	writes: [] as string[],
+	writes: [] as Array<string | Buffer>,
 	spawn: vi.fn(),
 	execFile: vi.fn(
 		(
@@ -32,7 +32,12 @@ const PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 class FakeChild extends EventEmitter {
-	stdin = { write: (chunk: string) => helper.writes.push(chunk) };
+	stdin = Object.assign(new EventEmitter(), {
+		write: (chunk: string | Buffer) => {
+			helper.writes.push(chunk);
+			return true;
+		},
+	});
 	stdout = Object.assign(new EventEmitter(), { setEncoding: vi.fn() });
 	kill = vi.fn();
 }
@@ -77,4 +82,28 @@ it("resolves false when the helper reports an error", async () => {
 it("rejects a non-png payload before starting the helper", async () => {
 	await expect(copyImageToClipboard("bm90IGEgcG5n")).resolves.toBe(false);
 	expect(helper.spawn).not.toHaveBeenCalled();
+});
+
+it("sends the png as a length-prefixed binary frame", async () => {
+	const child = new FakeChild();
+	helper.spawn.mockReturnValue(child);
+
+	const copied = copyImageToClipboard(PNG);
+	const [header, payload] = helper.writes;
+	if (!Buffer.isBuffer(header) || !Buffer.isBuffer(payload)) {
+		throw new Error("the helper must receive two buffers");
+	}
+	expect(header.readUInt32BE(0)).toBe(payload.byteLength);
+	expect(payload.equals(Buffer.from(PNG, "base64"))).toBe(true);
+	child.stdout.emit("data", "ok\n");
+	await expect(copied).resolves.toBe(true);
+});
+
+it("resolves false when the helper stdin fails", async () => {
+	const child = new FakeChild();
+	helper.spawn.mockReturnValue(child);
+
+	const copied = copyImageToClipboard(PNG);
+	child.stdin.emit("error", new Error("the pipe is closed"));
+	await expect(copied).resolves.toBe(false);
 });
