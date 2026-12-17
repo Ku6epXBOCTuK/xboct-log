@@ -318,13 +318,24 @@ async fn adding_a_user_switches_mode_without_restart() {
     let external = AuthStore::open(&path, &app.state.config).await.unwrap();
     external.create_user("alice", PASSWORD).await.unwrap();
 
+    let state = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let (status, _, body) = app.get("/api/auth/state").await;
+            if status == StatusCode::OK {
+                let value: Value = serde_json::from_slice(&body).unwrap();
+                if value["mode"] == "required" {
+                    break value;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the watcher switches the mode");
+    assert_eq!(state["session"], Value::Null);
+
     let (status, _, _) = app.post_json("/api/tasks_list", "{}", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, _, body) = app.get("/api/auth/state").await;
-    assert_eq!(status, StatusCode::OK);
-    let value: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(value["mode"], "required");
-    assert_eq!(value["session"], Value::Null);
 
     external.close().await;
     app.stop().await;

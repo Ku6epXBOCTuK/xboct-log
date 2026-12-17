@@ -87,7 +87,7 @@ pub use documents::{
 pub use effects::IntoEffects;
 pub use error::{
     AppError, AppErrorKind, ConflictReason, ErrorStatus, Missing, MissingEntity, NotFound, Result,
-    require_version,
+    SqliteWriteResult, require_version,
 };
 pub use events::{ActivitySource, ChangeEvent, Entity, Events, entity_of};
 pub use idempotency::{IdempotencyKey, find_fresh, fingerprint, store};

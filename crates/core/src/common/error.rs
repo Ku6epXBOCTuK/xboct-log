@@ -270,7 +270,7 @@ impl From<sqlx::Error> for AppError {
     }
 }
 
-pub(crate) trait SqliteWriteResult<T> {
+pub trait SqliteWriteResult<T> {
     fn conflict_with(self, message: impl Into<String>) -> Result<T>;
 }
 

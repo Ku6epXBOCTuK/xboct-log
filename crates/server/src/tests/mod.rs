@@ -100,6 +100,7 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
             .await
             .unwrap(),
     );
+    auth.watch().await.unwrap();
     let state = AppState {
         db: Arc::new(db),
         config: Arc::new(config),

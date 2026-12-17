@@ -460,6 +460,7 @@ async fn rest_and_mcp_validate_arguments_identically() {
         .await
         .unwrap(),
     );
+    auth.watch().await.unwrap();
     let state = crate::AppState {
         db: backlog.db.clone(),
         config: backlog.config.clone(),

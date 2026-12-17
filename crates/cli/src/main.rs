@@ -175,6 +175,7 @@ async fn run(options: Options) -> Result<(), String> {
             options.host, APP_NAME
         ));
     }
+    auth.watch().await.map_err(|error| error.to_string())?;
 
     let listener = match tokio::net::TcpListener::bind((options.host.as_str(), options.port)).await
     {
