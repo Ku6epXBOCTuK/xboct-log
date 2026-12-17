@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Datelike, Local, TimeZone};
+use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 use tracing::{info, warn};
 
 use super::backup::{file_name, run_backup};
@@ -14,7 +14,8 @@ pub fn scheduled_for(config: &BackupConfig, now: DateTime<Local>) -> DateTime<Lo
     let Some(midnight) = midnight else {
         return now;
     };
-    midnight + chrono::Duration::hours(config.hour) + chrono::Duration::minutes(config.minute)
+    let minutes = i64::from(config.time.hour()) * 60 + i64::from(config.time.minute());
+    midnight + chrono::Duration::minutes(minutes)
 }
 
 pub fn ms_until_next(config: &BackupConfig, now: DateTime<Local>) -> u64 {
@@ -28,7 +29,7 @@ pub fn ms_until_next(config: &BackupConfig, now: DateTime<Local>) -> u64 {
 }
 
 fn is_weekly_day(config: &BackupConfig, now: DateTime<Local>) -> bool {
-    config.weekday == i64::from(now.weekday().num_days_from_sunday())
+    config.weekday == now.weekday()
 }
 
 pub async fn run_scheduled(
@@ -37,16 +38,12 @@ pub async fn run_scheduled(
     config: &BackupConfig,
     now: DateTime<Local>,
 ) -> Result<Vec<PathBuf>> {
-    let mut saved = Vec::new();
-    let daily = run_backup(db, dir, config, BackupKind::Daily, now).await?;
-    if !daily.as_os_str().is_empty() {
-        saved.push(daily);
+    if config.disabled {
+        return Ok(Vec::new());
     }
+    let mut saved = vec![run_backup(db, dir, config, BackupKind::Daily, now).await?];
     if is_weekly_day(config, now) {
-        let weekly = run_backup(db, dir, config, BackupKind::Weekly, now).await?;
-        if !weekly.as_os_str().is_empty() {
-            saved.push(weekly);
-        }
+        saved.push(run_backup(db, dir, config, BackupKind::Weekly, now).await?);
     }
     Ok(saved)
 }
@@ -66,10 +63,7 @@ pub async fn catch_up(
         .join(BackupKind::Daily.directory())
         .join(file_name(BackupKind::Daily, now));
     if !daily.exists() {
-        let path = run_backup(db, dir, config, BackupKind::Daily, now).await?;
-        if !path.as_os_str().is_empty() {
-            saved.push(path);
-        }
+        saved.push(run_backup(db, dir, config, BackupKind::Daily, now).await?);
     }
 
     if is_weekly_day(config, now) {
@@ -77,10 +71,7 @@ pub async fn catch_up(
             .join(BackupKind::Weekly.directory())
             .join(file_name(BackupKind::Weekly, now));
         if !weekly.exists() {
-            let path = run_backup(db, dir, config, BackupKind::Weekly, now).await?;
-            if !path.as_os_str().is_empty() {
-                saved.push(path);
-            }
+            saved.push(run_backup(db, dir, config, BackupKind::Weekly, now).await?);
         }
     }
     Ok(saved)
@@ -121,16 +112,9 @@ mod tests {
     }
 
     fn config() -> BackupConfig {
-        BackupConfig {
-            hour: 3,
-            minute: 0,
-            weekday: 0,
-            daily_keep: 7,
-            weekly_keep: 4,
-            auto_keep: 48,
-            auto_interval_min: 30,
-            disabled: false,
-        }
+        crate::Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| "tasks.db".to_owned()))
+            .unwrap()
+            .backup
     }
 
     fn scratch_dir() -> PathBuf {
@@ -203,10 +187,16 @@ mod tests {
         let mut config = config();
         config.disabled = true;
 
-        let saved = catch_up(&db, &dir.join("backups"), &config, at(4, 10, 0))
+        let backups = dir.join("backups");
+        let saved = catch_up(&db, &backups, &config, at(4, 10, 0))
             .await
             .unwrap();
         assert!(saved.is_empty());
+        let scheduled = run_scheduled(&db, &backups, &config, at(4, 3, 0))
+            .await
+            .unwrap();
+        assert!(scheduled.is_empty());
+        assert!(!backups.exists());
 
         db.close().await;
         let _ = std::fs::remove_dir_all(dir);

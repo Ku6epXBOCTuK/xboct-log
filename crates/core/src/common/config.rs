@@ -1,4 +1,7 @@
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
+
+use chrono::{NaiveTime, Weekday};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -18,13 +21,12 @@ pub struct Config {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupConfig {
-    pub hour: i64,
-    pub minute: i64,
-    pub weekday: i64,
-    pub daily_keep: i64,
-    pub weekly_keep: i64,
-    pub auto_keep: i64,
-    pub auto_interval_min: i64,
+    pub time: NaiveTime,
+    pub weekday: Weekday,
+    pub daily_keep: Option<u32>,
+    pub weekly_keep: Option<u32>,
+    pub auto_keep: Option<u32>,
+    pub auto_interval_min: NonZeroU32,
     pub disabled: bool,
 }
 
@@ -34,6 +36,12 @@ pub enum ConfigError {
         "XBOCT_LOG_DB is not set. Start the app through the xboct-log launcher, or pass --data <dir>."
     )]
     MissingDatabasePath,
+    #[error("{name}: expected {expected}, got '{value}'. Fix the value or unset the variable.")]
+    InvalidValue {
+        name: String,
+        value: String,
+        expected: &'static str,
+    },
 }
 
 impl Config {
@@ -50,17 +58,7 @@ impl Config {
             media_dir: read("XBOCT_LOG_MEDIA_DIR").unwrap_or_default().into(),
             backup_dir: read("XBOCT_LOG_BACKUP_DIR").unwrap_or_default().into(),
             web_dir: read("XBOCT_LOG_WEB_DIR").unwrap_or_default().into(),
-            backup: BackupConfig {
-                hour: backup_number(&read, "XBOCT_LOG_BACKUP_HOUR", 3),
-                minute: backup_number(&read, "XBOCT_LOG_BACKUP_MINUTE", 0),
-                weekday: backup_number(&read, "XBOCT_LOG_BACKUP_WEEKDAY", 0),
-                daily_keep: backup_number(&read, "XBOCT_LOG_BACKUP_DAILY_KEEP", 7),
-                weekly_keep: backup_number(&read, "XBOCT_LOG_BACKUP_WEEKLY_KEEP", 4),
-                auto_keep: backup_number(&read, "XBOCT_LOG_BACKUP_AUTO_KEEP", 48),
-                auto_interval_min: backup_number(&read, "XBOCT_LOG_BACKUP_AUTO_INTERVAL_MIN", 30),
-                disabled: read("XBOCT_LOG_BACKUP_DISABLED")
-                    .is_some_and(|value| value != "0" && !value.eq_ignore_ascii_case("false")),
-            },
+            backup: backup_config(&read)?,
             activity_keep_days: activity_keep_days(&read),
             request_log_keep_days: request_log_keep_days(&read),
             idempotency_window_secs: idempotency_window_secs(&read),
@@ -100,10 +98,99 @@ impl Config {
     }
 }
 
-fn backup_number(lookup: &impl Fn(&str) -> Option<String>, name: &str, fallback: i64) -> i64 {
-    lookup(name)
-        .and_then(|value| parse_number(&value))
-        .unwrap_or(fallback)
+fn backup_config(read: &impl Fn(&str) -> Option<String>) -> Result<BackupConfig, ConfigError> {
+    let hour = backup_value(
+        read,
+        "XBOCT_LOG_BACKUP_HOUR",
+        3,
+        "an integer from 0 to 23",
+        |value| value.trim().parse::<u32>().ok().filter(|hour| *hour <= 23),
+    )?;
+    let minute = backup_value(
+        read,
+        "XBOCT_LOG_BACKUP_MINUTE",
+        0,
+        "an integer from 0 to 59",
+        |value| {
+            value
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|minute| *minute <= 59)
+        },
+    )?;
+    let time =
+        NaiveTime::from_hms_opt(hour, minute, 0).ok_or_else(|| ConfigError::InvalidValue {
+            name: "XBOCT_LOG_BACKUP_HOUR".to_owned(),
+            value: format!("{hour}:{minute}"),
+            expected: "a valid local time",
+        })?;
+    let weekday = backup_value(
+        read,
+        "XBOCT_LOG_BACKUP_WEEKDAY",
+        Weekday::Sun,
+        "an integer from 0 (Sunday) to 6 (Saturday)",
+        |value| match value.trim().parse::<u32>().ok()? {
+            0 => Some(Weekday::Sun),
+            1 => Some(Weekday::Mon),
+            2 => Some(Weekday::Tue),
+            3 => Some(Weekday::Wed),
+            4 => Some(Weekday::Thu),
+            5 => Some(Weekday::Fri),
+            6 => Some(Weekday::Sat),
+            _ => None,
+        },
+    )?;
+    Ok(BackupConfig {
+        time,
+        weekday,
+        daily_keep: backup_keep(read, "XBOCT_LOG_BACKUP_DAILY_KEEP", 7)?,
+        weekly_keep: backup_keep(read, "XBOCT_LOG_BACKUP_WEEKLY_KEEP", 4)?,
+        auto_keep: backup_keep(read, "XBOCT_LOG_BACKUP_AUTO_KEEP", 48)?,
+        auto_interval_min: backup_value(
+            read,
+            "XBOCT_LOG_BACKUP_AUTO_INTERVAL_MIN",
+            NonZeroU32::new(30).unwrap(),
+            "a positive integer",
+            |value| value.trim().parse::<u32>().ok().and_then(NonZeroU32::new),
+        )?,
+        disabled: read("XBOCT_LOG_BACKUP_DISABLED")
+            .is_some_and(|value| value != "0" && !value.eq_ignore_ascii_case("false")),
+    })
+}
+
+fn backup_keep(
+    read: &impl Fn(&str) -> Option<String>,
+    name: &str,
+    fallback: u32,
+) -> Result<Option<u32>, ConfigError> {
+    backup_value(
+        read,
+        name,
+        Some(fallback),
+        "a non-negative integer",
+        |value| match value.trim().parse::<i64>().ok()? {
+            0 => Some(None),
+            count => u32::try_from(count).ok().map(Some),
+        },
+    )
+}
+
+fn backup_value<T>(
+    read: &impl Fn(&str) -> Option<String>,
+    name: &str,
+    fallback: T,
+    expected: &'static str,
+    parse: impl Fn(&str) -> Option<T>,
+) -> Result<T, ConfigError> {
+    let Some(value) = read(name) else {
+        return Ok(fallback);
+    };
+    parse(&value).ok_or_else(|| ConfigError::InvalidValue {
+        name: name.to_owned(),
+        value,
+        expected,
+    })
 }
 
 fn activity_keep_days(lookup: &impl Fn(&str) -> Option<String>) -> i64 {
@@ -157,21 +244,6 @@ fn parse_int(value: &str) -> Option<i64> {
     digits[..end].parse::<i64>().ok().map(|value| value * sign)
 }
 
-fn parse_number(value: &str) -> Option<i64> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return Some(0);
-    }
-    let parsed = trimmed
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())?;
-    if parsed.abs() > i64::MAX as f64 {
-        return None;
-    }
-    Some(parsed.trunc() as i64)
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -202,13 +274,12 @@ mod tests {
         assert_eq!(
             config.backup,
             BackupConfig {
-                hour: 3,
-                minute: 0,
-                weekday: 0,
-                daily_keep: 7,
-                weekly_keep: 4,
-                auto_keep: 48,
-                auto_interval_min: 30,
+                time: NaiveTime::from_hms_opt(3, 0, 0).unwrap(),
+                weekday: Weekday::Sun,
+                daily_keep: Some(7),
+                weekly_keep: Some(4),
+                auto_keep: Some(48),
+                auto_interval_min: NonZeroU32::new(30).unwrap(),
                 disabled: false,
             }
         );
@@ -268,13 +339,15 @@ mod tests {
 
         assert_eq!(config.media_dir, PathBuf::from("C:/data/media"));
         assert_eq!(config.backup_dir, PathBuf::from("C:/data/backups"));
-        assert_eq!(config.backup.hour, 5);
-        assert_eq!(config.backup.minute, 15);
-        assert_eq!(config.backup.weekday, 1);
-        assert_eq!(config.backup.daily_keep, 10);
-        assert_eq!(config.backup.weekly_keep, 6);
-        assert_eq!(config.backup.auto_keep, 12);
-        assert_eq!(config.backup.auto_interval_min, 45);
+        assert_eq!(
+            config.backup.time,
+            NaiveTime::from_hms_opt(5, 15, 0).unwrap()
+        );
+        assert_eq!(config.backup.weekday, Weekday::Mon);
+        assert_eq!(config.backup.daily_keep, Some(10));
+        assert_eq!(config.backup.weekly_keep, Some(6));
+        assert_eq!(config.backup.auto_keep, Some(12));
+        assert_eq!(config.backup.auto_interval_min.get(), 45);
         assert!(config.backup.disabled);
         assert_eq!(config.activity_keep_days, 30);
         assert_eq!(config.request_log_keep_days, 14);
@@ -312,14 +385,38 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_broken_backup_number() {
+    fn rejects_invalid_backup_values() {
+        for (name, value) in [
+            ("XBOCT_LOG_BACKUP_HOUR", "999999999999"),
+            ("XBOCT_LOG_BACKUP_HOUR", "5abc"),
+            ("XBOCT_LOG_BACKUP_HOUR", "24"),
+            ("XBOCT_LOG_BACKUP_MINUTE", "60"),
+            ("XBOCT_LOG_BACKUP_WEEKDAY", "7"),
+            ("XBOCT_LOG_BACKUP_DAILY_KEEP", "-1"),
+            ("XBOCT_LOG_BACKUP_AUTO_INTERVAL_MIN", "0"),
+        ] {
+            let error = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "tasks.db"), (name, value)]))
+                .unwrap_err();
+            assert!(
+                matches!(&error, ConfigError::InvalidValue { name: field, .. } if field == name),
+                "{name}={value}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn treats_zero_backup_keep_as_unlimited() {
         let config = Config::from_lookup(lookup(&[
             ("XBOCT_LOG_DB", "tasks.db"),
-            ("XBOCT_LOG_BACKUP_HOUR", "5abc"),
+            ("XBOCT_LOG_BACKUP_DAILY_KEEP", "0"),
+            ("XBOCT_LOG_BACKUP_WEEKLY_KEEP", "0"),
+            ("XBOCT_LOG_BACKUP_AUTO_KEEP", "0"),
         ]))
         .unwrap();
 
-        assert_eq!(config.backup.hour, 3);
+        assert_eq!(config.backup.daily_keep, None);
+        assert_eq!(config.backup.weekly_keep, None);
+        assert_eq!(config.backup.auto_keep, None);
     }
 
     #[test]

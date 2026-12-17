@@ -86,7 +86,7 @@ impl crate::Op for BackupListOp {
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             Ok(BackupList {
-                items: list_backups(&ctx.config.backup_dir),
+                items: list_backups(&ctx.config.backup_dir)?,
             })
         })
         .await

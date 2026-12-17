@@ -57,15 +57,29 @@ pub fn resolve_backup(dir: &Path, kind: BackupKind, name: &RelativePath) -> Resu
     Ok(path)
 }
 
-fn header_looks_like_database(path: &Path) -> bool {
+fn remove_optional_file(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(AppError::from(error)),
+    }
+}
+
+fn with_cleanup(primary: AppError, cleanup: Result<()>) -> AppError {
+    match cleanup {
+        Ok(()) => primary,
+        Err(cleanup) => AppError::unexpected(format!("{primary}; cleanup failed: {cleanup}")),
+    }
+}
+
+fn header_looks_like_database(path: &Path) -> Result<bool> {
     use std::io::Read;
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return false;
-    };
+    let mut file = std::fs::File::open(path)?;
     let mut header = [0_u8; 15];
     match file.read_exact(&mut header) {
-        Ok(()) => &header == SQLITE_HEADER,
-        Err(_) => false,
+        Ok(()) => Ok(&header == SQLITE_HEADER),
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(error) => Err(AppError::from(error)),
     }
 }
 
@@ -80,33 +94,32 @@ async fn open_read_only(path: &Path) -> Result<SqliteConnection> {
     Ok(connection)
 }
 
-fn drop_sidecars(path: &Path) {
+fn drop_sidecars(path: &Path) -> Result<()> {
     for suffix in ["-wal", "-shm"] {
-        let sidecar = PathBuf::from(format!("{}{suffix}", path.display()));
-        match std::fs::remove_file(&sidecar) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => {}
-        }
+        let mut sidecar = path.as_os_str().to_os_string();
+        sidecar.push(suffix);
+        remove_optional_file(Path::new(&sidecar))?;
     }
+    Ok(())
 }
 
-fn drop_empty_sidecars(path: &Path) {
-    let wal = PathBuf::from(format!("{}-wal", path.display()));
-    let empty = match std::fs::metadata(&wal) {
-        Ok(metadata) => metadata.len() == 0,
-        Err(_) => true,
-    };
-    if empty {
-        drop_sidecars(path);
+fn drop_empty_sidecars(path: &Path) -> Result<()> {
+    let mut wal = path.as_os_str().to_os_string();
+    wal.push("-wal");
+    match std::fs::metadata(&wal) {
+        Ok(metadata) if metadata.len() != 0 => return Ok(()),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(AppError::from(error)),
     }
+    drop_sidecars(path)
 }
 
 pub async fn inspect_snapshot(path: &Path) -> Result<SnapshotInfo> {
     if !path.is_file() {
         return Err(AppError::missing(&BackupPath::new(path)));
     }
-    if !header_looks_like_database(path) {
+    if !header_looks_like_database(path)? {
         return Err(AppError::validation(format!(
             "not a SQLite database: {}",
             path.display()
@@ -171,7 +184,7 @@ pub async fn inspect_snapshot(path: &Path) -> Result<SnapshotInfo> {
         .close()
         .await
         .map_err(|error| AppError::unexpected(error.to_string()))?;
-    drop_empty_sidecars(path);
+    drop_empty_sidecars(path)?;
 
     Ok(SnapshotInfo { projects, tasks })
 }
@@ -185,19 +198,18 @@ fn safety_name(now: DateTime<Local>) -> String {
 }
 
 async fn stage_snapshot(source: &Path, staged: &Path) -> Result<()> {
-    drop_sidecars(staged);
-    match std::fs::remove_file(staged) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(AppError::from(error)),
-    }
+    drop_sidecars(staged)?;
+    remove_optional_file(staged)?;
     std::fs::copy(source, staged)?;
 
     let staged_db = Db::open(staged).await?;
     let migrated = staged_db.migrate().await;
     staged_db.close().await;
-    drop_sidecars(staged);
-    migrated
+    let cleanup = drop_sidecars(staged);
+    match migrated {
+        Ok(()) => cleanup,
+        Err(error) => Err(with_cleanup(error, cleanup)),
+    }
 }
 
 async fn table_names(connection: &mut SqliteConnection) -> Result<Vec<String>> {
@@ -268,8 +280,15 @@ async fn copy_tables(connection: &mut SqliteConnection) -> Result<()> {
             Ok(())
         }
         Err(error) => {
-            let _ = sqlx::query("ROLLBACK").execute(&mut *connection).await;
-            Err(error)
+            let rollback = sqlx::query("ROLLBACK")
+                .execute(&mut *connection)
+                .await
+                .map(|_| ())
+                .map_err(|rollback| AppError::unexpected(rollback.to_string()));
+            match rollback {
+                Ok(()) => Err(error),
+                Err(rollback) => Err(with_cleanup(error, Err(rollback))),
+            }
         }
     }
 }
@@ -309,9 +328,9 @@ async fn copy_tables_inner(connection: &mut SqliteConnection) -> Result<()> {
     Ok(())
 }
 
-async fn copy_closed_database(db_path: &Path, target: &Path) -> Result<()> {
+async fn copy_closed_database(db_path: &Path, dir: &Path, base: &str) -> Result<PathBuf> {
     let db = Db::open(db_path).await?;
-    let copied = crate::backup::copy_database(&db, target).await;
+    let copied = crate::backup::copy_database_unique(&db, dir, base).await;
     db.close().await;
     copied
 }
@@ -331,19 +350,20 @@ pub async fn restore_snapshot_offline(
     if db_path.is_file() {
         let manual_dir = backup_dir.join(BackupKind::Manual.directory());
         std::fs::create_dir_all(&manual_dir)?;
-        let safety = manual_dir.join(safety_name(now));
-        if let Err(error) = copy_closed_database(db_path, &safety).await {
-            let _ = std::fs::remove_file(&staged);
-            return Err(error);
-        }
+        let safety = match copy_closed_database(db_path, &manual_dir, &safety_name(now)).await {
+            Ok(safety) => safety,
+            Err(error) => return Err(with_cleanup(error, remove_optional_file(&staged))),
+        };
         safety_path = safety.to_string_lossy().into_owned();
     }
 
     if let Err(error) = std::fs::rename(&staged, db_path) {
-        let _ = std::fs::remove_file(&staged);
-        return Err(AppError::from(error));
+        return Err(with_cleanup(
+            AppError::from(error),
+            remove_optional_file(&staged),
+        ));
     }
-    drop_sidecars(db_path);
+    drop_sidecars(db_path)?;
 
     Ok(RestoreOutcome {
         snapshot,
@@ -371,13 +391,16 @@ pub async fn restore_backup(
 
     let manual_dir = backup_dir.join(BackupKind::Manual.directory());
     std::fs::create_dir_all(&manual_dir)?;
-    let safety_path = manual_dir.join(safety_name(now));
-    crate::backup::copy_database(db, &safety_path).await?;
+    let safety = crate::backup::copy_database_unique(db, &manual_dir, &safety_name(now)).await?;
+    let safety_path = safety.to_string_lossy().into_owned();
 
     let swapped = replace_contents(db, &staged).await;
-    drop_sidecars(&staged);
-    let _ = std::fs::remove_file(&staged);
-    swapped?;
+    let cleanup = drop_sidecars(&staged).and_then(|()| remove_optional_file(&staged));
+    match (swapped, cleanup) {
+        (Ok(()), Ok(())) => {}
+        (Ok(()), Err(error)) | (Err(error), Ok(())) => return Err(error),
+        (Err(error), Err(cleanup)) => return Err(with_cleanup(error, Err(cleanup))),
+    }
 
     crate::projects::ensure_inbox(db).await?;
     sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -387,7 +410,7 @@ pub async fn restore_backup(
 
     Ok(RestoreOutcome {
         snapshot,
-        safety_path: safety_path.to_string_lossy().into_owned(),
+        safety_path,
     })
 }
 
@@ -544,6 +567,18 @@ mod tests {
         assert_eq!(op, "tasks_list");
         assert_eq!(actor, None);
         assert_eq!(migrated_again, 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reports_sidecar_removal_errors() {
+        let dir = xboct_log_test_support::scratch_dir("drop-sidecars");
+        std::fs::create_dir_all(&dir).unwrap();
+        let snapshot = dir.join("snapshot.db");
+        std::fs::create_dir_all(format!("{}-wal", snapshot.display())).unwrap();
+
+        assert!(drop_sidecars(&snapshot).is_err());
+
         let _ = std::fs::remove_dir_all(dir);
     }
 

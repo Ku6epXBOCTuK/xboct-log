@@ -1,6 +1,7 @@
 use schemars::JsonSchema;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, Datelike, Local, Timelike};
 
@@ -25,11 +26,11 @@ impl BackupKind {
         }
     }
 
-    fn keep(self, config: &BackupConfig) -> Option<i64> {
+    fn keep(self, config: &BackupConfig) -> Option<u32> {
         match self {
-            Self::Daily => Some(config.daily_keep),
-            Self::Weekly => Some(config.weekly_keep),
-            Self::Auto => Some(config.auto_keep),
+            Self::Daily => config.daily_keep,
+            Self::Weekly => config.weekly_keep,
+            Self::Auto => config.auto_keep,
             Self::Manual => None,
         }
     }
@@ -40,7 +41,12 @@ pub fn file_name(kind: BackupKind, now: DateTime<Local>) -> String {
         BackupKind::Daily => local_date(now),
         BackupKind::Weekly => iso_week(now),
         BackupKind::Manual | BackupKind::Auto => {
-            format!("{}-{}", local_date(now), local_time(now))
+            format!(
+                "{}-{}.{:03}",
+                local_date(now),
+                local_time(now),
+                now.timestamp_subsec_millis()
+            )
         }
     };
     format!("xboct-log-{stamp}.db")
@@ -59,25 +65,53 @@ fn iso_week(now: DateTime<Local>) -> String {
     format!("{}-W{:02}", week.year(), week.week())
 }
 
-pub fn prune(dir: &Path, keep: i64) {
-    if keep < 1 {
-        return;
+fn remove_optional(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
     }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
+}
+
+fn candidate_name(base: &str, attempt: u32) -> String {
+    if attempt == 0 {
+        return base.to_owned();
+    }
+    let stem = base.strip_suffix(".db").unwrap_or(base);
+    format!("{stem}-{attempt:02}.db")
+}
+
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn temporary_path(target: &Path) -> PathBuf {
+    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let mut path = target.as_os_str().to_os_string();
+    path.push(format!(".tmp-{}-{sequence}", std::process::id()));
+    PathBuf::from(path)
+}
+
+pub fn prune(dir: &Path, keep: Option<u32>) -> Result<()> {
+    let Some(keep) = keep else {
+        return Ok(());
     };
-    let mut names: Vec<String> = entries
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_ok_and(|file_type| file_type.is_file()))
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".db"))
-        .collect();
-    names.sort();
-    names.reverse();
-    let keep = usize::try_from(keep).unwrap_or(usize::MAX);
-    for name in names.into_iter().skip(keep) {
-        let _ = std::fs::remove_file(dir.join(name));
+    let mut files: Vec<(std::time::SystemTime, String)> = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".db") {
+            continue;
+        }
+        files.push((entry.metadata()?.modified()?, name));
     }
+    files.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+    let keep = usize::try_from(keep).unwrap_or(usize::MAX);
+    for (_, name) in files.into_iter().skip(keep) {
+        remove_optional(&dir.join(name))?;
+    }
+    Ok(())
 }
 
 pub async fn run_backup(
@@ -87,45 +121,87 @@ pub async fn run_backup(
     kind: BackupKind,
     now: DateTime<Local>,
 ) -> Result<PathBuf> {
-    if config.disabled && kind != BackupKind::Manual {
-        return Ok(PathBuf::new());
-    }
-
     let target_dir = dir.join(kind.directory());
-    let target = target_dir.join(file_name(kind, now));
     std::fs::create_dir_all(&target_dir)?;
-    match std::fs::remove_file(&target) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(AppError::from(error)),
-    }
-
-    copy_database(db, &target).await?;
-
+    let base = file_name(kind, now);
+    let target = match kind {
+        BackupKind::Daily | BackupKind::Weekly => {
+            copy_database_once(db, &target_dir, &base).await?
+        }
+        BackupKind::Manual | BackupKind::Auto => {
+            copy_database_unique(db, &target_dir, &base).await?
+        }
+    };
     if let Some(keep) = kind.keep(config) {
-        prune(&target_dir, keep);
+        prune(&target_dir, Some(keep))?;
     }
     Ok(target)
 }
 
-// NOTE: node copies pages with node:sqlite's backup API, so a checkpoint and a
-// plain file copy of the main database must yield those same bytes.
+async fn copy_database_once(db: &Db, dir: &Path, base: &str) -> Result<PathBuf> {
+    let target = dir.join(base);
+    if target.is_file() {
+        return Ok(target);
+    }
+    match copy_database(db, &target).await {
+        Ok(()) => Ok(target),
+        Err(_error) if target.is_file() => Ok(target),
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) async fn copy_database_unique(db: &Db, dir: &Path, base: &str) -> Result<PathBuf> {
+    let mut attempt = 0_u32;
+    loop {
+        let target = dir.join(candidate_name(base, attempt));
+        match copy_database(db, &target).await {
+            Ok(()) => return Ok(target),
+            Err(_error) if target.is_file() => {
+                attempt = attempt.checked_add(1).ok_or_else(|| {
+                    AppError::unexpected(format!(
+                        "no free backup file name for {}",
+                        dir.join(base).display()
+                    ))
+                })?;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 pub async fn copy_database(db: &Db, target: &Path) -> Result<()> {
-    if db.path() == Path::new(":memory:") {
-        sqlx::query("VACUUM INTO ?")
-            .bind(target.to_string_lossy().into_owned())
-            .execute(db.pool())
-            .await
-            .map_err(|error| AppError::unexpected(error.to_string()))?;
-        return Ok(());
+    let temporary = temporary_path(target);
+    let vacuum = sqlx::query("VACUUM INTO ?")
+        .bind(temporary.to_string_lossy().into_owned())
+        .execute(db.pool())
+        .await;
+    if let Err(error) = vacuum {
+        let primary = AppError::unexpected(error.to_string());
+        return match remove_optional(&temporary) {
+            Ok(()) => Err(primary),
+            Err(cleanup) => Err(AppError::unexpected(format!(
+                "{primary}; removing {} failed: {cleanup}",
+                temporary.display()
+            ))),
+        };
     }
 
-    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-        .execute(db.pool())
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
-    std::fs::copy(db.path(), target)?;
-    Ok(())
+    let linked = std::fs::hard_link(&temporary, target);
+    let cleanup = remove_optional(&temporary);
+    match (linked, cleanup) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Ok(()), Err(cleanup)) => Err(AppError::unexpected(format!(
+            "snapshot saved to {} but temporary file {} was not removed: {cleanup}",
+            target.display(),
+            temporary.display()
+        ))),
+        (Err(error), Ok(())) => Err(AppError::from(error)),
+        (Err(error), Err(cleanup)) => Err(AppError::unexpected(format!(
+            "{}; removing {} failed: {cleanup}",
+            AppError::from(error),
+            temporary.display()
+        ))),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, JsonSchema)]
@@ -137,7 +213,7 @@ pub struct BackupFile {
     pub mtime: String,
 }
 
-pub fn list_backups(dir: &Path) -> Vec<BackupFile> {
+pub fn list_backups(dir: &Path) -> Result<Vec<BackupFile>> {
     let mut files = Vec::new();
     for kind in [
         BackupKind::Auto,
@@ -146,32 +222,33 @@ pub fn list_backups(dir: &Path) -> Vec<BackupFile> {
         BackupKind::Manual,
     ] {
         let kind_dir = dir.join(kind.directory());
-        let Ok(entries) = std::fs::read_dir(&kind_dir) else {
-            continue;
+        let entries = match std::fs::read_dir(&kind_dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(AppError::from(error)),
         };
-        for entry in entries.filter_map(|entry| entry.ok()) {
+        for entry in entries {
+            let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
             if !name.ends_with(".db") {
                 continue;
             }
-            let path = entry.path();
-            let Ok(metadata) = entry.metadata() else {
+            let metadata = entry.metadata()?;
+            if !metadata.is_file() {
                 continue;
-            };
-            let Ok(modified) = metadata.modified() else {
-                continue;
-            };
+            }
+            let modified = metadata.modified()?;
             files.push(BackupFile {
                 kind,
                 name,
-                path,
+                path: entry.path(),
                 size: metadata.len(),
                 mtime: iso_timestamp(modified),
             });
         }
     }
     files.sort_by(|a, b| b.mtime.cmp(&a.mtime));
-    files
+    Ok(files)
 }
 
 fn iso_timestamp(modified: std::time::SystemTime) -> String {
@@ -183,6 +260,10 @@ fn iso_timestamp(modified: std::time::SystemTime) -> String {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    use crate::BackupConfig;
 
     fn at(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> DateTime<Local> {
         Local
@@ -191,18 +272,24 @@ mod tests {
             .unwrap()
     }
 
+    fn config() -> BackupConfig {
+        crate::Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| "tasks.db".to_owned()))
+            .unwrap()
+            .backup
+    }
+
     #[test]
-    fn builds_the_node_file_names() {
+    fn builds_the_backup_file_names() {
         let now = at(2026, 1, 4, 3, 15, 0);
         assert_eq!(file_name(BackupKind::Daily, now), "xboct-log-2026-01-04.db");
         assert_eq!(file_name(BackupKind::Weekly, now), "xboct-log-2026-W01.db");
         assert_eq!(
             file_name(BackupKind::Manual, now),
-            "xboct-log-2026-01-04-031500.db"
+            "xboct-log-2026-01-04-031500.000.db"
         );
         assert_eq!(
             file_name(BackupKind::Auto, now),
-            "xboct-log-2026-01-04-031500.db"
+            "xboct-log-2026-01-04-031500.000.db"
         );
     }
 
@@ -229,20 +316,10 @@ mod tests {
             .await
             .unwrap();
 
-        let config = BackupConfig {
-            hour: 3,
-            minute: 0,
-            weekday: 0,
-            daily_keep: 7,
-            weekly_keep: 4,
-            auto_keep: 48,
-            auto_interval_min: 30,
-            disabled: false,
-        };
         let path = run_backup(
             &db,
             &dir.join("backups"),
-            &config,
+            &config(),
             BackupKind::Manual,
             at(2026, 1, 4, 3, 15, 0),
         )
@@ -251,7 +328,7 @@ mod tests {
 
         assert_eq!(
             path,
-            dir.join("backups/manual/xboct-log-2026-01-04-031500.db")
+            dir.join("backups/manual/xboct-log-2026-01-04-031500.000.db")
         );
         assert!(path.exists());
 
@@ -266,6 +343,131 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[tokio::test]
+    async fn keeps_two_manual_snapshots_from_the_same_instant() {
+        let dir = scratch_dir();
+        let db = Db::open(dir.join("tasks.db")).await.unwrap();
+        let backups = dir.join("backups");
+        let now = at(2026, 1, 4, 3, 15, 0);
+
+        let first = run_backup(&db, &backups, &config(), BackupKind::Manual, now)
+            .await
+            .unwrap();
+        let second = run_backup(&db, &backups, &config(), BackupKind::Manual, now)
+            .await
+            .unwrap();
+
+        assert_ne!(first, second);
+        assert!(first.is_file());
+        assert!(second.is_file());
+        assert_eq!(list_backups(&backups).unwrap().len(), 2);
+
+        db.close().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn keeps_an_existing_daily_snapshot() {
+        let dir = scratch_dir();
+        let db = Db::open(dir.join("tasks.db")).await.unwrap();
+        sqlx::query("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO notes (body) VALUES ('first')")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let backups = dir.join("backups");
+        let now = at(2026, 1, 4, 3, 0, 0);
+
+        let first = run_backup(&db, &backups, &config(), BackupKind::Daily, now)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO notes (body) VALUES ('second')")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let second = run_backup(&db, &backups, &config(), BackupKind::Daily, now)
+            .await
+            .unwrap();
+
+        assert_eq!(first, second);
+        db.close().await;
+        let snapshot = Db::open(&first).await.unwrap();
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notes")
+            .fetch_one(snapshot.pool())
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        snapshot.close().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn takes_a_consistent_snapshot_under_concurrent_writes() {
+        let dir = scratch_dir();
+        let db = Arc::new(Db::open(dir.join("tasks.db")).await.unwrap());
+        sqlx::query(
+            "CREATE TABLE pairs (left_value INTEGER NOT NULL, right_value INTEGER NOT NULL)",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let writer = {
+            let db = Arc::clone(&db);
+            let stop = Arc::clone(&stop);
+            tokio::spawn(async move {
+                let mut value = 0_i64;
+                while !stop.load(Ordering::SeqCst) {
+                    let mut tx = db.pool().begin().await.unwrap();
+                    sqlx::query("INSERT INTO pairs (left_value, right_value) VALUES (?, ?)")
+                        .bind(value)
+                        .bind(value)
+                        .execute(&mut *tx)
+                        .await
+                        .unwrap();
+                    value += 1;
+                    tx.commit().await.unwrap();
+                }
+            })
+        };
+
+        let backups = dir.join("backups");
+        let now = at(2026, 1, 4, 3, 15, 0);
+        let mut paths = Vec::new();
+        for _ in 0..5 {
+            paths.push(
+                run_backup(&db, &backups, &config(), BackupKind::Manual, now)
+                    .await
+                    .unwrap(),
+            );
+        }
+        stop.store(true, Ordering::SeqCst);
+        writer.await.unwrap();
+
+        for path in paths {
+            let snapshot = Db::open(&path).await.unwrap();
+            let verdict: String = sqlx::query_scalar("PRAGMA integrity_check")
+                .fetch_one(snapshot.pool())
+                .await
+                .unwrap();
+            assert_eq!(verdict, "ok");
+            let mismatched: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM pairs WHERE left_value != right_value")
+                    .fetch_one(snapshot.pool())
+                    .await
+                    .unwrap();
+            assert_eq!(mismatched, 0);
+            snapshot.close().await;
+        }
+
+        let db = Arc::try_unwrap(db).ok().unwrap();
+        db.close().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn lists_snapshots_newest_first() {
         let dir = scratch_dir();
@@ -277,7 +479,7 @@ mod tests {
         std::fs::create_dir_all(&manual).unwrap();
         std::fs::write(manual.join("xboct-log-2026-01-04-030000.db"), b"new").unwrap();
 
-        let files = list_backups(&dir);
+        let files = list_backups(&dir).unwrap();
 
         assert_eq!(files.len(), 2);
         assert_eq!(files[0].kind, BackupKind::Manual);
@@ -287,57 +489,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[tokio::test]
-    async fn keeps_a_manual_snapshot_while_backups_are_disabled() {
+    #[test]
+    fn reports_listing_errors() {
         let dir = scratch_dir();
-        let db = Db::open(dir.join("tasks.db")).await.unwrap();
-        let mut config = BackupConfig {
-            hour: 3,
-            minute: 0,
-            weekday: 0,
-            daily_keep: 7,
-            weekly_keep: 4,
-            auto_keep: 48,
-            auto_interval_min: 30,
-            disabled: true,
-        };
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("manual"), b"not a directory").unwrap();
 
-        let manual = run_backup(
-            &db,
-            &dir.join("backups"),
-            &config,
-            BackupKind::Manual,
-            at(2026, 1, 4, 3, 0, 0),
-        )
-        .await
-        .unwrap();
-        assert!(manual.exists());
+        assert!(list_backups(&dir).is_err());
 
-        config.disabled = false;
-        let auto = run_backup(
-            &db,
-            &dir.join("backups"),
-            &config,
-            BackupKind::Auto,
-            at(2026, 1, 4, 3, 0, 1),
-        )
-        .await
-        .unwrap();
-        assert!(auto.exists());
-
-        config.disabled = true;
-        let skipped = run_backup(
-            &db,
-            &dir.join("backups"),
-            &config,
-            BackupKind::Auto,
-            at(2026, 1, 4, 3, 0, 2),
-        )
-        .await
-        .unwrap();
-        assert!(skipped.as_os_str().is_empty());
-
-        db.close().await;
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -345,12 +504,13 @@ mod tests {
     fn prunes_the_old_names() {
         let dir = scratch_dir();
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["xboct-log-3.db", "xboct-log-2.db", "xboct-log-1.db"] {
+        for name in ["xboct-log-1.db", "xboct-log-2.db", "xboct-log-3.db"] {
             std::fs::write(dir.join(name), b"x").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
         std::fs::write(dir.join("notes.txt"), b"x").unwrap();
 
-        prune(&dir, 2);
+        prune(&dir, Some(2)).unwrap();
 
         let mut left: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
@@ -376,10 +536,21 @@ mod tests {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
 
-        prune(&dir, 0);
+        prune(&dir, None).unwrap();
 
         assert!(dir.join("xboct-log-1.db").exists());
         assert!(dir.join("xboct-log-2.db").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reports_prune_errors() {
+        let dir = scratch_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let not_a_directory = dir.join("file");
+        std::fs::write(&not_a_directory, b"x").unwrap();
+
+        assert!(prune(&not_a_directory, Some(1)).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

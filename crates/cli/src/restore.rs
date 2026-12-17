@@ -28,10 +28,7 @@ pub async fn run(options: Restore) -> Result<(), String> {
     };
 
     match options.action {
-        RestoreAction::List => {
-            list(&backups);
-            Ok(())
-        }
+        RestoreAction::List => list(&backups),
         RestoreAction::Apply { source } => {
             let db = match options.db.or_else(|| {
                 data_dir
@@ -56,11 +53,11 @@ fn absolute(path: &Path) -> Result<PathBuf, String> {
     std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-fn list(backup_dir: &Path) {
-    let files = list_backups(backup_dir);
+fn list(backup_dir: &Path) -> Result<(), String> {
+    let files = list_backups(backup_dir).map_err(|error| error.to_string())?;
     if files.is_empty() {
         println!("no backups in {}", backup_dir.display());
-        return;
+        return Ok(());
     }
     for file in files {
         println!(
@@ -71,6 +68,7 @@ fn list(backup_dir: &Path) {
             file.path.display()
         );
     }
+    Ok(())
 }
 
 async fn apply(

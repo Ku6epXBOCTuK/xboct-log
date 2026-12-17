@@ -4,7 +4,7 @@ use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, Local};
 
-use crate::{BackupConfig, BackupKind, Db, Result, backup::run_backup};
+use crate::{AppError, BackupConfig, BackupKind, Db, Result, backup::run_backup};
 
 const MINUTE_MS: i64 = 60_000;
 
@@ -37,24 +37,31 @@ impl Drop for RunningGuard<'_> {
     }
 }
 
-pub fn newest_auto_snapshot_at(dir: &Path) -> i64 {
-    let Ok(entries) = std::fs::read_dir(dir.join(BackupKind::Auto.directory())) else {
-        return 0;
+pub fn newest_auto_snapshot_at(dir: &Path) -> Result<i64> {
+    let entries = match std::fs::read_dir(dir.join(BackupKind::Auto.directory())) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(AppError::from(error)),
     };
     let mut newest = 0;
-    for entry in entries.filter_map(|entry| entry.ok()) {
+    for entry in entries {
+        let entry = entry?;
         if !entry.file_name().to_string_lossy().ends_with(".db") {
             continue;
         }
-        let Ok(modified) = entry.metadata().and_then(|metadata| metadata.modified()) else {
+        let metadata = entry.metadata()?;
+        if !metadata.is_file() {
             continue;
-        };
-        let Ok(since_epoch) = modified.duration_since(UNIX_EPOCH) else {
-            continue;
-        };
-        newest = newest.max(i64::try_from(since_epoch.as_millis()).unwrap_or(i64::MAX));
+        }
+        let modified = metadata.modified()?;
+        let since_epoch = modified
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| AppError::unexpected(error.to_string()))?;
+        let millis = i64::try_from(since_epoch.as_millis())
+            .map_err(|error| AppError::unexpected(error.to_string()))?;
+        newest = newest.max(millis);
     }
-    newest
+    Ok(newest)
 }
 
 pub async fn maybe_auto_backup(
@@ -72,20 +79,20 @@ pub async fn maybe_auto_backup(
     }
     let _guard = RunningGuard(&state.running);
 
-    let interval = config.auto_interval_min.max(1) * MINUTE_MS;
+    let interval = i64::from(config.auto_interval_min.get()) * MINUTE_MS;
     let last = state
         .last_at
         .load(Ordering::SeqCst)
-        .max(newest_auto_snapshot_at(dir));
-    if now.timestamp_millis() - last < interval {
+        .max(newest_auto_snapshot_at(dir)?);
+    if now.timestamp_millis().saturating_sub(last) < interval {
         return Ok(None);
     }
 
-    let result = run_backup(db, dir, config, BackupKind::Auto, now).await;
+    let path = run_backup(db, dir, config, BackupKind::Auto, now).await?;
     state
         .last_at
         .store(now.timestamp_millis(), Ordering::SeqCst);
-    result.map(Some)
+    Ok(Some(path))
 }
 
 #[cfg(test)]
@@ -101,16 +108,9 @@ mod tests {
     }
 
     fn config() -> BackupConfig {
-        BackupConfig {
-            hour: 3,
-            minute: 0,
-            weekday: 0,
-            daily_keep: 7,
-            weekly_keep: 4,
-            auto_keep: 48,
-            auto_interval_min: 30,
-            disabled: false,
-        }
+        crate::Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| "tasks.db".to_owned()))
+            .unwrap()
+            .backup
     }
 
     fn scratch_dir() -> PathBuf {
@@ -200,15 +200,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[tokio::test]
+    async fn retries_after_a_failed_backup() {
+        let dir = scratch_dir();
+        let backups = dir.join("backups");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&backups, b"not a directory").unwrap();
+        let db = Db::open(dir.join("tasks.db")).await.unwrap();
+        let state = AutoBackup::new();
+        let now = at(3, 0, 0);
+
+        assert!(
+            maybe_auto_backup(&db, &backups, &config(), &state, now)
+                .await
+                .is_err()
+        );
+        std::fs::remove_file(&backups).unwrap();
+        let retried = maybe_auto_backup(&db, &backups, &config(), &state, now)
+            .await
+            .unwrap();
+        assert!(retried.is_some_and(|path| path.is_file()));
+
+        db.close().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn reports_the_newest_snapshot() {
         let dir = scratch_dir();
         let auto = dir.join("auto");
         std::fs::create_dir_all(&auto).unwrap();
-        assert_eq!(newest_auto_snapshot_at(&dir), 0);
+        assert_eq!(newest_auto_snapshot_at(&dir).unwrap(), 0);
 
         std::fs::write(auto.join("xboct-log-1.db"), b"x").unwrap();
-        assert!(newest_auto_snapshot_at(&dir) > 0);
+        assert!(newest_auto_snapshot_at(&dir).unwrap() > 0);
 
         let _ = std::fs::remove_dir_all(dir);
     }
