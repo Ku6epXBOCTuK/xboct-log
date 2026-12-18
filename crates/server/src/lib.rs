@@ -6,7 +6,7 @@ use std::time::Duration;
 use axum::{
     Extension, Json, Router,
     body::{Body, Bytes},
-    extract::State,
+    extract::{DefaultBodyLimit, State},
     http::{HeaderMap, Request, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -16,7 +16,10 @@ use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService,
     session::{SessionStore, local::LocalSessionManager},
 };
-use xboct_log_core::{Access, ActivitySource, AppError, CLIENT_HEADER, Config, Db, Events};
+use xboct_log_core::{
+    Access, ActivitySource, AppError, CLIENT_HEADER, Config, Db, Events,
+    MAX_ATTACHMENT_BASE64_LENGTH,
+};
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
 use crate::auth::{AuthContext, AuthMode, AuthStore, parse_credential};
@@ -32,12 +35,14 @@ mod mcp_text;
 pub mod oauth;
 pub use mcp_sessions::SqliteSessionStore;
 pub mod openapi;
+mod request;
 mod routes;
 pub mod static_files;
 
 pub use static_files::WebDir;
 
 pub(crate) const HEARTBEAT: Duration = Duration::from_secs(15);
+pub(crate) const MAX_REQUEST_BODY_BYTES: usize = MAX_ATTACHMENT_BASE64_LENGTH + 1024 * 1024;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -56,6 +61,7 @@ pub fn app(state: AppState, hook_enabled: bool) -> Router {
     let web = state.web.clone();
     let auth = state.auth.clone();
     let mcp_auth = (state.auth.clone(), state.oauth.clone());
+    let request_policy = request::RequestPolicy::from_public_origin(&state.oauth.origin);
     let protected =
         ops_router()
             .merge(routes::protected_router())
@@ -82,6 +88,7 @@ pub fn app(state: AppState, hook_enabled: bool) -> Router {
             let web = web.clone();
             async move { web.serve(method, uri).await }
         })
+        .layer(Extension(request_policy))
 }
 
 fn ops_router() -> Router<AppState> {
@@ -101,7 +108,7 @@ fn ops_router() -> Router<AppState> {
             ),
         );
     }
-    router
+    router.layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
 }
 
 pub(crate) fn parse_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> xboct_log_core::Result<T> {
@@ -287,6 +294,7 @@ fn mcp_service(state: &AppState) -> McpService {
     );
     let mut config = StreamableHttpServerConfig::default();
     config.allowed_hosts = state.oauth.origin.allowed_hosts();
+    config.max_request_body_bytes = MAX_REQUEST_BODY_BYTES;
     config.session_store = Some(state.sessions.clone());
     let mut manager = LocalSessionManager::default();
     manager.session_config.keep_alive = Some(Duration::from_secs(60 * 60));

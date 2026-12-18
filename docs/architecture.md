@@ -51,5 +51,9 @@ generated Rust output. Tool counts, test scenarios and work status live in
   address; it drives OAuth metadata, token audiences and the MCP host check.
   OAuth access tokens work only on `/mcp`; REST and hook routes accept sessions
   and machine tokens.
+- One request policy resolves the scheme and client address once from the peer
+  and forwarded headers. Only a loopback peer in https-origin mode is a trusted
+  proxy; direct requests ignore those headers. The HTTP body limit and the MCP
+  request limit derive from the attachment size limit in `core`.
 
 See [working-documents.md](./working-documents.md) for the tracker boundary.

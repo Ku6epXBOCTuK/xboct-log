@@ -1,5 +1,6 @@
 use super::*;
 use crate::routes::{SESSION_EXPIRED_BODY, normalize_mcp_response};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use xboct_log_core::{AppError, ConflictReason};
 
 async fn json_post(
@@ -375,6 +376,33 @@ async fn rejects_hook_payloads_before_any_write() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(current["status"], "backlog");
+
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn accepts_an_attachment_body_above_the_default_limit() {
+    let app = test_migrated_app().await;
+    let (status, _, body) = app
+        .post_json(
+            "/api/projects_create",
+            r#"{"name":"Alpha","prefix":"ALP"}"#,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let project: Value = serde_json::from_slice(&body).unwrap();
+
+    let encoded = STANDARD.encode(vec![b'a'; 3 * 1024 * 1024]);
+    let request = serde_json::json!({
+        "project_id": project["id"],
+        "title": "Large attachment",
+        "attachments": [{"filename": "big.txt", "content_base64": encoded}]
+    });
+    let (status, _, body) = app
+        .post_json("/api/tasks_create", &request.to_string(), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
 
     app.stop().await;
 }

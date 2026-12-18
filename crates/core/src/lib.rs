@@ -46,9 +46,9 @@ pub use assignees::{
 };
 pub use attachments::{
     ATTACHMENT_PURGE_KEEP_DAYS, Attachment, AttachmentCheck, DeletedAttachment,
-    MAX_ATTACHMENT_SIZE, MovedAttachment, PurgedAttachment, add_attachment,
-    add_attachment_from_base64, add_attachment_from_path, attachment_by_id, attachment_uri,
-    copy_attachment, delete_attachment, list_all_attachments, list_attachments,
+    MAX_ATTACHMENT_BASE64_LENGTH, MAX_ATTACHMENT_SIZE, MovedAttachment, PurgedAttachment,
+    add_attachment, add_attachment_from_base64, add_attachment_from_path, attachment_by_id,
+    attachment_uri, copy_attachment, delete_attachment, list_all_attachments, list_attachments,
     list_deleted_attachments, move_attachment, purge_attachment, restore_attachment,
     verify_attachments,
 };

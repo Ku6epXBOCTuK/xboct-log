@@ -1,11 +1,9 @@
 use std::net::SocketAddr;
 
 use axum::extract::ConnectInfo;
-use axum::http::HeaderValue;
 
 use super::*;
 use crate::auth::{AuthStore, COOKIE_NAME, TOKEN_HEADER};
-use crate::routes::{is_loopback_host, login_source};
 
 const PASSWORD: &str = "correct horse battery";
 
@@ -78,7 +76,11 @@ async fn call_with_headers(
 }
 
 async fn required_app(name: &str) -> (TestApp, Router, String) {
-    let test = test_migrated_app().await;
+    required_app_with_origin(name, "http://127.0.0.1:45883").await
+}
+
+async fn required_app_with_origin(name: &str, origin: &str) -> (TestApp, Router, String) {
+    let test = test_migrated_app().await.with_origin(origin);
     let actor = test
         .state
         .auth
@@ -87,6 +89,42 @@ async fn required_app(name: &str) -> (TestApp, Router, String) {
         .unwrap();
     let router = crate::app(test.state.clone(), true);
     (test, router, actor.name)
+}
+
+async fn request_from(
+    router: &Router,
+    method: Method,
+    uri: &str,
+    peer: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .extension(ConnectInfo::<SocketAddr>(peer.parse().unwrap()));
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    let response = router
+        .clone()
+        .oneshot(builder.body(Body::from(body.to_owned())).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, headers, body.to_vec())
+}
+
+async fn login_from(
+    router: &Router,
+    peer: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
+    request_from(router, Method::POST, "/api/auth/login", peer, headers, body).await
 }
 
 fn login_body(name: &str) -> String {
@@ -319,22 +357,121 @@ async fn logout_revokes_the_token() {
 }
 
 #[tokio::test]
-async fn remote_login_sets_a_secure_cookie() {
-    let (_app, router, _) = required_app("eve").await;
-    let builder = Request::builder()
-        .method(Method::POST)
-        .uri("/api/auth/login")
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::HOST, "tracker.example:45883")
-        .extension(ConnectInfo::<SocketAddr>(PEER.parse().unwrap()));
-    let response = router
-        .clone()
-        .oneshot(builder.body(Body::from(login_body("eve"))).unwrap())
-        .await
-        .unwrap();
-    let cookie = header(response.headers(), "set-cookie");
+async fn proxied_https_login_sets_a_secure_cookie_even_when_host_is_loopback() {
+    let (_app, router, _) = required_app_with_origin("eve", "https://tracker.example").await;
+    let (status, headers, _) = login_from(
+        &router,
+        PEER,
+        &[
+            ("host", "127.0.0.1:45883"),
+            ("x-forwarded-proto", "https"),
+            ("x-forwarded-for", "203.0.113.5"),
+        ],
+        &login_body("eve"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let cookie = header(&headers, "set-cookie");
     assert!(cookie.contains("Secure"), "{cookie}");
-    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn host_header_does_not_decide_cookie_security() {
+    let (_app, router, _) = required_app_with_origin("eve", "https://tracker.example").await;
+    let (status, headers, _) = login_from(
+        &router,
+        PEER,
+        &[("host", "tracker.example:45883")],
+        &login_body("eve"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let cookie = header(&headers, "set-cookie");
+    assert!(!cookie.contains("Secure"), "{cookie}");
+}
+
+#[tokio::test]
+async fn direct_non_loopback_login_is_refused_without_a_session() {
+    let (_app, router, _) = required_app_with_origin("eve", "https://tracker.example").await;
+    let (status, headers, body) = login_from(
+        &router,
+        "192.0.2.20:41000",
+        &[
+            ("host", "tracker.example"),
+            ("x-forwarded-proto", "https"),
+            ("x-forwarded-for", "198.51.100.7"),
+        ],
+        &login_body("eve"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(headers.get(header::SET_COOKIE).is_none());
+    let value: Value = serde_json::from_slice(&body).unwrap();
+    assert!(value.get("token").is_none());
+}
+
+#[tokio::test]
+async fn proxied_http_or_missing_proto_cannot_open_a_session() {
+    let (_app, router, _) = required_app_with_origin("eve", "https://tracker.example").await;
+    let cases = [
+        vec![
+            ("x-forwarded-proto", "http"),
+            ("x-forwarded-for", "198.51.100.7"),
+        ],
+        vec![("x-forwarded-for", "198.51.100.7")],
+        vec![
+            ("x-forwarded-proto", "gopher"),
+            ("x-forwarded-for", "198.51.100.7"),
+        ],
+    ];
+    for headers in cases {
+        let (status, response_headers, _) =
+            login_from(&router, PEER, &headers, &login_body("eve")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{headers:?}");
+        assert!(response_headers.get(header::SET_COOKIE).is_none());
+    }
+}
+
+#[tokio::test]
+async fn proxied_logout_clears_the_cookie_with_secure() {
+    let (_app, router, _) = required_app_with_origin("eve", "https://tracker.example").await;
+    let (status, headers, _) = login_from(
+        &router,
+        PEER,
+        &[
+            ("x-forwarded-proto", "https"),
+            ("x-forwarded-for", "203.0.113.5"),
+        ],
+        &login_body("eve"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let cookie = header(&headers, "set-cookie");
+    let token = cookie
+        .split(';')
+        .next()
+        .unwrap()
+        .strip_prefix(&format!("{COOKIE_NAME}="))
+        .unwrap()
+        .to_owned();
+    let cookie_header = format!("{COOKIE_NAME}={token}");
+    let (status, headers, _) = request_from(
+        &router,
+        Method::POST,
+        "/api/auth/logout",
+        PEER,
+        &[
+            ("x-forwarded-proto", "https"),
+            ("x-forwarded-for", "203.0.113.5"),
+            ("cookie", cookie_header.as_str()),
+        ],
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let cookie = header(&headers, "set-cookie");
+    assert!(cookie.contains("Max-Age=0"), "{cookie}");
+    assert!(cookie.contains("Secure"), "{cookie}");
 }
 
 #[tokio::test]
@@ -412,11 +549,6 @@ async fn stateless_routes_do_not_read_the_auth_database() {
 async fn a_fresh_data_folder_starts_in_local_mode() {
     let app = test_migrated_app().await;
     assert_eq!(app.state.auth.mode().await.unwrap(), AuthMode::Local);
-    let mut headers = HeaderMap::new();
-    headers.insert(header::HOST, HeaderValue::from_static("127.0.0.1:45883"));
-    assert!(is_loopback_host(&headers));
-    headers.insert(header::HOST, HeaderValue::from_static("0.0.0.0:45883"));
-    assert!(!is_loopback_host(&headers));
     app.stop().await;
 }
 
@@ -462,7 +594,7 @@ async fn throttles_a_user_only_from_the_source_that_failed() {
     assert!(header(&headers, "retry-after").parse::<i64>().unwrap() >= 1);
 
     let (status, _, body) = call_from(
-        "192.0.2.20:41000",
+        "127.0.0.2:41000",
         &router,
         Method::POST,
         "/api/auth/login",
@@ -473,6 +605,42 @@ async fn throttles_a_user_only_from_the_source_that_failed() {
     .await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     app.stop().await;
+}
+
+#[tokio::test]
+async fn throttles_a_proxied_client_by_forwarded_address() {
+    let (_app, router, _) = required_app_with_origin("alice", "https://tracker.example").await;
+    let headers = [
+        ("x-forwarded-proto", "https"),
+        ("x-forwarded-for", "198.51.100.7"),
+    ];
+    for _ in 0..10 {
+        let (status, _, _) =
+            login_from(&router, PEER, &headers, &login_with("alice", "wrong")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, response_headers, _) =
+        login_from(&router, PEER, &headers, &login_body("alice")).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(
+        header(&response_headers, "retry-after")
+            .parse::<i64>()
+            .unwrap()
+            >= 1
+    );
+
+    let (status, response_headers, _) = login_from(
+        &router,
+        PEER,
+        &[
+            ("x-forwarded-proto", "https"),
+            ("x-forwarded-for", "198.51.100.8"),
+        ],
+        &login_body("alice"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(header(&response_headers, "set-cookie").contains("Secure"));
 }
 
 #[tokio::test]
@@ -504,20 +672,6 @@ async fn clearing_attempts_lifts_a_lockout() {
     app.state.auth.clear_login_attempts("alice").await.unwrap();
     assert_eq!(sign_in(&router, "alice", PASSWORD).await.0, StatusCode::OK);
     app.stop().await;
-}
-
-#[test]
-fn forwarded_source_is_trusted_only_from_a_loopback_peer() {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        "x-forwarded-for",
-        HeaderValue::from_static("203.0.113.5, 192.0.2.1"),
-    );
-    let loopback: SocketAddr = PEER.parse().unwrap();
-    let remote: SocketAddr = "192.0.2.20:41000".parse().unwrap();
-    assert_eq!(login_source(&loopback, &headers).to_string(), "192.0.2.1");
-    assert_eq!(login_source(&remote, &headers), remote.ip());
-    assert_eq!(login_source(&loopback, &HeaderMap::new()), loopback.ip());
 }
 
 async fn grant_project_role(

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use xboct_log_core::{Config, DataDir, Db, Events};
@@ -140,6 +141,32 @@ async fn a_failed_auto_backup_rejects_the_command_before_any_change() {
     .unwrap();
     assert_eq!(status, "error");
 
+    drop(router);
+    drop(state);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn accepts_an_attachment_body_above_the_default_mcp_limit() {
+    let dir = xboct_log_test_support::scratch_dir("mcp-large-body");
+    let (router, state) = router(&dir).await;
+    xboct_log_core::ensure_inbox(&*state.db).await.unwrap();
+    let session = initialize(&router).await;
+    let encoded = STANDARD.encode(vec![b'a'; 3 * 1024 * 1024]);
+
+    let result = call_tool(
+        &router,
+        &session,
+        "tasks_create",
+        json!({
+            "project_id": "inbox",
+            "title": "Large MCP attachment",
+            "attachments": [{"filename": "big.txt", "content_base64": encoded}]
+        }),
+    )
+    .await;
+
+    assert_ne!(result.get("isError"), Some(&json!(true)), "{result}");
     drop(router);
     drop(state);
     let _ = std::fs::remove_dir_all(dir);

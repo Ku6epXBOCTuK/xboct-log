@@ -1,9 +1,7 @@
-use std::net::{IpAddr, SocketAddr};
-
 use axum::{
     Extension, Json, Router,
     body::{Body, Bytes, to_bytes},
-    extract::{ConnectInfo, Path, State},
+    extract::{Path, State},
     http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode, header},
     response::{
         IntoResponse, Response,
@@ -30,6 +28,7 @@ use crate::contract::{
     OAuthConsentDecisionInput, OAuthConsentInput, OAuthConsentResult, OAuthGrantRevokeInput,
     OAuthGrants, OAuthRevokeGrantResult, Session, SessionSlot,
 };
+use crate::request::RequestInfo;
 use crate::{AppState, McpService, error_response, ok_response, parse_body, request_ctx};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -146,6 +145,7 @@ pub(crate) const ROUTES: &[Route] = &[
             response: schema::<LoginOutput>,
             errors: &[
                 (401, "The credentials are not valid"),
+                (403, "Sign in requires https outside loopback"),
                 (404, "Authentication is disabled"),
                 (429, "Too many sign-in attempts"),
             ],
@@ -382,19 +382,24 @@ async fn auth_state(Extension(auth): Extension<AuthContext>) -> Response {
 async fn login(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthContext>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: RequestInfo,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     if auth.mode() == AuthMode::Local {
         return error_response(&AppError::not_found("authentication is disabled"));
     }
+    let Some(secure) = request.session_channel().cookie_secure() else {
+        return error_response(&AppError::forbidden(
+            "sign in requires https outside loopback",
+        ));
+    };
     let input: LoginInput = match parse_body(&body) {
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
     let attempt = LoginAttempt {
-        source: login_source(&peer, &headers),
+        source: request.client_ip(),
         username: input.username,
         password: input.password,
     };
@@ -417,7 +422,6 @@ async fn login(
         Ok(token) => token,
         Err(error) => return error_response(&error),
     };
-    let secure = !is_loopback_host(&headers);
     let cookie = session_cookie(Some(&token), state.config.session_ttl_secs, secure).ok();
     let mut response = Json(LoginOutput {
         ok: true,
@@ -431,15 +435,20 @@ async fn login(
     response
 }
 
-async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+async fn logout(
+    State(state): State<AppState>,
+    request: RequestInfo,
+    headers: HeaderMap,
+) -> Response {
     if let Some(credential) = parse_credential(&headers)
         && let Err(error) = state.auth.revoke_session(credential.raw_token()).await
     {
         return error_response(&error);
     }
     let mut response = Json(LogoutOutput { ok: true }).into_response();
-    let secure = !is_loopback_host(&headers);
-    if let Ok(value) = session_cookie(None, 0, secure) {
+    if let Some(secure) = request.session_channel().cookie_secure()
+        && let Ok(value) = session_cookie(None, 0, secure)
+    {
         response.headers_mut().insert(header::SET_COOKIE, value);
     }
     response
@@ -460,40 +469,6 @@ fn session_cookie(
     }
     HeaderValue::from_str(&cookie)
         .map_err(|error| AppError::unexpected(format!("invalid session cookie: {error}")))
-}
-
-pub(crate) fn is_loopback_host(headers: &HeaderMap) -> bool {
-    let Some(value) = headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-    else {
-        return true;
-    };
-    let authority = value.rsplit('@').next().unwrap_or(value);
-    let host = if let Some(inside) = authority.strip_prefix('[') {
-        inside.split_once(']').map_or(authority, |(host, _)| host)
-    } else {
-        authority.split(':').next().unwrap_or(authority)
-    };
-    matches!(host, "localhost" | "127.0.0.1" | "::1") || host.starts_with("127.")
-}
-
-// NOTE: only a loopback peer is a trusted proxy; direct clients cannot set the source.
-pub(crate) fn login_source(peer: &SocketAddr, headers: &HeaderMap) -> IpAddr {
-    if peer.ip().is_loopback() {
-        headers
-            .get("x-forwarded-for")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| {
-                value
-                    .rsplit(',')
-                    .find_map(|part| part.trim().parse::<IpAddr>().ok())
-            })
-            .unwrap_or_else(|| peer.ip())
-    } else {
-        peer.ip()
-    }
 }
 
 fn throttled_response(retry_after_secs: i64) -> Response {

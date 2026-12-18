@@ -12,6 +12,7 @@ use crate::media::{MediaStore, extension_of};
 use crate::{AppError, Result, Sql};
 
 pub const MAX_ATTACHMENT_SIZE: u64 = 20 * 1024 * 1024;
+pub const MAX_ATTACHMENT_BASE64_LENGTH: usize = (MAX_ATTACHMENT_SIZE as usize).div_ceil(3) * 4;
 pub const ATTACHMENT_PURGE_KEEP_DAYS: i64 = 30;
 
 macro_rules! columns {

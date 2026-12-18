@@ -117,6 +117,14 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
 }
 
 impl TestApp {
+    fn with_origin(mut self, origin: &str) -> Self {
+        self.state.oauth = crate::oauth::OAuthRuntime::production(
+            crate::oauth::PublicOrigin::parse(origin).unwrap(),
+        );
+        self.router = app(self.state.clone(), true);
+        self
+    }
+
     async fn stop(self) {
         drop(self.router);
         if let Ok(db) = Arc::try_unwrap(self.state.db) {

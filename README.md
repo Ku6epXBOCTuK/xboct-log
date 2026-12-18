@@ -150,13 +150,22 @@ variable is unset. A non-loopback server refuses to start without the variable.
 The origin is fixed for the lifetime of the process and is used in OAuth
 metadata, tokens, redirects and the MCP `Host` check.
 
+Behind the loopback reverse proxy, use the template in
+`deploy/Caddyfile.example`. The proxy must preserve the public `Host` header and
+send `X-Forwarded-Proto` and `X-Forwarded-For`. The server trusts these headers
+only from a loopback peer when `XBOCT_LOG_PUBLIC_URL` uses `https`. Sign-in over
+HTTPS through the proxy sets a `Secure` cookie; a direct loopback request gets a
+cookie without `Secure`; a direct non-loopback sign-in over HTTP returns 403.
+The server, MCP and the template accept request bodies with one 20 MB attachment
+encoded as base64.
+
 Sign-in attempts are limited per client address and per address plus username.
 Ten failed attempts for one username or 100 from one address within 900 seconds
-return HTTP 429 with `Retry-After`. The source is the peer address. When the
-server listens on a loopback address behind a reverse proxy, the rightmost
-`X-Forwarded-For` value is used; the proxy must append or replace that header.
-`xboct-log user reset` clears the attempts of that username. Change the limits
-with `XBOCT_LOG_LOGIN_MAX_PER_USER`, `XBOCT_LOG_LOGIN_MAX_PER_SOURCE` and
+return HTTP 429 with `Retry-After`. The source is the peer address. In proxy
+mode the rightmost `X-Forwarded-For` value from the loopback proxy is used; the
+proxy must append or replace that header. `xboct-log user reset` clears the
+attempts of that username. Change the limits with
+`XBOCT_LOG_LOGIN_MAX_PER_USER`, `XBOCT_LOG_LOGIN_MAX_PER_SOURCE` and
 `XBOCT_LOG_LOGIN_WINDOW_SECS`.
 
 ## MCP
