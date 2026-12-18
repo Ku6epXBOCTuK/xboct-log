@@ -66,6 +66,7 @@ pub use common::config;
 pub use common::constants::{
     APP_NAME, BLOCKED_REASON_MAX_LENGTH, CLIENT_HEADER, ContractConstants, contract_constants,
 };
+pub use common::data_dir::DataDir;
 pub use common::error;
 pub use common::fetch;
 pub use common::ids;

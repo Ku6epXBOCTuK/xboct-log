@@ -535,9 +535,10 @@ async fn backup(State(state): State<AppState>, Extension(access): Extension<Acce
     if let Err(error) = access.require_admin() {
         return error_response(&error);
     }
+    let backup_dir = state.config.data.backups();
     let saved = run_backup(
         &state.db,
-        &state.config.backup_dir,
+        &backup_dir,
         &state.config.backup,
         BackupKind::Manual,
         Local::now(),
@@ -570,8 +571,8 @@ async fn media(
     Path(id): Path<AttachmentId>,
 ) -> Response {
     let scope = access.read_scope();
-    let contents =
-        read_attachment_file(&state.db, &state.config.resolved_media_dir(), &id, &scope).await;
+    let media_dir = state.config.data.media();
+    let contents = read_attachment_file(&state.db, &media_dir, &id, &scope).await;
     media_response(contents)
 }
 
@@ -581,9 +582,8 @@ async fn deleted_media(
     Path(id): Path<AttachmentId>,
 ) -> Response {
     let scope = access.read_scope();
-    let contents =
-        read_deleted_attachment_file(&state.db, &state.config.resolved_media_dir(), &id, &scope)
-            .await;
+    let media_dir = state.config.data.media();
+    let contents = read_deleted_attachment_file(&state.db, &media_dir, &id, &scope).await;
     media_response(contents)
 }
 

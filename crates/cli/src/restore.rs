@@ -5,47 +5,26 @@ use std::{
 };
 
 use chrono::{SecondsFormat, Utc};
-use xboct_log_core::{BackupPath, Missing, list_backups, restore_snapshot_offline};
+use xboct_log_core::{BackupPath, DataDir, Missing, list_backups, restore_snapshot_offline};
 
 use crate::{
-    args::{APP_NAME, Restore, RestoreAction},
+    args::{Restore, RestoreAction},
     instance::Instance,
 };
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub async fn run(options: Restore) -> Result<(), String> {
-    let data_dir = match &options.data {
-        Some(dir) => Some(absolute(dir)?),
-        None => None,
-    };
-    let backups = match options
-        .backups
-        .or_else(|| data_dir.as_ref().map(|dir| dir.join("backups")))
-    {
-        Some(dir) => absolute(&dir)?,
-        None => return Err("--data <dir> or --backups <dir> is required".to_string()),
-    };
+    let data = DataDir::new(options.data)?;
+    let backups = data.backups();
+    let db = data.db();
+    let port = options
+        .port
+        .or_else(|| Instance::read(&data.instance_file()).map(|instance| instance.port));
 
     match options.action {
         RestoreAction::List => list(&backups),
-        RestoreAction::Apply { source } => {
-            let db = match options.db.or_else(|| {
-                data_dir
-                    .as_ref()
-                    .map(|dir| dir.join(format!("{APP_NAME}.db")))
-            }) {
-                Some(path) => absolute(&path)?,
-                None => return Err("--data <dir> or --db <path> is required".to_string()),
-            };
-            let port = options.port.or_else(|| {
-                data_dir
-                    .as_ref()
-                    .and_then(|dir| Instance::read(&dir.join("instance.json")))
-                    .map(|instance| instance.port)
-            });
-            apply(&source, &db, &backups, port).await
-        }
+        RestoreAction::Apply { source } => apply(&source, &db, &backups, port).await,
     }
 }
 

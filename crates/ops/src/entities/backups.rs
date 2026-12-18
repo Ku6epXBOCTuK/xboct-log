@@ -53,9 +53,10 @@ impl crate::Op for BackupCreate {
         _input: EmptyInput,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
+            let backup_dir = ctx.config.data.backups();
             let path = run_backup(
                 &ctx.db,
-                &ctx.config.backup_dir,
+                &backup_dir,
                 &ctx.config.backup,
                 BackupKind::Manual,
                 Local::now(),
@@ -85,8 +86,9 @@ impl crate::Op for BackupListOp {
         _input: EmptyInput,
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
+            let backup_dir = ctx.config.data.backups();
             Ok(BackupList {
-                items: list_backups(&ctx.config.backup_dir)?,
+                items: list_backups(&backup_dir)?,
             })
         })
         .await
@@ -114,7 +116,8 @@ impl crate::Op for BackupsInspect {
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let name = target_name(&input.name)?;
-            let path = resolve_backup(&ctx.config.backup_dir, input.kind, &name)?;
+            let backup_dir = ctx.config.data.backups();
+            let path = resolve_backup(&backup_dir, input.kind, &name)?;
             inspect_snapshot(&path).await
         })
         .await
@@ -141,10 +144,12 @@ impl crate::Op for BackupsRestore {
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let name = target_name(&input.name)?;
+            let db_path = ctx.config.data.db();
+            let backup_dir = ctx.config.data.backups();
             let outcome = restore_backup(
                 &ctx.db,
-                &ctx.config.db_path,
-                &ctx.config.backup_dir,
+                &db_path,
+                &backup_dir,
                 input.kind,
                 &name,
                 Local::now(),

@@ -109,9 +109,10 @@ impl Backlog {
     }
 
     async fn run_auto_backup(&self) -> xboct_log_core::Result<()> {
+        let backup_dir = self.config.data.backups();
         maybe_auto_backup(
             &self.db,
-            &self.config.backup_dir,
+            &backup_dir,
             &self.config.backup,
             &self.auto_backup,
             Local::now(),
@@ -121,7 +122,7 @@ impl Backlog {
     }
 
     fn media_dir(&self) -> std::path::PathBuf {
-        self.config.resolved_media_dir()
+        self.config.data.media()
     }
 
     async fn attachments(&self, scope: &ReadScope) -> Result<Vec<Attachment>, AppError> {

@@ -103,7 +103,7 @@ impl Op for AttachmentsList {
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let scope = ctx.read_scope();
-            let media = ctx.config.resolved_media_dir();
+            let media = ctx.config.data.media();
             let items = list_attachments(&mut *ctx, &scope, &media, &input.task_id).await?;
             Ok(Items { items })
         })
@@ -128,7 +128,7 @@ impl Op for AttachmentsDeletedList {
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let scope = ctx.read_scope();
-            let media = ctx.config.resolved_media_dir();
+            let media = ctx.config.data.media();
             let items =
                 list_deleted_attachments(&mut *ctx, &scope, &media, input.task_id.as_ref()).await?;
             Ok(Items { items })
@@ -172,7 +172,7 @@ impl Op for AttachmentsAdd {
         crate::change_with(
             async {
                 let task_id = resolve_task_id(&mut *ctx, &input.task_id).await?;
-                let media = ctx.config.resolved_media_dir();
+                let media = ctx.config.data.media();
                 let item = match (&input.path, &input.content_base64) {
                     (Some(path), _) => {
                         add_attachment_from_path(ctx.tx()?, &media, task_id.as_str(), path).await?
@@ -276,7 +276,7 @@ impl Op for AttachmentsRestore {
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let media = ctx.config.resolved_media_dir();
+                let media = ctx.config.data.media();
                 restore_attachment(&mut *ctx, &media, &input.attachment_id).await
             },
             move |output| {
@@ -324,7 +324,7 @@ impl Op for AttachmentsMove {
         crate::change_with(
             async {
                 let target = resolve_task_id(&mut *ctx, &input.task_id).await?;
-                let media = ctx.config.resolved_media_dir();
+                let media = ctx.config.data.media();
                 move_attachment(&mut *ctx, &media, &input.attachment_id, &target).await
             },
             move |output| {
@@ -388,7 +388,7 @@ impl Op for AttachmentsCopy {
         crate::change_with(
             async {
                 let target = resolve_task_id(&mut *ctx, &input.task_id).await?;
-                let media = ctx.config.resolved_media_dir();
+                let media = ctx.config.data.media();
                 let item =
                     copy_attachment(ctx.tx()?, &media, &input.attachment_id, &target).await?;
                 Ok(Created { item })
@@ -433,7 +433,7 @@ impl Op for AttachmentsPurge {
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::change_with(
             async {
-                let media = ctx.config.resolved_media_dir();
+                let media = ctx.config.data.media();
                 purge_attachment(ctx.tx()?, &media, &input.attachment_id).await
             },
             move |output| {
@@ -468,7 +468,7 @@ impl Op for AttachmentsVerify {
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let scope = ctx.read_scope();
-            let media = ctx.config.resolved_media_dir();
+            let media = ctx.config.data.media();
             verify_attachments(&mut *ctx, &scope, &media, input.task_id.as_ref()).await
         })
         .await

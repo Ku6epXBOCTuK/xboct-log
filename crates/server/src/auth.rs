@@ -730,11 +730,8 @@ mod tests {
     use xboct_log_test_support::scratch_dir;
 
     fn test_config(ttl_secs: i64) -> Config {
-        let mut config = Config::from_lookup(|name| match name {
-            "XBOCT_LOG_DB" => Some("auth-test.db".to_owned()),
-            _ => None,
-        })
-        .unwrap();
+        let mut config =
+            Config::from_lookup(xboct_log_core::DataDir::new(".").unwrap(), |_| None).unwrap();
         config.session_ttl_secs = ttl_secs;
         config
     }

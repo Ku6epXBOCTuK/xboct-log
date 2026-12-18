@@ -119,9 +119,8 @@ mod tests {
     async fn context() -> Ctx {
         let db = Db::open(":memory:").await.unwrap();
         db.migrate().await.unwrap();
-        let config =
-            Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| ":memory:".to_string()))
-                .expect("config");
+        let config = Config::from_lookup(xboct_log_core::DataDir::new(".").unwrap(), |_| None)
+            .expect("config");
         Ctx::new(
             Arc::new(db),
             Arc::new(Events::new()),

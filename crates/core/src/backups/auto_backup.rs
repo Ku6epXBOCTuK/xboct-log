@@ -108,7 +108,7 @@ mod tests {
     }
 
     fn config() -> BackupConfig {
-        crate::Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| "tasks.db".to_owned()))
+        crate::Config::from_lookup(crate::DataDir::new(".").unwrap(), |_| None)
             .unwrap()
             .backup
     }

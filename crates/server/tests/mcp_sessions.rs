@@ -6,8 +6,8 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use xboct_log_core::{Config, Db, Events};
-use xboct_log_server::{AppState, SqliteSessionStore, app};
+use xboct_log_core::{Config, DataDir, Db, Events};
+use xboct_log_server::{AppState, SqliteSessionStore, WebDir, app};
 
 const LEGACY_VERSION: &str = "2025-06-18";
 
@@ -102,26 +102,25 @@ fn initialize_params() -> Value {
 }
 
 async fn router(dir: &Path) -> Router {
-    let database = dir.join("xboct-log.db");
     let config = Arc::new(
-        Config::from_lookup(|name| match name {
-            "XBOCT_LOG_DB" => Some(database.display().to_string()),
-            "XBOCT_LOG_BACKUP_DISABLED" => Some("1".to_owned()),
-            _ => None,
+        Config::from_lookup(DataDir::new(dir).unwrap(), |name| {
+            (name == "XBOCT_LOG_BACKUP_DISABLED").then(|| "1".to_owned())
         })
         .unwrap(),
     );
-    let db = Arc::new(Db::open(&config.db_path).await.unwrap());
+    let db = Arc::new(Db::open(config.data.db()).await.unwrap());
     let sessions = Arc::new(
-        SqliteSessionStore::open(config.sessions_db_path())
+        SqliteSessionStore::open(config.data.sessions_db())
             .await
             .unwrap(),
     );
     let auth = Arc::new(
-        xboct_log_server::auth::AuthStore::open(config.auth_db_path(), &config)
+        xboct_log_server::auth::AuthStore::open(config.data.auth_db(), &config)
             .await
             .unwrap(),
     );
+    xboct_log_test_support::write_web(&dir.join("web"));
+    let web = Arc::new(WebDir::open(dir.join("web")).unwrap());
     app(
         AppState {
             db,
@@ -129,6 +128,7 @@ async fn router(dir: &Path) -> Router {
             events: Arc::new(Events::new()),
             sessions,
             auth,
+            web,
             instance_id: "test-instance".to_owned(),
         },
         true,

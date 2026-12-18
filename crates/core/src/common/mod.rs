@@ -1,5 +1,6 @@
 pub mod config;
 pub mod constants;
+pub mod data_dir;
 pub mod error;
 pub mod fetch;
 pub mod ids;

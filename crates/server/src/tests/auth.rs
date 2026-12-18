@@ -314,7 +314,7 @@ async fn remote_login_sets_a_secure_cookie() {
 #[tokio::test]
 async fn adding_a_user_switches_mode_on_the_next_request() {
     let app = test_migrated_app().await;
-    let path = app.state.config.auth_db_path();
+    let path = app.state.config.data.auth_db();
     let external = AuthStore::open(&path, &app.state.config).await.unwrap();
     external.create_user("alice", PASSWORD).await.unwrap();
 
@@ -346,7 +346,7 @@ async fn resetting_a_password_revokes_the_session_on_the_next_request() {
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    let path = app.state.config.auth_db_path();
+    let path = app.state.config.data.auth_db();
     let external = AuthStore::open(&path, &app.state.config).await.unwrap();
     external
         .reset_password("alice", "another correct horse")
@@ -375,7 +375,7 @@ async fn stateless_routes_do_not_read_the_auth_database() {
     let (status, _, _) = app.get("/api/health").await;
     assert_eq!(status, StatusCode::OK);
     let (status, _, _) = app.get("/").await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(status, StatusCode::OK);
 
     let (status, _, _) = app.post_json("/api/tasks_list", "{}", None).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);

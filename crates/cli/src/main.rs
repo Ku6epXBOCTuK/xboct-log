@@ -26,11 +26,11 @@ use tracing_subscriber::{
     util::SubscriberInitExt,
 };
 use xboct_log_core::{
-    Config, Db, Events, MediaStore, ensure_inbox, prune_activity, prune_request_log,
+    Config, DataDir, Db, Events, MediaStore, ensure_inbox, prune_activity, prune_request_log,
     start_scheduler,
 };
 use xboct_log_server::{
-    AppState, SqliteSessionStore, app,
+    AppState, SqliteSessionStore, WebDir, app,
     auth::{AuthMode, AuthStore},
 };
 
@@ -98,12 +98,11 @@ fn write_openapi(path: &Path) -> Result<(), String> {
 }
 
 async fn run(options: Options) -> Result<(), String> {
-    let data_dir = resolve_data_dir(&options)?;
-    let instance_file = data_dir.join("instance.json");
-    let log_file = data_dir.join("logs").join(format!("{APP_NAME}.log"));
-    let media_dir = data_dir.join("media");
-    let backup_dir = data_dir.join("backups");
-    let instance_id = instance::InstanceId::read_or_create(&data_dir)?;
+    let data = DataDir::new(options.data.clone())?;
+    let web = Arc::new(WebDir::open(web_dir()?)?);
+    let instance_file = data.instance_file();
+    let log_file = data.log_file();
+    let instance_id = instance::InstanceId::read_or_create(&data)?;
 
     if let Some(running) = health::check(options.port).await {
         match running.instance_id {
@@ -130,10 +129,10 @@ async fn run(options: Options) -> Result<(), String> {
     }
 
     for dir in [
-        data_dir.clone(),
-        data_dir.join("logs"),
-        media_dir.clone(),
-        backup_dir.clone(),
+        data.root().to_path_buf(),
+        data.logs(),
+        data.media(),
+        data.backups(),
     ] {
         fs::create_dir_all(&dir)
             .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
@@ -148,19 +147,10 @@ async fn run(options: Options) -> Result<(), String> {
 
     install_tracing(&log_file);
 
-    let db_path = data_dir.join(format!("{APP_NAME}.db"));
-    let web_dir = resolve_web_dir(&options);
-    let config = Config::from_lookup(|name| match name {
-        "XBOCT_LOG_DB" => Some(db_path.to_string_lossy().into_owned()),
-        "XBOCT_LOG_MEDIA_DIR" => Some(media_dir.to_string_lossy().into_owned()),
-        "XBOCT_LOG_BACKUP_DIR" => Some(backup_dir.to_string_lossy().into_owned()),
-        "XBOCT_LOG_WEB_DIR" => Some(web_dir.to_string_lossy().into_owned()),
-        _ => std::env::var(name).ok(),
-    })
-    .map_err(|error| error.to_string())?;
+    let config = Config::from_env(data.clone()).map_err(|error| error.to_string())?;
 
     let auth = Arc::new(
-        AuthStore::open(config.auth_db_path(), &config)
+        AuthStore::open(config.data.auth_db(), &config)
             .await
             .map_err(|error| error.to_string())?,
     );
@@ -190,11 +180,11 @@ async fn run(options: Options) -> Result<(), String> {
         .map_err(|error| error.to_string())?
         .port();
 
-    let db = Db::open(&config.db_path)
+    let db = Db::open(&config.data.db())
         .await
         .map_err(|error| error.to_string())?;
     db.migrate().await.map_err(|error| error.to_string())?;
-    MediaStore::new(config.resolved_media_dir())
+    MediaStore::new(config.data.media())
         .recover_at_startup(&db)
         .await
         .map_err(|error| error.to_string())?;
@@ -207,13 +197,13 @@ async fn run(options: Options) -> Result<(), String> {
     ensure_inbox(&db).await.map_err(|error| error.to_string())?;
 
     let sessions = Arc::new(
-        SqliteSessionStore::open(config.sessions_db_path())
+        SqliteSessionStore::open(config.data.sessions_db())
             .await
             .map_err(|error| error.to_string())?,
     );
 
     let db = Arc::new(db);
-    start_scheduler(db.clone(), config.backup_dir.clone(), config.backup.clone());
+    start_scheduler(db.clone(), config.data.backups(), config.backup.clone());
 
     let hook_enabled = hook_enabled(&options.host);
     let state = AppState {
@@ -222,6 +212,7 @@ async fn run(options: Options) -> Result<(), String> {
         events: Arc::new(Events::new()),
         sessions: sessions.clone(),
         auth: auth.clone(),
+        web,
         instance_id,
     };
 
@@ -241,7 +232,7 @@ async fn run(options: Options) -> Result<(), String> {
     .map_err(|error| format!("cannot write {}: {error}", instance_file.display()))?;
     log_line(
         &log_file,
-        &format!("listening on {url} (data: {})", data_dir.display()),
+        &format!("listening on {url} (data: {})", data.root().display()),
     );
     if options.open {
         open_browser(&url);
@@ -274,35 +265,17 @@ fn is_loopback_host(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]") || host.starts_with("127.")
 }
 
-fn resolve_data_dir(options: &Options) -> Result<PathBuf, String> {
-    let dir = match &options.data {
-        Some(dir) => dir.clone(),
-        None if options.portable => {
-            let app_root = std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(Path::to_path_buf))
-                .unwrap_or_else(|| PathBuf::from("."));
-            app_root.join("data")
-        }
-        None => return Err("--data <dir> or XBOCT_LOG_DATA is required".to_string()),
-    };
-    std::path::absolute(dir).map_err(|error| error.to_string())
+fn web_dir() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe()
+        .map_err(|error| format!("cannot find the executable path: {error}"))?;
+    web_dir_for(&exe)
 }
 
-fn resolve_web_dir(options: &Options) -> PathBuf {
-    if let Some(dir) = &options.web {
-        return dir.clone();
-    }
-    if let Some(dir) = std::env::var_os("XBOCT_LOG_WEB_DIR").filter(|dir| !dir.is_empty()) {
-        return dir.into();
-    }
-    let next_to_exe = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("build")));
-    match next_to_exe.filter(|dir| dir.is_dir()) {
-        Some(dir) => dir,
-        None => PathBuf::from("build"),
-    }
+fn web_dir_for(exe: &Path) -> Result<PathBuf, String> {
+    let parent = exe
+        .parent()
+        .ok_or_else(|| format!("{} has no parent folder", exe.display()))?;
+    Ok(parent.join("web"))
 }
 
 fn hook_enabled(host: &str) -> bool {
@@ -441,7 +414,21 @@ async fn wait_for_signal() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::hook_enabled;
+    use std::path::{Path, PathBuf};
+
+    use super::{hook_enabled, web_dir_for};
+
+    #[test]
+    fn resolves_the_spa_folder_next_to_the_executable() {
+        let dir = xboct_log_test_support::scratch_dir("cli-web");
+        let exe = dir.join("xboct-log.exe");
+        assert_eq!(web_dir_for(&exe).unwrap(), PathBuf::from(&dir).join("web"));
+        assert_eq!(
+            web_dir_for(Path::new("xboct-log")).unwrap(),
+            PathBuf::from("web")
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn enables_the_hook_only_on_loopback_addresses() {

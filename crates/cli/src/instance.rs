@@ -6,17 +6,16 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
-const INSTANCE_ID_FILE: &str = "instance.id";
+use xboct_log_core::DataDir;
 
 pub struct InstanceId;
 
 impl InstanceId {
-    pub fn read_or_create(data_dir: &Path) -> Result<String, String> {
-        let path = data_dir.join(INSTANCE_ID_FILE);
+    pub fn read_or_create(data: &DataDir) -> Result<String, String> {
+        let path = data.instance_id_file();
         match fs::read_to_string(&path) {
             Ok(text) => parse(&text, &path),
-            Err(error) if error.kind() == ErrorKind::NotFound => create(data_dir, &path),
+            Err(error) if error.kind() == ErrorKind::NotFound => create(data.root(), &path),
             Err(error) => Err(format!("cannot read {}: {error}", path.display())),
         }
     }
@@ -81,9 +80,10 @@ mod tests {
     #[test]
     fn creates_the_id_once_and_reads_it_back() {
         let dir = xboct_log_test_support::scratch_dir("instance-id");
+        let data = DataDir::new(&dir).unwrap();
 
-        let first = InstanceId::read_or_create(&dir).unwrap();
-        let second = InstanceId::read_or_create(&dir).unwrap();
+        let first = InstanceId::read_or_create(&data).unwrap();
+        let second = InstanceId::read_or_create(&data).unwrap();
 
         assert_eq!(first, second);
         assert_eq!(first.len(), 32);
@@ -96,9 +96,9 @@ mod tests {
     fn rejects_an_empty_id_file() {
         let dir = xboct_log_test_support::scratch_dir("instance-id-empty");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(INSTANCE_ID_FILE), " \n").unwrap();
+        std::fs::write(dir.join("instance.id"), " \n").unwrap();
 
-        let error = InstanceId::read_or_create(&dir).unwrap_err();
+        let error = InstanceId::read_or_create(&DataDir::new(&dir).unwrap()).unwrap_err();
 
         assert!(error.contains("instance.id"), "{error}");
         assert!(error.contains("empty"), "{error}");

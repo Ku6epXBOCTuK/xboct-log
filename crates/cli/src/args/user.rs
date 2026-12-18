@@ -99,11 +99,8 @@ pub(super) fn parse_user(
         index += 1;
     }
     let action = action.ok_or_else(|| format!("user needs a command\n{USAGE}"))?;
-    if data.is_none() {
-        return Err(format!(
-            "--data <dir> or XBOCT_LOG_DATA is required\n{USAGE}"
-        ));
-    }
+    let data =
+        data.ok_or_else(|| format!("--data <dir> or XBOCT_LOG_DATA is required\n{USAGE}"))?;
     Ok(Invocation::User(User { action, data }))
 }
 
@@ -138,7 +135,7 @@ mod tests {
                     username: "alice".to_string(),
                     role: InstanceRole::Member,
                 },
-                data: Some(PathBuf::from("C:/data")),
+                data: PathBuf::from("C:/data"),
             })
         );
     }
@@ -150,7 +147,7 @@ mod tests {
             invocation,
             Invocation::User(User {
                 action: UserAction::List,
-                data: Some(PathBuf::from("C:/data")),
+                data: PathBuf::from("C:/data"),
             })
         );
     }
@@ -178,7 +175,7 @@ mod tests {
                     username: "alice".to_string(),
                     role: InstanceRole::Admin,
                 },
-                data: Some(PathBuf::from("C:/data")),
+                data: PathBuf::from("C:/data"),
             })
         );
         let invocation = parse_user(
@@ -195,7 +192,7 @@ mod tests {
                     project_id: "ALP".to_string(),
                     role: ProjectRole::Write,
                 },
-                data: Some(PathBuf::from("C:/data")),
+                data: PathBuf::from("C:/data"),
             })
         );
         let error = parse_user(

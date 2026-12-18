@@ -7,7 +7,7 @@ use axum::{
 };
 use serde_json::Value;
 use tower::ServiceExt;
-use xboct_log_core::BackupConfig;
+use xboct_log_core::{BackupConfig, DataDir};
 
 use super::*;
 use crate::auth::AuthStore;
@@ -73,10 +73,7 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
     }
 
     let config = Config {
-        db_path: dir.join("data/xboct-log.db"),
-        media_dir: dir.join("media"),
-        backup_dir: dir.join("backups"),
-        web_dir: dir.join("web"),
+        data: DataDir::new(dir.join("data")).unwrap(),
         backup: BackupConfig {
             time: chrono::NaiveTime::from_hms_opt(3, 0, 0).unwrap(),
             weekday: chrono::Weekday::Sun,
@@ -95,16 +92,19 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
         login_window_secs: 900,
     };
     let auth = Arc::new(
-        AuthStore::open(dir.join("data/auth.db"), &config)
+        AuthStore::open(config.data.auth_db(), &config)
             .await
             .unwrap(),
     );
+    xboct_log_test_support::write_web(&dir.join("web"));
+    let web = Arc::new(WebDir::open(dir.join("web")).unwrap());
     let state = AppState {
         db: Arc::new(db),
         config: Arc::new(config),
         events: Arc::new(events),
         sessions: Arc::new(SqliteSessionStore::open(":memory:").await.unwrap()),
         auth,
+        web,
         instance_id: TEST_INSTANCE_ID.to_owned(),
     };
     let router = app(state.clone(), true);
@@ -150,7 +150,8 @@ impl TestApp {
             let path = self
                 .state
                 .config
-                .resolved_media_dir()
+                .data
+                .media()
                 .join(prefix)
                 .join(stored_name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

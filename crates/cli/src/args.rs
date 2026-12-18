@@ -25,10 +25,8 @@ pub enum Invocation {
 pub struct Options {
     pub port: u16,
     pub host: String,
-    pub data: Option<PathBuf>,
-    pub web: Option<PathBuf>,
+    pub data: PathBuf,
     pub open: bool,
-    pub portable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,15 +57,13 @@ pub enum UserAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct User {
     pub action: UserAction,
-    pub data: Option<PathBuf>,
+    pub data: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Restore {
     pub action: RestoreAction,
-    pub data: Option<PathBuf>,
-    pub db: Option<PathBuf>,
-    pub backups: Option<PathBuf>,
+    pub data: PathBuf,
     pub port: Option<u16>,
 }
 
@@ -95,18 +91,9 @@ struct Cli {
     #[arg(
         long,
         value_name = "dir",
-        conflicts_with = "portable",
-        help = "folder for the database, media and backups"
+        help = "folder for the database, media, backups and logs"
     )]
     data: Option<PathBuf>,
-    #[arg(long, help = "keep the data in a data folder next to the executable")]
-    portable: bool,
-    #[arg(
-        long,
-        value_name = "dir",
-        help = "folder with the built spa (default: build next to the executable)"
-    )]
-    web: Option<PathBuf>,
     #[arg(
         long,
         value_name = "host",
@@ -142,23 +129,9 @@ struct RestoreArgs {
         long,
         value_name = "dir",
         global = true,
-        help = "folder for the database, media and backups"
+        help = "folder for the database, media, backups and logs"
     )]
     data: Option<PathBuf>,
-    #[arg(
-        long,
-        value_name = "file",
-        global = true,
-        help = "database file (default: <data>/xboct-log.db)"
-    )]
-    db: Option<PathBuf>,
-    #[arg(
-        long,
-        value_name = "dir",
-        global = true,
-        help = "backup folder (default: <data>/backups)"
-    )]
-    backups: Option<PathBuf>,
     #[arg(
         long,
         value_name = "port",
@@ -228,17 +201,15 @@ pub fn parse(
     let port = cli
         .port
         .ok_or_else(|| "--port <n> or XBOCT_LOG_PORT is required".to_string())?;
-    if cli.data.is_none() && !cli.portable {
-        return Err("--data <dir>, --portable or XBOCT_LOG_DATA is required".to_string());
-    }
+    let data = cli
+        .data
+        .ok_or_else(|| "--data <dir> or XBOCT_LOG_DATA is required".to_string())?;
 
     Ok(Invocation::Serve(Options {
         port,
         host: cli.host,
-        data: cli.data,
-        web: cli.web,
+        data,
         open: !cli.no_open,
-        portable: cli.portable,
     }))
 }
 
@@ -271,10 +242,6 @@ fn read(argv: Vec<String>) -> Result<Cli, ReadError> {
             _ => Err(ReadError::Message(error.to_string().trim_end().to_string())),
         },
     }
-}
-
-fn env_value(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
 #[cfg(test)]
@@ -312,10 +279,7 @@ mod tests {
     #[test]
     fn rejects_a_missing_data_folder() {
         let error = parse_args(&["--port", "1234"]).unwrap_err();
-        assert_eq!(
-            error,
-            "--data <dir>, --portable or XBOCT_LOG_DATA is required"
-        );
+        assert_eq!(error, "--data <dir> or XBOCT_LOG_DATA is required");
     }
 
     #[test]
@@ -327,29 +291,32 @@ mod tests {
             "0.0.0.0",
             "--data",
             "C:/data",
-            "--web",
-            "C:/app/build",
             "--no-open",
         ]);
         assert_eq!(options.port, 0);
         assert_eq!(options.host, "0.0.0.0");
-        assert_eq!(options.data, Some(PathBuf::from("C:/data")));
-        assert_eq!(options.web, Some(PathBuf::from("C:/app/build")));
+        assert_eq!(options.data, PathBuf::from("C:/data"));
         assert!(!options.open);
+    }
+
+    #[test]
+    fn rejects_removed_flags() {
+        for args in [
+            &["--port", "1234", "--data", "C:/data", "--portable"][..],
+            &["--port", "1234", "--data", "C:/data", "--web", "C:/app"][..],
+            &["restore", "--data", "C:/data", "--db", "C:/x.db"][..],
+            &["restore", "--data", "C:/data", "--backups", "C:/b"][..],
+        ] {
+            let error = parse_args(args).unwrap_err();
+            assert!(error.contains("unexpected argument"), "{error}");
+        }
     }
 
     #[test]
     fn takes_the_flag_value_from_an_equals_sign() {
         let options = serve(&["--port=1234", "--data=C:/data"]);
         assert_eq!(options.port, 1234);
-        assert_eq!(options.data, Some(PathBuf::from("C:/data")));
-    }
-
-    #[test]
-    fn keeps_the_data_folder_next_to_a_portable_application() {
-        let options = serve(&["--port", "1234", "--portable"]);
-        assert!(options.portable);
-        assert_eq!(options.data, None);
+        assert_eq!(options.data, PathBuf::from("C:/data"));
     }
 
     #[test]
@@ -375,8 +342,7 @@ mod tests {
             Invocation::Serve(options) => options,
             other => panic!("expected a serve invocation, got {other:?}"),
         };
-        assert_eq!(options.data, Some(PathBuf::from("C:/data")));
-        assert!(!options.portable);
+        assert_eq!(options.data, PathBuf::from("C:/data"));
     }
 
     #[test]
@@ -393,7 +359,7 @@ mod tests {
             other => panic!("expected a serve invocation, got {other:?}"),
         };
         assert_eq!(options.port, 2000);
-        assert_eq!(options.data, Some(PathBuf::from("C:/flag")));
+        assert_eq!(options.data, PathBuf::from("C:/flag"));
     }
 
     #[test]
@@ -402,7 +368,9 @@ mod tests {
             Invocation::Help(text) => text,
             other => panic!("expected help, got {other:?}"),
         };
-        assert!(help.contains("--portable"));
+        assert!(help.contains("--data"));
+        assert!(!help.contains("--portable"));
+        assert!(!help.contains("--web"));
         assert!(help.contains("restore"));
         assert_eq!(parse_args(&["--version"]).unwrap(), Invocation::Version);
         assert_eq!(
@@ -415,9 +383,7 @@ mod tests {
     fn lists_the_snapshots_by_default() {
         let options = restore(&["restore", "--data", "C:/data"]);
         assert_eq!(options.action, RestoreAction::List);
-        assert_eq!(options.data, Some(PathBuf::from("C:/data")));
-        assert_eq!(options.db, None);
-        assert_eq!(options.backups, None);
+        assert_eq!(options.data, PathBuf::from("C:/data"));
     }
 
     #[test]
@@ -428,10 +394,6 @@ mod tests {
             "C:/snaps/manual/xboct-log.db",
             "--data",
             "C:/data",
-            "--db",
-            "C:/elsewhere/tasks.db",
-            "--backups",
-            "C:/snaps",
             "--port",
             "45881",
         ]);
@@ -441,8 +403,6 @@ mod tests {
                 source: PathBuf::from("C:/snaps/manual/xboct-log.db")
             }
         );
-        assert_eq!(options.db, Some(PathBuf::from("C:/elsewhere/tasks.db")));
-        assert_eq!(options.backups, Some(PathBuf::from("C:/snaps")));
         assert_eq!(options.port, Some(45881));
     }
 
@@ -455,6 +415,6 @@ mod tests {
                 source: PathBuf::from("C:/snap.db")
             }
         );
-        assert_eq!(options.data, Some(PathBuf::from("C:/data")));
+        assert_eq!(options.data, PathBuf::from("C:/data"));
     }
 }

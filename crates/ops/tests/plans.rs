@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use serde_json::json;
 use xboct_log_core::{
-    AppErrorKind, Config, Db, Events, RequestMeta, TaskKey, TaskUuid, delete_task, move_task,
+    AppErrorKind, Config, DataDir, Db, Events, RequestMeta, TaskKey, TaskUuid, delete_task,
+    move_task,
 };
 use xboct_log_ops::{Ctx, dispatch};
 
@@ -33,9 +34,7 @@ async fn context() -> Ctx {
         .await
         .unwrap();
     }
-    let config =
-        Config::from_lookup(|name| (name == "XBOCT_LOG_DB").then(|| ":memory:".to_string()))
-            .expect("config");
+    let config = Config::from_lookup(DataDir::new(".").unwrap(), |_| None).expect("config");
     Ctx::new(
         Arc::new(db),
         Arc::new(Events::new()),

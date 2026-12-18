@@ -146,7 +146,7 @@ impl Op for TasksCreateMany {
         ctx: &mut crate::Call<'_>,
         input: Self::Input,
     ) -> Result<CommandOutcome<Self::Output>> {
-        let media_dir = ctx.config.resolved_media_dir();
+        let media_dir = ctx.config.data.media();
         let access = ctx.access.clone();
         let state = (media_dir.as_path(), &access);
         crate::change_with(

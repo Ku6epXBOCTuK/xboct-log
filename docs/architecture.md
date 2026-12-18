@@ -41,5 +41,10 @@ generated Rust output. Tool counts, test scenarios and work status live in
   fallback. To find the source of text from a rendered description, search the
   phrase in `crates/core/docs`, `crates/ops/docs` and `crates/server/docs`;
   `pnpm check:tool-docs` lists every rule with its usage sites.
+- One explicit data folder owns all mutable state. `core::DataDir` derives the
+  database, auth, sessions, media, backups, logs and instance files from that
+  root; `Config` carries it and ignores path variables outside it. The SPA is
+  not embedded: the server loads `<exe_dir>/web`, checks `xboct-log-web.json`
+  for its app name and version at startup, and serves it with SPA fallback.
 
 See [working-documents.md](./working-documents.md) for the tracker boundary.

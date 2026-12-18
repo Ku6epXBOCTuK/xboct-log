@@ -3,15 +3,13 @@ use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use serde_json::Map;
 use tower::ServiceExt;
-use xboct_log_core::{AppErrorKind, Config, Events};
+use xboct_log_core::{AppErrorKind, Config, DataDir, Events};
 
 async fn backlog() -> Backlog {
     let db = Db::open(":memory:").await.unwrap();
     db.migrate().await.unwrap();
-    let config = Config::from_lookup(|name| match name {
-        "XBOCT_LOG_DB" => Some(":memory:".to_string()),
-        "XBOCT_LOG_BACKUP_DISABLED" => Some("1".to_string()),
-        _ => None,
+    let config = Config::from_lookup(DataDir::new(".").unwrap(), |name| {
+        (name == "XBOCT_LOG_BACKUP_DISABLED").then(|| "1".to_string())
     })
     .unwrap();
     Backlog::new(
@@ -460,12 +458,15 @@ async fn rest_and_mcp_validate_arguments_identically() {
         .await
         .unwrap(),
     );
+    let web_dir = xboct_log_test_support::scratch_dir("mcp-rest-web");
+    xboct_log_test_support::write_web(&web_dir);
     let state = crate::AppState {
         db: backlog.db.clone(),
         config: backlog.config.clone(),
         events: backlog.events.clone(),
         sessions: Arc::new(crate::SqliteSessionStore::open(":memory:").await.unwrap()),
         auth,
+        web: Arc::new(crate::WebDir::open(web_dir).unwrap()),
         instance_id: "test-instance".to_owned(),
     };
     let args = json!({

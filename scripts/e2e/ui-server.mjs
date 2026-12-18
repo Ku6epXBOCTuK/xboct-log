@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -14,26 +13,11 @@ const productConfig = JSON.parse(
 	readFileSync(join(ROOT, "product.config.json"), "utf8"),
 );
 const PORT = Number(process.env.E2E_PORT ?? productConfig.vitePort);
-const BUILD = join(ROOT, "build");
 
 mkdirSync(E2E, { recursive: true });
-
-function build() {
-	console.log("[e2e] building the spa");
-	const result = spawnSync("pnpm", ["build"], {
-		cwd: ROOT,
-		stdio: "inherit",
-		shell: true,
-	});
-	if (result.status !== 0) {
-		throw new Error("pnpm build failed");
-	}
-}
-
 ensureBinary();
-build();
 
-const server = startServer({ port: PORT, args: ["--web", BUILD] });
+const server = startServer({ port: PORT });
 
 let closing = false;
 function close() {

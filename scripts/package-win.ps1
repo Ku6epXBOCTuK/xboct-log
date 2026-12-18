@@ -42,20 +42,28 @@ $binary = Join-Path $targetDir "release\xboct-log.exe"
 if (-not (Test-Path $binary)) { throw "the rust binary is missing: $binary" }
 
 $web = Join-Path $root "build"
+$webManifest = Join-Path $web "xboct-log-web.json"
 if (-not (Test-Path (Join-Path $web "index.html"))) {
 	throw "build\index.html is missing; run pnpm build"
+}
+if (-not (Test-Path $webManifest)) {
+	throw "build\xboct-log-web.json is missing; run pnpm build"
+}
+$manifest = Get-Content -Raw $webManifest | ConvertFrom-Json
+if ($manifest.app -ne "xboct-log" -or $manifest.version -ne $Version) {
+	throw "build\xboct-log-web.json does not match xboct-log $Version; run pnpm build"
 }
 
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage, $dist | Out-Null
 
 Copy-Item $binary (Join-Path $stage "xboct-log.exe")
-Copy-Item $web (Join-Path $stage "build") -Recurse
+Copy-Item $web (Join-Path $stage "web") -Recurse
 
 $portable = @(
 	'@echo off',
 	'setlocal',
-	"`"%~dp0xboct-log.exe`" --portable --port $($productConfig.productPort) %*"
+	"`"%~dp0xboct-log.exe`" --data `"%~dp0data`" --port $($productConfig.productPort) %*"
 ) -join "`r`n"
 Set-Content (Join-Path $stage "xboct-log-portable.cmd") ($portable + "`r`n") -Encoding ascii
 

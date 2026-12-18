@@ -1,21 +1,14 @@
 use std::io::IsTerminal;
 
-use xboct_log_core::{Config, Missing, ProjectId};
+use xboct_log_core::{Config, DataDir, Missing, ProjectId};
 use xboct_log_server::auth::AuthStore;
 
-use crate::args::{APP_NAME, User, UserAction};
+use crate::args::{User, UserAction};
 
 pub async fn run(options: User) -> Result<(), String> {
-    let data = options
-        .data
-        .ok_or_else(|| "--data <dir> or XBOCT_LOG_DATA is required".to_string())?;
-    let db_path = data.join(format!("{APP_NAME}.db"));
-    let config = Config::from_lookup(|name| match name {
-        "XBOCT_LOG_DB" => Some(db_path.to_string_lossy().into_owned()),
-        _ => std::env::var(name).ok().filter(|value| !value.is_empty()),
-    })
-    .map_err(|error| error.to_string())?;
-    let store = AuthStore::open(config.auth_db_path(), &config)
+    let data = DataDir::new(options.data)?;
+    let config = Config::from_env(data).map_err(|error| error.to_string())?;
+    let store = AuthStore::open(config.data.auth_db(), &config)
         .await
         .map_err(|error| error.message().to_owned())?;
 
@@ -72,10 +65,11 @@ pub async fn run(options: User) -> Result<(), String> {
             project_id,
             role,
         } => {
-            if !config.db_path.is_file() {
+            let db_path = config.data.db();
+            if !db_path.is_file() {
                 Err(Missing::new(&ProjectId::new(project_id.as_str())).to_string())
             } else {
-                match xboct_log_core::Db::open(&config.db_path).await {
+                match xboct_log_core::Db::open(&db_path).await {
                     Ok(core_db) => {
                         let result = match xboct_log_server::accounts::grant_project_role(
                             &store,

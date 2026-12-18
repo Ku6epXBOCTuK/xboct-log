@@ -1,15 +1,16 @@
 import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 
 let binaryPath = null;
+let debugDirectory = null;
 
-function binary() {
-	if (binaryPath === null) {
+function debugDir() {
+	if (debugDirectory === null) {
 		const metadata = JSON.parse(
 			execFileSync(
 				"cargo",
@@ -20,9 +21,15 @@ function binary() {
 				},
 			),
 		);
+		debugDirectory = join(metadata.target_directory, "debug");
+	}
+	return debugDirectory;
+}
+
+function binary() {
+	if (binaryPath === null) {
 		binaryPath = join(
-			metadata.target_directory,
-			"debug",
+			debugDir(),
 			process.platform === "win32" ? "xboct-log.exe" : "xboct-log",
 		);
 	}
@@ -31,7 +38,25 @@ function binary() {
 
 export const PROTOCOL_VERSION = "2025-06-18";
 
+export function stageWeb() {
+	console.log("[e2e] building the spa");
+	const built = spawnSync("pnpm", ["build"], {
+		cwd: ROOT,
+		stdio: "inherit",
+		shell: true,
+	});
+	if (built.status !== 0) {
+		throw new Error("pnpm build failed");
+	}
+	const web = join(debugDir(), "web");
+	mkdirSync(debugDir(), { recursive: true });
+	rmSync(web, { recursive: true, force: true });
+	cpSync(join(ROOT, "build"), web, { recursive: true });
+	return web;
+}
+
 export function ensureBinary() {
+	stageWeb();
 	console.log("[e2e] building the rust server");
 	execSync("cargo build -p xboct-log-cli --locked", {
 		cwd: ROOT,

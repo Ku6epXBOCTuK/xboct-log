@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -16,12 +16,40 @@ function fail(message) {
 	process.exit(1);
 }
 
+function debugDir() {
+	const metadata = JSON.parse(
+		execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], {
+			cwd: root,
+			encoding: "utf8",
+		}),
+	);
+	return join(metadata.target_directory, "debug");
+}
+
+function stageWeb() {
+	console.log("[dev] building the spa");
+	const built = spawnSync("pnpm", ["build:spa"], {
+		cwd: root,
+		stdio: "inherit",
+		shell: true,
+	});
+	if (built.status !== 0) {
+		fail("pnpm build:spa failed");
+	}
+	const web = join(debugDir(), "web");
+	mkdirSync(debugDir(), { recursive: true });
+	rmSync(web, { recursive: true, force: true });
+	cpSync(join(root, "build"), web, { recursive: true });
+	console.log(`[dev] staged web in ${web}`);
+}
+
 if (dataDir !== root && !dataDir.startsWith(root + sep)) {
 	fail(
 		`the dev data folder must stay inside the repository (${root}), got ${dataDir}; clear XBOCT_LOG_DEV_DATA to use .dev`,
 	);
 }
 mkdirSync(dataDir, { recursive: true });
+stageWeb();
 
 const env = {
 	...process.env,

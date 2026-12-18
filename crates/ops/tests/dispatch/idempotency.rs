@@ -1,16 +1,16 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use xboct_log_core::{Config, Db, Events, RequestMeta};
+use xboct_log_core::{Config, DataDir, Db, Events, RequestMeta};
 use xboct_log_ops::{Ctx, dispatch};
 
 async fn context(window: Option<&str>) -> Ctx {
     let db = Db::open(":memory:").await.unwrap();
     db.migrate().await.unwrap();
-    let config = Config::from_lookup(|name| match name {
-        "XBOCT_LOG_DB" => Some(":memory:".to_string()),
-        "XBOCT_LOG_IDEMPOTENCY_WINDOW_SECS" => window.map(str::to_string),
-        _ => None,
+    let config = Config::from_lookup(DataDir::new(".").unwrap(), |name| {
+        (name == "XBOCT_LOG_IDEMPOTENCY_WINDOW_SECS")
+            .then(|| window.map(str::to_string))
+            .flatten()
     })
     .expect("config");
     Ctx::new(
@@ -80,12 +80,7 @@ async fn a_replay_of_a_create_with_extras_keeps_one_task() {
     let media = xboct_log_test_support::scratch_dir("idempotency-extras");
     let db = Db::open(":memory:").await.unwrap();
     db.migrate().await.unwrap();
-    let config = Config::from_lookup(|name| match name {
-        "XBOCT_LOG_DB" => Some(":memory:".to_string()),
-        "XBOCT_LOG_MEDIA_DIR" => Some(media.to_string_lossy().into_owned()),
-        _ => None,
-    })
-    .expect("config");
+    let config = Config::from_lookup(DataDir::new(&media).unwrap(), |_| None).expect("config");
     let ctx = Ctx::new(
         Arc::new(db),
         Arc::new(Events::new()),
@@ -114,7 +109,12 @@ async fn a_replay_of_a_create_with_extras_keeps_one_task() {
     assert_eq!(second, first);
     assert_eq!(task_count(&ctx).await, 2);
     assert_eq!(activity_count(&ctx, "tasks_create").await, activity);
-    assert_eq!(std::fs::read_dir(&media).expect("media folder").count(), 1);
+    assert_eq!(
+        std::fs::read_dir(media.join("media"))
+            .expect("media folder")
+            .count(),
+        1
+    );
 }
 
 #[tokio::test]

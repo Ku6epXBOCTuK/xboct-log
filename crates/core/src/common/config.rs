@@ -1,14 +1,12 @@
 use std::num::NonZeroU32;
-use std::path::{Path, PathBuf};
 
 use chrono::{NaiveTime, Weekday};
 
+use crate::DataDir;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    pub db_path: PathBuf,
-    pub media_dir: PathBuf,
-    pub backup_dir: PathBuf,
-    pub web_dir: PathBuf,
+    pub data: DataDir,
     pub backup: BackupConfig,
     pub activity_keep_days: i64,
     pub request_log_keep_days: i64,
@@ -32,10 +30,6 @@ pub struct BackupConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigError {
-    #[error(
-        "XBOCT_LOG_DB is not set. Start the app through the xboct-log launcher, or pass --data <dir>."
-    )]
-    MissingDatabasePath,
     #[error("{name}: expected {expected}, got '{value}'. Fix the value or unset the variable.")]
     InvalidValue {
         name: String,
@@ -45,19 +39,18 @@ pub enum ConfigError {
 }
 
 impl Config {
-    pub fn from_env() -> Result<Self, ConfigError> {
-        Self::from_lookup(|name| std::env::var(name).ok())
+    pub fn from_env(data: DataDir) -> Result<Self, ConfigError> {
+        Self::from_lookup(data, |name| std::env::var(name).ok())
     }
 
-    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+    pub fn from_lookup(
+        data: DataDir,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, ConfigError> {
         let read = |name: &str| lookup(name).filter(|value| !value.is_empty());
-        let db_path = read("XBOCT_LOG_DB").ok_or(ConfigError::MissingDatabasePath)?;
 
         Ok(Self {
-            db_path: db_path.into(),
-            media_dir: read("XBOCT_LOG_MEDIA_DIR").unwrap_or_default().into(),
-            backup_dir: read("XBOCT_LOG_BACKUP_DIR").unwrap_or_default().into(),
-            web_dir: read("XBOCT_LOG_WEB_DIR").unwrap_or_default().into(),
+            data,
             backup: backup_config(&read)?,
             activity_keep_days: activity_keep_days(&read),
             request_log_keep_days: request_log_keep_days(&read),
@@ -67,34 +60,6 @@ impl Config {
             login_max_per_user: positive_int(&read, "XBOCT_LOG_LOGIN_MAX_PER_USER", 10),
             login_window_secs: positive_int(&read, "XBOCT_LOG_LOGIN_WINDOW_SECS", 900),
         })
-    }
-
-    pub fn sessions_db_path(&self) -> PathBuf {
-        self.data_path().join("mcp-sessions.db")
-    }
-
-    pub fn auth_db_path(&self) -> PathBuf {
-        self.data_path().join("auth.db")
-    }
-
-    fn data_path(&self) -> PathBuf {
-        self.db_path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new(""))
-            .to_path_buf()
-    }
-
-    pub fn resolved_media_dir(&self) -> PathBuf {
-        if self.media_dir.as_os_str().is_empty() {
-            self.db_path
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new(""))
-                .join("media")
-        } else {
-            self.media_dir.clone()
-        }
     }
 }
 
@@ -250,6 +215,10 @@ mod tests {
 
     use super::*;
 
+    fn data() -> DataDir {
+        DataDir::new("data").unwrap()
+    }
+
     fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let pairs: HashMap<String, String> = pairs
             .iter()
@@ -259,18 +228,28 @@ mod tests {
     }
 
     #[test]
-    fn requires_the_database_path() {
-        let error = Config::from_lookup(lookup(&[])).unwrap_err();
-        assert_eq!(error, ConfigError::MissingDatabasePath);
+    fn ignores_path_variables_outside_the_data_folder() {
+        let config = Config::from_lookup(
+            data(),
+            lookup(&[
+                ("XBOCT_LOG_DB", "C:/other/tasks.db"),
+                ("XBOCT_LOG_MEDIA_DIR", "C:/other/media"),
+                ("XBOCT_LOG_BACKUP_DIR", "C:/other/backups"),
+            ]),
+        )
+        .unwrap();
+
+        let root = config.data.root();
+        assert_eq!(config.data.db(), root.join("xboct-log.db"));
+        assert_eq!(config.data.media(), root.join("media"));
+        assert_eq!(config.data.backups(), root.join("backups"));
     }
 
     #[test]
     fn applies_the_documented_defaults() {
-        let config = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "tasks.db")])).unwrap();
+        let config = Config::from_lookup(data(), lookup(&[])).unwrap();
 
-        assert_eq!(config.db_path, PathBuf::from("tasks.db"));
-        assert_eq!(config.media_dir, PathBuf::new());
-        assert_eq!(config.backup_dir, PathBuf::new());
+        assert_eq!(config.data, data());
         assert_eq!(
             config.backup,
             BackupConfig {
@@ -293,52 +272,32 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_sessions_database_next_to_the_main_database() {
-        let config = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "C:/data/tasks.db")])).unwrap();
-        assert_eq!(
-            config.sessions_db_path(),
-            PathBuf::from("C:/data/mcp-sessions.db")
-        );
-
-        let config = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "tasks.db")])).unwrap();
-        assert_eq!(config.sessions_db_path(), PathBuf::from("mcp-sessions.db"));
-    }
-
-    #[test]
-    fn keeps_the_auth_database_next_to_the_main_database() {
-        let config = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "C:/data/tasks.db")])).unwrap();
-        assert_eq!(config.auth_db_path(), PathBuf::from("C:/data/auth.db"));
-
-        let config = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "tasks.db")])).unwrap();
-        assert_eq!(config.auth_db_path(), PathBuf::from("auth.db"));
-    }
-
-    #[test]
     fn reads_the_environment() {
-        let config = Config::from_lookup(lookup(&[
-            ("XBOCT_LOG_DB", "C:/data/tasks.db"),
-            ("XBOCT_LOG_MEDIA_DIR", "C:/data/media"),
-            ("XBOCT_LOG_BACKUP_DIR", "C:/data/backups"),
-            ("XBOCT_LOG_BACKUP_HOUR", "5"),
-            ("XBOCT_LOG_BACKUP_MINUTE", "15"),
-            ("XBOCT_LOG_BACKUP_WEEKDAY", "1"),
-            ("XBOCT_LOG_BACKUP_DAILY_KEEP", "10"),
-            ("XBOCT_LOG_BACKUP_WEEKLY_KEEP", "6"),
-            ("XBOCT_LOG_BACKUP_AUTO_KEEP", "12"),
-            ("XBOCT_LOG_BACKUP_AUTO_INTERVAL_MIN", "45"),
-            ("XBOCT_LOG_BACKUP_DISABLED", "yes"),
-            ("XBOCT_LOG_ACTIVITY_KEEP_DAYS", "30"),
-            ("XBOCT_LOG_REQUEST_LOG_KEEP_DAYS", "14"),
-            ("XBOCT_LOG_IDEMPOTENCY_WINDOW_SECS", "120"),
-            ("XBOCT_LOG_SESSION_TTL_SECS", "900"),
-            ("XBOCT_LOG_LOGIN_MAX_PER_SOURCE", "200"),
-            ("XBOCT_LOG_LOGIN_MAX_PER_USER", "5"),
-            ("XBOCT_LOG_LOGIN_WINDOW_SECS", "60"),
-        ]))
+        let config = Config::from_lookup(
+            data(),
+            lookup(&[
+                ("XBOCT_LOG_DB", "C:/data/tasks.db"),
+                ("XBOCT_LOG_MEDIA_DIR", "C:/data/media"),
+                ("XBOCT_LOG_BACKUP_DIR", "C:/data/backups"),
+                ("XBOCT_LOG_BACKUP_HOUR", "5"),
+                ("XBOCT_LOG_BACKUP_MINUTE", "15"),
+                ("XBOCT_LOG_BACKUP_WEEKDAY", "1"),
+                ("XBOCT_LOG_BACKUP_DAILY_KEEP", "10"),
+                ("XBOCT_LOG_BACKUP_WEEKLY_KEEP", "6"),
+                ("XBOCT_LOG_BACKUP_AUTO_KEEP", "12"),
+                ("XBOCT_LOG_BACKUP_AUTO_INTERVAL_MIN", "45"),
+                ("XBOCT_LOG_BACKUP_DISABLED", "yes"),
+                ("XBOCT_LOG_ACTIVITY_KEEP_DAYS", "30"),
+                ("XBOCT_LOG_REQUEST_LOG_KEEP_DAYS", "14"),
+                ("XBOCT_LOG_IDEMPOTENCY_WINDOW_SECS", "120"),
+                ("XBOCT_LOG_SESSION_TTL_SECS", "900"),
+                ("XBOCT_LOG_LOGIN_MAX_PER_SOURCE", "200"),
+                ("XBOCT_LOG_LOGIN_MAX_PER_USER", "5"),
+                ("XBOCT_LOG_LOGIN_WINDOW_SECS", "60"),
+            ]),
+        )
         .unwrap();
 
-        assert_eq!(config.media_dir, PathBuf::from("C:/data/media"));
-        assert_eq!(config.backup_dir, PathBuf::from("C:/data/backups"));
         assert_eq!(
             config.backup.time,
             NaiveTime::from_hms_opt(5, 15, 0).unwrap()
@@ -360,28 +319,19 @@ mod tests {
 
     #[test]
     fn replaces_non_positive_login_limits_with_defaults() {
-        let config = Config::from_lookup(lookup(&[
-            ("XBOCT_LOG_DB", "tasks.db"),
-            ("XBOCT_LOG_LOGIN_MAX_PER_SOURCE", "0"),
-            ("XBOCT_LOG_LOGIN_MAX_PER_USER", "-3"),
-            ("XBOCT_LOG_LOGIN_WINDOW_SECS", "never"),
-        ]))
+        let config = Config::from_lookup(
+            data(),
+            lookup(&[
+                ("XBOCT_LOG_LOGIN_MAX_PER_SOURCE", "0"),
+                ("XBOCT_LOG_LOGIN_MAX_PER_USER", "-3"),
+                ("XBOCT_LOG_LOGIN_WINDOW_SECS", "never"),
+            ]),
+        )
         .unwrap();
 
         assert_eq!(config.login_max_per_source, 100);
         assert_eq!(config.login_max_per_user, 10);
         assert_eq!(config.login_window_secs, 900);
-    }
-
-    #[test]
-    fn treats_an_empty_path_as_absent() {
-        let config = Config::from_lookup(lookup(&[
-            ("XBOCT_LOG_DB", "tasks.db"),
-            ("XBOCT_LOG_MEDIA_DIR", ""),
-        ]))
-        .unwrap();
-
-        assert_eq!(config.media_dir, PathBuf::new());
     }
 
     #[test]
@@ -395,8 +345,11 @@ mod tests {
             ("XBOCT_LOG_BACKUP_DAILY_KEEP", "-1"),
             ("XBOCT_LOG_BACKUP_AUTO_INTERVAL_MIN", "0"),
         ] {
-            let error = Config::from_lookup(lookup(&[("XBOCT_LOG_DB", "tasks.db"), (name, value)]))
-                .unwrap_err();
+            let error = Config::from_lookup(
+                data(),
+                lookup(&[("XBOCT_LOG_DB", "tasks.db"), (name, value)]),
+            )
+            .unwrap_err();
             assert!(
                 matches!(&error, ConfigError::InvalidValue { name: field, .. } if field == name),
                 "{name}={value}: {error}"
@@ -406,12 +359,14 @@ mod tests {
 
     #[test]
     fn treats_zero_backup_keep_as_unlimited() {
-        let config = Config::from_lookup(lookup(&[
-            ("XBOCT_LOG_DB", "tasks.db"),
-            ("XBOCT_LOG_BACKUP_DAILY_KEEP", "0"),
-            ("XBOCT_LOG_BACKUP_WEEKLY_KEEP", "0"),
-            ("XBOCT_LOG_BACKUP_AUTO_KEEP", "0"),
-        ]))
+        let config = Config::from_lookup(
+            data(),
+            lookup(&[
+                ("XBOCT_LOG_BACKUP_DAILY_KEEP", "0"),
+                ("XBOCT_LOG_BACKUP_WEEKLY_KEEP", "0"),
+                ("XBOCT_LOG_BACKUP_AUTO_KEEP", "0"),
+            ]),
+        )
         .unwrap();
 
         assert_eq!(config.backup.daily_keep, None);
@@ -421,10 +376,10 @@ mod tests {
 
     #[test]
     fn accepts_a_leading_number_for_activity_days() {
-        let config = Config::from_lookup(lookup(&[
-            ("XBOCT_LOG_DB", "tasks.db"),
-            ("XBOCT_LOG_ACTIVITY_KEEP_DAYS", "30 days"),
-        ]))
+        let config = Config::from_lookup(
+            data(),
+            lookup(&[("XBOCT_LOG_ACTIVITY_KEEP_DAYS", "30 days")]),
+        )
         .unwrap();
 
         assert_eq!(config.activity_keep_days, 30);
@@ -433,11 +388,9 @@ mod tests {
     #[test]
     fn replaces_a_non_positive_activity_window() {
         for value in ["0", "-5", "never"] {
-            let config = Config::from_lookup(lookup(&[
-                ("XBOCT_LOG_DB", "tasks.db"),
-                ("XBOCT_LOG_ACTIVITY_KEEP_DAYS", value),
-            ]))
-            .unwrap();
+            let config =
+                Config::from_lookup(data(), lookup(&[("XBOCT_LOG_ACTIVITY_KEEP_DAYS", value)]))
+                    .unwrap();
 
             assert_eq!(config.activity_keep_days, 365);
         }
@@ -446,10 +399,10 @@ mod tests {
     #[test]
     fn replaces_a_non_positive_request_log_window() {
         for value in ["0", "-5", "never"] {
-            let config = Config::from_lookup(lookup(&[
-                ("XBOCT_LOG_DB", "tasks.db"),
-                ("XBOCT_LOG_REQUEST_LOG_KEEP_DAYS", value),
-            ]))
+            let config = Config::from_lookup(
+                data(),
+                lookup(&[("XBOCT_LOG_REQUEST_LOG_KEEP_DAYS", value)]),
+            )
             .unwrap();
 
             assert_eq!(config.request_log_keep_days, 30);
@@ -468,11 +421,9 @@ mod tests {
             ("false", false),
             ("FALSE", false),
         ] {
-            let config = Config::from_lookup(lookup(&[
-                ("XBOCT_LOG_DB", "tasks.db"),
-                ("XBOCT_LOG_BACKUP_DISABLED", value),
-            ]))
-            .unwrap();
+            let config =
+                Config::from_lookup(data(), lookup(&[("XBOCT_LOG_BACKUP_DISABLED", value)]))
+                    .unwrap();
 
             assert_eq!(config.backup.disabled, expected, "{value}");
         }

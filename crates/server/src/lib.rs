@@ -33,6 +33,8 @@ pub mod openapi;
 mod routes;
 pub mod static_files;
 
+pub use static_files::WebDir;
+
 pub(crate) const HEARTBEAT: Duration = Duration::from_secs(15);
 
 #[derive(Clone)]
@@ -42,12 +44,13 @@ pub struct AppState {
     pub events: Arc<Events>,
     pub sessions: Arc<dyn SessionStore>,
     pub auth: Arc<AuthStore>,
+    pub web: Arc<WebDir>,
     pub instance_id: String,
 }
 
 pub fn app(state: AppState, hook_enabled: bool) -> Router {
     let service = mcp_service(&state);
-    let web_dir = state.config.web_dir.clone();
+    let web = state.web.clone();
     let auth = state.auth.clone();
     let protected = ops_router()
         .merge(routes::protected_router())
@@ -64,8 +67,8 @@ pub fn app(state: AppState, hook_enabled: bool) -> Router {
         .merge(protected)
         .with_state(state)
         .fallback(move |method: axum::http::Method, uri: axum::http::Uri| {
-            let web_dir = web_dir.clone();
-            async move { static_files::serve(&web_dir, method, uri).await }
+            let web = web.clone();
+            async move { web.serve(method, uri).await }
         })
 }
 
