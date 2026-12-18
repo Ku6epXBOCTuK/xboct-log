@@ -34,38 +34,13 @@ use xboct_log_server::{
     auth::{AuthMode, AuthStore},
 };
 
-use crate::args::{APP_NAME, Invocation, Options};
+use crate::args::{APP_NAME, Invocation, Options, parse};
 
 const FORCED_EXIT: Duration = Duration::from_secs(5);
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
-    let env_port = std::env::var("XBOCT_LOG_PORT").ok();
-    let env_host = std::env::var("XBOCT_LOG_HOST").ok();
-    let env_data = std::env::var("XBOCT_LOG_DATA")
-        .ok()
-        .filter(|value| !value.is_empty());
-
-    let invocation = match args::parse(
-        &raw,
-        env_port.as_deref(),
-        env_host.as_deref(),
-        env_data.as_deref(),
-    ) {
-        Ok(invocation) => invocation,
-        Err(message) => return fail(&message),
-    };
-
-    match invocation {
-        Invocation::Help(text) => {
-            print!("{text}");
-            ExitCode::SUCCESS
-        }
-        Invocation::Version => {
-            println!("{}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
-        }
+    match parse() {
         Invocation::Openapi(path) => match write_openapi(&path) {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => fail(&message),

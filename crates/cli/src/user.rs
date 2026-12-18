@@ -1,9 +1,9 @@
 use std::io::IsTerminal;
 
-use xboct_log_core::{Config, DataDir, Missing, ProjectId};
+use xboct_log_core::{Config, DataDir, InstanceRole, Missing, ProjectId};
 use xboct_log_server::auth::AuthStore;
 
-use crate::args::{User, UserAction};
+use crate::args::{TokenCommand, User, UserCommand};
 
 pub async fn run(options: User) -> Result<(), String> {
     let data = DataDir::new(options.data)?;
@@ -13,7 +13,7 @@ pub async fn run(options: User) -> Result<(), String> {
         .map_err(|error| error.message().to_owned())?;
 
     let result = match options.action {
-        UserAction::List => match store.list_accounts().await {
+        UserCommand::List => match store.list_accounts().await {
             Ok(accounts) => {
                 for account in accounts {
                     let grants = account
@@ -32,7 +32,12 @@ pub async fn run(options: User) -> Result<(), String> {
             }
             Err(error) => Err(error.message().to_owned()),
         },
-        UserAction::Add { username, role } => {
+        UserCommand::Add { username, admin } => {
+            let role = if admin {
+                InstanceRole::Admin
+            } else {
+                InstanceRole::Member
+            };
             let password = read_password()?;
             match store
                 .create_user_with_role(&username, &password, role)
@@ -45,7 +50,7 @@ pub async fn run(options: User) -> Result<(), String> {
                 Err(error) => Err(error.message().to_owned()),
             }
         }
-        UserAction::Reset { username } => {
+        UserCommand::Reset { username } => {
             let password = read_password()?;
             match store.reset_password(&username, &password).await {
                 Ok(()) => match store.clear_login_attempts(&username).await {
@@ -60,7 +65,7 @@ pub async fn run(options: User) -> Result<(), String> {
                 Err(error) => Err(error.message().to_owned()),
             }
         }
-        UserAction::Grant {
+        UserCommand::Grant {
             username,
             project_id,
             role,
@@ -93,7 +98,7 @@ pub async fn run(options: User) -> Result<(), String> {
                 }
             }
         }
-        UserAction::Revoke {
+        UserCommand::Revoke {
             username,
             project_id,
         } => match store.remove_project_grant(&username, &project_id).await {
@@ -103,45 +108,58 @@ pub async fn run(options: User) -> Result<(), String> {
             }
             Err(error) => Err(error.message().to_owned()),
         },
-        UserAction::SetRole { username, role } => {
-            match store.set_instance_role(&username, role).await {
+        UserCommand::Promote { username } => {
+            set_instance_role(&store, &username, InstanceRole::Admin).await
+        }
+        UserCommand::Demote { username } => {
+            set_instance_role(&store, &username, InstanceRole::Member).await
+        }
+        UserCommand::Token { action } => match action {
+            TokenCommand::Create { username, name } => {
+                match store.create_user_token(&username, &name).await {
+                    Ok(issued) => {
+                        println!("created token {} named {}", issued.id, issued.name);
+                        println!("{}", issued.token);
+                        println!("store the token now; it will not be shown again");
+                        Ok(())
+                    }
+                    Err(error) => Err(error.message().to_owned()),
+                }
+            }
+            TokenCommand::List { username } => match store.list_user_tokens(&username).await {
+                Ok(tokens) => {
+                    for token in tokens {
+                        println!("{} {} {}", token.id, token.name, token.created_at);
+                    }
+                    Ok(())
+                }
+                Err(error) => Err(error.message().to_owned()),
+            },
+            TokenCommand::Revoke { token_id } => match store.revoke_user_token(&token_id).await {
                 Ok(()) => {
-                    println!("{username} is now {role}");
+                    println!("revoked token {token_id}");
                     Ok(())
                 }
                 Err(error) => Err(error.message().to_owned()),
-            }
-        }
-        UserAction::TokenCreate { username, name } => {
-            match store.create_user_token(&username, &name).await {
-                Ok(issued) => {
-                    println!("created token {} named {}", issued.id, issued.name);
-                    println!("{}", issued.token);
-                    println!("store the token now; it will not be shown again");
-                    Ok(())
-                }
-                Err(error) => Err(error.message().to_owned()),
-            }
-        }
-        UserAction::TokenList { username } => match store.list_user_tokens(&username).await {
-            Ok(tokens) => {
-                for token in tokens {
-                    println!("{} {} {}", token.id, token.name, token.created_at);
-                }
-                Ok(())
-            }
-            Err(error) => Err(error.message().to_owned()),
-        },
-        UserAction::TokenRevoke { token_id } => match store.revoke_user_token(&token_id).await {
-            Ok(()) => {
-                println!("revoked token {token_id}");
-                Ok(())
-            }
-            Err(error) => Err(error.message().to_owned()),
+            },
         },
     };
     store.close().await;
     result
+}
+
+async fn set_instance_role(
+    store: &AuthStore,
+    username: &str,
+    role: InstanceRole,
+) -> Result<(), String> {
+    match store.set_instance_role(username, role).await {
+        Ok(()) => {
+            println!("{username} is now {role}");
+            Ok(())
+        }
+        Err(error) => Err(error.message().to_owned()),
+    }
 }
 
 fn read_password() -> Result<String, String> {

@@ -1,29 +1,37 @@
-use super::*;
+use std::path::PathBuf;
 
-pub(super) fn parse_restore(
-    args: &[String],
-    env_port: Option<&str>,
-    env_data: Option<&str>,
-) -> Result<Invocation, String> {
-    let argv = with_defaults(args, &[("--port", env_port), ("--data", env_data)]);
-    let cli = match read(argv) {
-        Ok(cli) => cli,
-        Err(error) => return error.into_result(),
-    };
-    let Some(Command::Restore(restore)) = cli.command else {
-        return Err("restore needs a command".to_string());
-    };
-    let action = match restore.action {
-        None | Some(RestoreCommand::List) => RestoreAction::List,
-        Some(RestoreCommand::Apply { source }) => RestoreAction::Apply { source },
-    };
-    let data = restore
-        .data
-        .ok_or_else(|| "--data <dir> or XBOCT_LOG_DATA is required".to_string())?;
+use clap::{Args, Subcommand};
 
-    Ok(Invocation::Restore(Restore {
-        action,
-        data,
-        port: restore.port,
-    }))
+#[derive(Debug, Args)]
+pub(super) struct RestoreArgs {
+    #[command(subcommand)]
+    pub(super) action: Option<RestoreCommand>,
+    #[arg(
+        long,
+        value_name = "dir",
+        global = true,
+        env = "XBOCT_LOG_DATA",
+        help = "folder for the database, media, backups and logs"
+    )]
+    pub(super) data: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "port",
+        global = true,
+        allow_hyphen_values = true,
+        env = "XBOCT_LOG_PORT",
+        help = "port of the server, refused while it answers (default: the port in <data>/instance.json)"
+    )]
+    pub(super) port: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum RestoreCommand {
+    #[command(about = "list the snapshots in the backup folder")]
+    List,
+    #[command(about = "replace the database with a snapshot while the server is stopped")]
+    Apply {
+        #[arg(value_name = "snapshot", help = "path to the snapshot")]
+        source: PathBuf,
+    },
 }

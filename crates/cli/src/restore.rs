@@ -8,7 +8,7 @@ use chrono::{SecondsFormat, Utc};
 use xboct_log_core::{BackupPath, DataDir, Missing, list_backups, restore_snapshot_offline};
 
 use crate::{
-    args::{Restore, RestoreAction},
+    args::{Restore, RestoreCommand},
     instance::Instance,
 };
 
@@ -23,8 +23,8 @@ pub async fn run(options: Restore) -> Result<(), String> {
         .or_else(|| Instance::read(&data.instance_file()).map(|instance| instance.port));
 
     match options.action {
-        RestoreAction::List => list(&backups),
-        RestoreAction::Apply { source } => apply(&source, &db, &backups, port).await,
+        RestoreCommand::List => list(&backups),
+        RestoreCommand::Apply { source } => apply(&source, &db, &backups, port).await,
     }
 }
 
