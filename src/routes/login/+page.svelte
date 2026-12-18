@@ -1,12 +1,11 @@
 <script lang="ts">
 	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
 	import TextInput from "@ku6epxboctuk/ui-kit/components/TextInput.svelte";
+	import { safeNext } from "#lib/api/auth/routing.ts";
 	import { login, sessionUsername } from "#lib/api/auth/session.ts";
 	import SessionControl from "#lib/components/auth/SessionControl.svelte";
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
 	import { messageOf } from "#lib/tasks/presentation/display.ts";
-	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 
 	const auth = $derived(page.data.auth);
@@ -23,7 +22,7 @@
 		submitting = true;
 		try {
 			await login(username.trim(), password);
-			await goto(resolve("/"), { replace: true, refreshAll: true });
+			window.location.replace(safeNext(page.url.searchParams.get("next")));
 		} catch (error) {
 			failure = messageOf(error);
 		} finally {

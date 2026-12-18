@@ -15,6 +15,7 @@ pub struct Config {
     pub login_max_per_source: i64,
     pub login_max_per_user: i64,
     pub login_window_secs: i64,
+    pub public_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +60,7 @@ impl Config {
             login_max_per_source: positive_int(&read, "XBOCT_LOG_LOGIN_MAX_PER_SOURCE", 100),
             login_max_per_user: positive_int(&read, "XBOCT_LOG_LOGIN_MAX_PER_USER", 10),
             login_window_secs: positive_int(&read, "XBOCT_LOG_LOGIN_WINDOW_SECS", 900),
+            public_url: read("XBOCT_LOG_PUBLIC_URL"),
         })
     }
 }
@@ -269,6 +271,7 @@ mod tests {
         assert_eq!(config.login_max_per_source, 100);
         assert_eq!(config.login_max_per_user, 10);
         assert_eq!(config.login_window_secs, 900);
+        assert_eq!(config.public_url, None);
     }
 
     #[test]
@@ -294,6 +297,7 @@ mod tests {
                 ("XBOCT_LOG_LOGIN_MAX_PER_SOURCE", "200"),
                 ("XBOCT_LOG_LOGIN_MAX_PER_USER", "5"),
                 ("XBOCT_LOG_LOGIN_WINDOW_SECS", "60"),
+                ("XBOCT_LOG_PUBLIC_URL", "https://tracker.example"),
             ]),
         )
         .unwrap();
@@ -315,6 +319,10 @@ mod tests {
         assert_eq!(config.login_max_per_source, 200);
         assert_eq!(config.login_max_per_user, 5);
         assert_eq!(config.login_window_secs, 60);
+        assert_eq!(
+            config.public_url.as_deref(),
+            Some("https://tracker.example")
+        );
     }
 
     #[test]

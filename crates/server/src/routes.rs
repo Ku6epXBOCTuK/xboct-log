@@ -26,7 +26,9 @@ use crate::auth::{
     AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt, parse_credential,
 };
 use crate::contract::{
-    AuthState, Health, LoginInput, LoginOutput, LogoutOutput, Session, SessionSlot,
+    AuthState, Health, LoginInput, LoginOutput, LogoutOutput, OAuthConsent,
+    OAuthConsentDecisionInput, OAuthConsentInput, OAuthConsentResult, OAuthGrantRevokeInput,
+    OAuthGrants, OAuthRevokeGrantResult, Session, SessionSlot,
 };
 use crate::{AppState, McpService, error_response, ok_response, parse_body, request_ctx};
 
@@ -213,6 +215,71 @@ pub(crate) const ROUTES: &[Route] = &[
         transport: Transport::Binary,
     },
     Route {
+        method: RouteMethod::Post,
+        path: "/api/auth/oauth_consent",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "oauth_consent",
+            summary: "Describe a pending OAuth consent request",
+            kind: RetryKind::Query,
+            request: Some(schema::<OAuthConsentInput>),
+            response: schema::<OAuthConsent>,
+            errors: &[
+                (401, "Sign in is required"),
+                (403, "The request origin is not allowed"),
+                (404, "The consent request expired or was not found"),
+            ],
+        }),
+    },
+    Route {
+        method: RouteMethod::Post,
+        path: "/api/auth/oauth_decision",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "oauth_decision",
+            summary: "Approve or deny a pending OAuth consent request",
+            kind: RetryKind::Command,
+            request: Some(schema::<OAuthConsentDecisionInput>),
+            response: schema::<OAuthConsentResult>,
+            errors: &[
+                (401, "Sign in is required"),
+                (403, "The request origin is not allowed"),
+                (404, "The consent request was not found"),
+                (409, "The consent request expired or was already handled"),
+            ],
+        }),
+    },
+    Route {
+        method: RouteMethod::Post,
+        path: "/api/auth/oauth_grants",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "oauth_grants",
+            summary: "List MCP clients connected to the signed-in account",
+            kind: RetryKind::Query,
+            request: None,
+            response: schema::<OAuthGrants>,
+            errors: &[(401, "Sign in is required"), (500, "The operation failed")],
+        }),
+    },
+    Route {
+        method: RouteMethod::Post,
+        path: "/api/auth/oauth_grants_revoke",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "oauth_grants_revoke",
+            summary: "Disconnect an MCP client from the signed-in account",
+            kind: RetryKind::Command,
+            request: Some(schema::<OAuthGrantRevokeInput>),
+            response: schema::<OAuthRevokeGrantResult>,
+            errors: &[
+                (401, "Sign in is required"),
+                (403, "The request origin is not allowed"),
+                (500, "The operation failed"),
+            ],
+        }),
+    },
+    Route {
         method: RouteMethod::Any,
         path: "/mcp",
         access: RouteAccess::Session,
@@ -250,7 +317,23 @@ pub(crate) fn protected_router() -> Router<AppState> {
         .route("/api/backup", post(backup))
         .route("/media/{id}", get(media))
         .route("/deleted/media/{id}", get(deleted_media))
-        .route("/mcp", any(mcp_entry))
+        .route(
+            "/api/auth/oauth_consent",
+            post(crate::oauth::routes::consent),
+        )
+        .route(
+            "/api/auth/oauth_decision",
+            post(crate::oauth::routes::decision),
+        )
+        .route("/api/auth/oauth_grants", post(crate::oauth::routes::grants))
+        .route(
+            "/api/auth/oauth_grants_revoke",
+            post(crate::oauth::routes::revoke_grants),
+        )
+}
+
+pub(crate) fn mcp_router() -> Router<AppState> {
+    Router::new().route("/mcp", any(mcp_entry))
 }
 
 async fn hook_endpoint(
@@ -325,11 +408,8 @@ async fn login(
         }
         Err(error) => return error_response(&error),
     };
-    let previous = parse_credential(&headers);
-    if let Some(previous) = previous
-        .as_ref()
-        .and_then(|credential| credential.session_token())
-        && let Err(error) = state.auth.revoke_session(previous).await
+    if let Some(previous) = parse_credential(&headers)
+        && let Err(error) = state.auth.revoke_session(previous.raw_token()).await
     {
         return error_response(&error);
     }
@@ -352,11 +432,8 @@ async fn login(
 }
 
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let credentials = parse_credential(&headers);
-    if let Some(token) = credentials
-        .as_ref()
-        .and_then(|credential| credential.session_token())
-        && let Err(error) = state.auth.revoke_session(token).await
+    if let Some(credential) = parse_credential(&headers)
+        && let Err(error) = state.auth.revoke_session(credential.raw_token()).await
     {
         return error_response(&error);
     }

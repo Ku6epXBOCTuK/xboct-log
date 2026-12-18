@@ -7,7 +7,7 @@ use axum::{
     Extension, Json, Router,
     body::{Body, Bytes},
     extract::State,
-    http::{HeaderMap, Request, StatusCode},
+    http::{HeaderMap, Request, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::post,
@@ -21,6 +21,7 @@ use xboct_log_ops::{Ctx, dispatch, metadata};
 
 use crate::auth::{AuthContext, AuthMode, AuthStore, parse_credential};
 use crate::contract::ErrorBody;
+use crate::oauth::OAuthRuntime;
 
 pub mod accounts;
 pub mod auth;
@@ -28,6 +29,7 @@ mod contract;
 pub mod mcp;
 mod mcp_sessions;
 mod mcp_text;
+pub mod oauth;
 pub use mcp_sessions::SqliteSessionStore;
 pub mod openapi;
 mod routes;
@@ -44,6 +46,7 @@ pub struct AppState {
     pub events: Arc<Events>,
     pub sessions: Arc<dyn SessionStore>,
     pub auth: Arc<AuthStore>,
+    pub oauth: Arc<OAuthRuntime>,
     pub web: Arc<WebDir>,
     pub instance_id: String,
 }
@@ -52,19 +55,28 @@ pub fn app(state: AppState, hook_enabled: bool) -> Router {
     let service = mcp_service(&state);
     let web = state.web.clone();
     let auth = state.auth.clone();
-    let protected = ops_router()
-        .merge(routes::protected_router())
+    let mcp_auth = (state.auth.clone(), state.oauth.clone());
+    let protected =
+        ops_router()
+            .merge(routes::protected_router())
+            .layer(middleware::from_fn_with_state(
+                auth.clone(),
+                require_api_session,
+            ));
+    let mcp = routes::mcp_router()
         .layer(Extension(service))
         .layer(middleware::from_fn_with_state(
-            auth.clone(),
-            require_session,
+            mcp_auth,
+            require_mcp_session,
         ));
     let auth_context = routes::auth_context_router(hook_enabled)
         .layer(middleware::from_fn_with_state(auth, load_auth_context));
     Router::new()
         .merge(routes::stateless_router())
         .merge(auth_context)
+        .merge(oauth::routes::router())
         .merge(protected)
+        .merge(mcp)
         .with_state(state)
         .fallback(move |method: axum::http::Method, uri: axum::http::Uri| {
             let web = web.clone();
@@ -183,7 +195,7 @@ async fn load_auth_context(
     next.run(request).await
 }
 
-async fn require_session(
+async fn require_api_session(
     State(auth): State<Arc<AuthStore>>,
     mut request: Request<Body>,
     next: Next,
@@ -209,6 +221,52 @@ async fn require_session(
     next.run(request).await
 }
 
+async fn require_mcp_session(
+    State((auth, oauth)): State<(Arc<AuthStore>, Arc<OAuthRuntime>)>,
+    mut request: Request<Body>,
+    next: Next,
+) -> Response {
+    let mode = match auth.mode().await {
+        Ok(mode) => mode,
+        Err(error) => return error_response(&error),
+    };
+    let access = match mode {
+        AuthMode::Local => Access::local(),
+        AuthMode::Required => {
+            let Some(credential) = parse_credential(request.headers()) else {
+                return mcp_unauthorized(&oauth.origin, false);
+            };
+            if credential.is_cookie()
+                && let Some(origin) = request.headers().get(header::ORIGIN)
+                && !origin
+                    .to_str()
+                    .is_ok_and(|value| value.eq_ignore_ascii_case(oauth.origin.as_str()))
+            {
+                return error_response(&AppError::forbidden(
+                    "cross-origin cookie access is not allowed",
+                ));
+            }
+            let resource = oauth.origin.resource();
+            match auth.resolve_mcp_credential(&credential, &resource).await {
+                Ok(Some(credential)) => Access::user(credential.principal().clone()),
+                Ok(None) => return mcp_unauthorized(&oauth.origin, true),
+                Err(error) => return error_response(&error),
+            }
+        }
+    };
+    request.extensions_mut().insert(access);
+    next.run(request).await
+}
+
+fn mcp_unauthorized(origin: &oauth::PublicOrigin, invalid_token: bool) -> Response {
+    let mut response = error_response(&AppError::unauthorized("sign in required"));
+    response.headers_mut().insert(
+        header::WWW_AUTHENTICATE,
+        oauth::routes::www_authenticate_header(origin, invalid_token),
+    );
+    response
+}
+
 fn client_label(value: &str) -> Option<String> {
     let valid = !value.is_empty()
         && value.len() <= 64
@@ -228,6 +286,7 @@ fn mcp_service(state: &AppState) -> McpService {
         state.instance_id.clone(),
     );
     let mut config = StreamableHttpServerConfig::default();
+    config.allowed_hosts = state.oauth.origin.allowed_hosts();
     config.session_store = Some(state.sessions.clone());
     let mut manager = LocalSessionManager::default();
     manager.session_config.keep_alive = Some(Duration::from_secs(60 * 60));

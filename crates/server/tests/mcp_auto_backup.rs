@@ -33,6 +33,9 @@ async fn router(dir: &Path) -> (Router, AppState) {
         events: Arc::new(Events::new()),
         sessions,
         auth,
+        oauth: xboct_log_server::oauth::OAuthRuntime::production(
+            xboct_log_server::oauth::PublicOrigin::parse("http://127.0.0.1:45883").unwrap(),
+        ),
         web,
         instance_id: "test-instance".to_owned(),
     };

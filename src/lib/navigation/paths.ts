@@ -56,7 +56,8 @@ export function appPath(pathname: string): string | null {
 			category !== undefined ||
 			head === "backups" ||
 			head === "tags" ||
-			head === "plans"
+			head === "plans" ||
+			head === "account"
 		) {
 			return pathname;
 		}

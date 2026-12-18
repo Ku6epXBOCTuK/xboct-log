@@ -7,6 +7,7 @@ export const NAV_IDS = [
 	"documents",
 	"tags",
 	"backups",
+	"account",
 ] as const;
 
 export type NavId = (typeof NAV_IDS)[number];

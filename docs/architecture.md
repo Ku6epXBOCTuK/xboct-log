@@ -46,5 +46,10 @@ generated Rust output. Tool counts, test scenarios and work status live in
   root; `Config` carries it and ignores path variables outside it. The SPA is
   not embedded: the server loads `<exe_dir>/web`, checks `xboct-log-web.json`
   for its app name and version at startup, and serves it with SPA fallback.
+- OAuth state in `auth.db` belongs to the server's auth module. One public
+  origin is built at startup from `XBOCT_LOG_PUBLIC_URL` or the loopback bind
+  address; it drives OAuth metadata, token audiences and the MCP host check.
+  OAuth access tokens work only on `/mcp`; REST and hook routes accept sessions
+  and machine tokens.
 
 See [working-documents.md](./working-documents.md) for the tracker boundary.

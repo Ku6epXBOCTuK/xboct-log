@@ -86,14 +86,16 @@ xboct-log user reset bob --data <dir>
 xboct-log user token create bob --name "CI agent" --data <dir>
 xboct-log user token list bob --data <dir>
 xboct-log user token revoke <token_id> --data <dir>
+xboct-log user app list bob --data <dir>
+xboct-log user app revoke bob <client_id> --data <dir>
 ```
 
 The commands read the password from the terminal or stdin. A password never goes
-into argv, logs or the request log. `reset` also revokes all sessions and
-machine tokens of that user. Adding, resetting and changing grants take effect
-without restarting the server; the running server reads the current accounts and
-permissions on the next request. Existing accounts from an older `auth.db`
-become administrators on the first start.
+into argv, logs or the request log. `reset` also revokes all sessions, machine
+tokens and connected OAuth applications of that user. Adding, resetting and
+changing grants take effect without restarting the server; the running server
+reads the current accounts and permissions on the next request. Existing
+accounts from an older `auth.db` become administrators on the first start.
 
 `user token create` prints the machine token once. The server stores only its
 hash in `<data>/auth.db`; the name labels it in `user token list`, and
@@ -127,17 +129,26 @@ The live change stream at `/api/events` sends full invalidation metadata
 mode, and only the sequence and entity to other members. It sends no project or
 task rows.
 
-With at least one user, every route except `/api/health`, `/api/auth/*` and the
-local-only `/api/hook` requires a session or a machine token. The browser signs
-in at `/login` and gets an HttpOnly cookie. API and MCP clients send a session
-token from `POST /api/auth/login` or a named machine token from
-`user token create` as `Authorization: Bearer <token>` or `x-xboct-token`. A
-machine token is never accepted from a cookie. Its permissions follow the
-current grants of its user, and a password reset revokes all machine tokens of
-that user. Session tokens in headers keep working until they expire.
-`XBOCT_LOG_SESSION_TTL_SECS` sets the session lifetime; the default is 604800.
-Accounts, sessions and machine tokens live in `<data>/auth.db`, separate from
-backups of the task database.
+With at least one user, every route except `/api/health`, `/api/auth/*`, the
+OAuth discovery and authorization endpoints, and the local-only `/api/hook`
+requires a session or a machine token. The browser signs in at `/login` and gets
+an HttpOnly cookie. REST API and hook clients send a session token from
+`POST /api/auth/login` or a named machine token from `user token create` as
+`Authorization: Bearer <token>` or `x-xboct-token`. A machine token is never
+accepted from a cookie. Its permissions follow the current grants of its user,
+and a password reset revokes all machine tokens of that user. Session tokens in
+headers keep working until they expire. `XBOCT_LOG_SESSION_TTL_SECS` sets the
+session lifetime; the default is 604800. Accounts, sessions, machine tokens and
+OAuth state live in `<data>/auth.db`, separate from backups of the task
+database.
+
+Set `XBOCT_LOG_PUBLIC_URL` to the browser-facing origin, for example
+`https://tracker.example`, when the server runs behind a reverse proxy or binds
+a non-loopback host. The value must contain only scheme, host and optional port.
+Loopback servers derive the origin from `--host` and the bound port when the
+variable is unset. A non-loopback server refuses to start without the variable.
+The origin is fixed for the lifetime of the process and is used in OAuth
+metadata, tokens, redirects and the MCP `Host` check.
 
 Sign-in attempts are limited per client address and per address plus username.
 Ten failed attempts for one username or 100 from one address within 900 seconds
@@ -150,9 +161,23 @@ with `XBOCT_LOG_LOGIN_MAX_PER_USER`, `XBOCT_LOG_LOGIN_MAX_PER_SOURCE` and
 
 ## MCP
 
-Every operation is an MCP tool at `http://127.0.0.1:<port>/mcp`. In local mode
-no token is needed. With users configured, pass a named machine token in the
-client config and turn off interactive OAuth:
+Every operation is an MCP tool at `http://127.0.0.1:<port>/mcp` or
+`<public-url>/mcp`. In local mode no token is needed.
+
+With users configured, browser MCP clients connect through OAuth 2.1. Add the
+MCP URL to the client; the server publishes protected resource metadata at
+`/.well-known/oauth-protected-resource/mcp`, authorization server metadata at
+`/.well-known/oauth-authorization-server`, dynamic client registration at
+`POST /oauth/register` and client metadata documents at HTTPS `client_id` URLs.
+The client opens `/oauth/authorize` with PKCE `S256`, the user signs in and
+approves the request at `/oauth/consent`, and the client receives a short-lived
+access token bound to `<public-url>/mcp` and the `mcp` scope plus a rotating
+refresh token. Refresh token reuse revokes the whole authorization. OAuth access
+tokens work only on `/mcp`, never on the REST API. Disconnect a client at
+`/account` or with `xboct-log user app revoke <username> <client_id>`; a
+password reset disconnects every OAuth client of that user.
+
+CLI and agent clients can keep using a named machine token with a static header:
 
 ```json
 {
@@ -160,8 +185,7 @@ client config and turn off interactive OAuth:
 		"xboct-log": {
 			"type": "http",
 			"url": "http://127.0.0.1:45883/mcp",
-			"headers": { "x-xboct-token": "${env:XBOCT_LOG_TOKEN}" },
-			"oauth": false
+			"headers": { "x-xboct-token": "${env:XBOCT_LOG_TOKEN}" }
 		}
 	}
 }

@@ -1352,7 +1352,14 @@ async fn machine_token_authenticates_api_and_mcp_from_headers_only() {
 
     let (status, headers, _) = call(&router, Method::POST, "/mcp", None, None, "{}").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert!(headers.get(header::WWW_AUTHENTICATE).is_none());
+    assert_eq!(
+        headers
+            .get(header::WWW_AUTHENTICATE)
+            .and_then(|value| value.to_str().ok()),
+        Some(
+            "Bearer resource_metadata=\"http://127.0.0.1:45883/.well-known/oauth-protected-resource/mcp\", scope=\"mcp\""
+        )
+    );
 
     let session = sign_in_token(&router, "alice").await;
     let session_bearer = format!("Bearer {session}");

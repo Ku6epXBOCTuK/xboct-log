@@ -1,5 +1,5 @@
 use schemars::{JsonSchema, Schema, SchemaGenerator};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use xboct_log_core::{AppErrorKind, ConflictReason};
 
 #[derive(Serialize, JsonSchema)]
@@ -47,6 +47,63 @@ pub struct LoginOutput {
 
 #[derive(Serialize, JsonSchema)]
 pub struct LogoutOutput {
+    pub ok: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthConsentInput {
+    pub request_id: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthConsent {
+    pub request_id: String,
+    pub client_name: String,
+    pub redirect_host: String,
+    pub scope: String,
+    pub resource: String,
+    pub expires_at: i64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthConsentDecisionInput {
+    pub request_id: String,
+    pub allow: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthConsentResult {
+    pub redirect_to: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthConnectedApp {
+    pub client_id: String,
+    pub client_name: String,
+    pub authorizations: i64,
+    pub connected_at: i64,
+    pub last_used_at: i64,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthGrants {
+    pub apps: Vec<OAuthConnectedApp>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthGrantRevokeInput {
+    pub client_id: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct OAuthRevokeGrantResult {
     pub ok: bool,
 }
 

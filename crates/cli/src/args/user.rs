@@ -64,6 +64,27 @@ pub enum UserCommand {
         #[command(subcommand)]
         action: TokenCommand,
     },
+    #[command(about = "list or disconnect OAuth applications connected to an account")]
+    App {
+        #[command(subcommand)]
+        action: AppCommand,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum AppCommand {
+    #[command(about = "list connected OAuth applications and their authorizations")]
+    List {
+        #[arg(value_name = "username")]
+        username: String,
+    },
+    #[command(about = "disconnect an OAuth application from an account")]
+    Revoke {
+        #[arg(value_name = "username")]
+        username: String,
+        #[arg(value_name = "client_id")]
+        client_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]

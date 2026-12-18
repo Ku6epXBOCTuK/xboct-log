@@ -90,6 +90,7 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
         login_max_per_source: 100,
         login_max_per_user: 10,
         login_window_secs: 900,
+        public_url: None,
     };
     let auth = Arc::new(
         AuthStore::open(config.data.auth_db(), &config)
@@ -104,6 +105,9 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
         events: Arc::new(events),
         sessions: Arc::new(SqliteSessionStore::open(":memory:").await.unwrap()),
         auth,
+        oauth: crate::oauth::OAuthRuntime::production(
+            crate::oauth::PublicOrigin::parse("http://127.0.0.1:45883").unwrap(),
+        ),
         web,
         instance_id: TEST_INSTANCE_ID.to_owned(),
     };
@@ -237,4 +241,5 @@ async fn serves_the_openapi_document_of_the_registry() {
 mod api;
 mod auth;
 mod media;
+mod oauth;
 mod sse;

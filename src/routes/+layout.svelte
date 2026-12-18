@@ -14,7 +14,9 @@
 
 	let { data, children }: LayoutProps = $props();
 
-	const isLogin = $derived(page.url.pathname === "/login");
+	const standalone = $derived(
+		page.url.pathname === "/login" || page.url.pathname === "/oauth/consent",
+	);
 
 	onMount(() => {
 		function handleKeydown(event: KeyboardEvent) {
@@ -33,7 +35,7 @@
 	});
 </script>
 
-{#if isLogin}
+{#if standalone}
 	{@render children()}
 {:else}
 	<AppShell auth={data.auth} {children} />

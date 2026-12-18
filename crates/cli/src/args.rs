@@ -5,7 +5,7 @@ mod user;
 use restore::RestoreArgs;
 pub use restore::RestoreCommand;
 use user::UserArgs;
-pub use user::{TokenCommand, UserCommand};
+pub use user::{AppCommand, TokenCommand, UserCommand};
 
 use clap::{Args, Parser, Subcommand, error::ErrorKind};
 

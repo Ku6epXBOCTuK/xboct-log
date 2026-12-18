@@ -65,39 +65,29 @@ const DUMMY_PASSWORD: &str = "xboct-log dummy password";
 
 #[derive(Clone)]
 pub(crate) enum Credential {
-    Header(HeaderToken),
+    TokenHeader(String),
+    Bearer(String),
     CookieSession(String),
 }
 
 impl Credential {
-    pub(crate) fn session_token(&self) -> Option<&str> {
+    pub(crate) fn raw_token(&self) -> &str {
         match self {
-            Self::Header(HeaderToken::Session(token)) | Self::CookieSession(token) => Some(token),
-            Self::Header(HeaderToken::Machine(_)) => None,
+            Self::TokenHeader(token) | Self::Bearer(token) | Self::CookieSession(token) => token,
         }
+    }
+
+    pub(crate) fn is_cookie(&self) -> bool {
+        matches!(self, Self::CookieSession(_))
     }
 }
 
 impl fmt::Debug for Credential {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Header(token) => formatter.debug_tuple("Header").field(token).finish(),
+            Self::TokenHeader(_) => formatter.write_str("TokenHeader([redacted])"),
+            Self::Bearer(_) => formatter.write_str("Bearer([redacted])"),
             Self::CookieSession(_) => formatter.write_str("CookieSession([redacted])"),
-        }
-    }
-}
-
-#[derive(Clone)]
-pub(crate) enum HeaderToken {
-    Session(String),
-    Machine(String),
-}
-
-impl fmt::Debug for HeaderToken {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Session(_) => formatter.write_str("Session([redacted])"),
-            Self::Machine(_) => formatter.write_str("Machine([redacted])"),
         }
     }
 }
@@ -109,23 +99,31 @@ pub(crate) fn parse_credential(headers: &HeaderMap) -> Option<Credential> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        return Some(Credential::Header(header_token(value)));
+        return Some(Credential::TokenHeader(value.to_owned()));
     }
     if let Some(value) = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(bearer_token)
     {
-        return Some(Credential::Header(header_token(value)));
+        return Some(Credential::Bearer(value.to_owned()));
     }
     cookie_token(headers).map(Credential::CookieSession)
 }
 
-fn header_token(value: &str) -> HeaderToken {
-    if value.starts_with(MACHINE_TOKEN_PREFIX) {
-        HeaderToken::Machine(value.to_owned())
-    } else {
-        HeaderToken::Session(value.to_owned())
+#[derive(Clone)]
+pub(crate) enum McpCredential {
+    Session(Principal),
+    Machine(Principal),
+    OAuth { principal: Principal },
+}
+
+impl McpCredential {
+    pub(crate) fn principal(&self) -> &Principal {
+        match self {
+            Self::Session(principal) | Self::Machine(principal) => principal,
+            Self::OAuth { principal } => principal,
+        }
     }
 }
 
@@ -592,16 +590,61 @@ impl AuthStore {
         ))
     }
 
+    pub(crate) fn db(&self) -> &Db {
+        &self.db
+    }
+
     pub(crate) async fn resolve_credential(
         &self,
         credential: &Credential,
     ) -> Result<Option<Principal>> {
         match credential {
-            Credential::Header(HeaderToken::Session(token)) | Credential::CookieSession(token) => {
-                self.resolve_session(token).await
+            Credential::CookieSession(token) => self.resolve_session(token).await,
+            Credential::TokenHeader(token) | Credential::Bearer(token) => {
+                self.resolve_header_principal(token).await
             }
-            Credential::Header(HeaderToken::Machine(token)) => {
-                self.resolve_machine_token(token).await
+        }
+    }
+
+    async fn resolve_header_principal(&self, token: &str) -> Result<Option<Principal>> {
+        if let Some(principal) = self.resolve_session(token).await? {
+            return Ok(Some(principal));
+        }
+        self.resolve_machine_token(token).await
+    }
+
+    pub(crate) async fn resolve_mcp_credential(
+        &self,
+        credential: &Credential,
+        resource: &str,
+    ) -> Result<Option<McpCredential>> {
+        match credential {
+            Credential::CookieSession(token) => Ok(self
+                .resolve_session(token)
+                .await?
+                .map(McpCredential::Session)),
+            Credential::TokenHeader(token) => {
+                if let Some(principal) = self.resolve_session(token).await? {
+                    return Ok(Some(McpCredential::Session(principal)));
+                }
+                Ok(self
+                    .resolve_machine_token(token)
+                    .await?
+                    .map(McpCredential::Machine))
+            }
+            Credential::Bearer(token) => {
+                if let Some(oauth) =
+                    crate::oauth::store::resolve_access_token(self, token, resource).await?
+                {
+                    return Ok(Some(oauth));
+                }
+                if let Some(principal) = self.resolve_session(token).await? {
+                    return Ok(Some(McpCredential::Session(principal)));
+                }
+                Ok(self
+                    .resolve_machine_token(token)
+                    .await?
+                    .map(McpCredential::Machine))
             }
         }
     }
@@ -741,6 +784,31 @@ impl AuthStore {
         .bind(username.trim())
         .execute(&mut *tx)
         .await?;
+        let user_id: String =
+            sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+                .bind(username.trim())
+                .fetch_one(&mut *tx)
+                .await?;
+        let now = now_secs();
+        sqlx::query(
+            "UPDATE oauth_grants SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+        )
+        .bind(now)
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM oauth_tokens WHERE user_id = ?")
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM oauth_codes WHERE user_id = ?")
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM oauth_requests WHERE user_id = ?")
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -992,11 +1060,11 @@ mod tests {
     }
 
     fn session_credential(token: &str) -> Credential {
-        Credential::Header(HeaderToken::Session(token.to_owned()))
+        Credential::TokenHeader(token.to_owned())
     }
 
     fn machine_credential(token: &str) -> Credential {
-        Credential::Header(HeaderToken::Machine(token.to_owned()))
+        Credential::Bearer(token.to_owned())
     }
 
     fn attempt(username: &str, password: &str) -> LoginAttempt {

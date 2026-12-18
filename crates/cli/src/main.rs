@@ -32,6 +32,7 @@ use xboct_log_core::{
 use xboct_log_server::{
     AppState, SqliteSessionStore, WebDir, app,
     auth::{AuthMode, AuthStore},
+    oauth::{OAuthRuntime, PublicOrigin},
 };
 
 use crate::args::{APP_NAME, Invocation, Options, parse};
@@ -123,6 +124,17 @@ async fn run(options: Options) -> Result<(), String> {
     install_tracing(&log_file);
 
     let config = Config::from_env(data.clone()).map_err(|error| error.to_string())?;
+    let explicit_origin = config
+        .public_url
+        .as_deref()
+        .map(PublicOrigin::parse)
+        .transpose()?;
+    if explicit_origin.is_none() && !is_loopback_host(&options.host) {
+        return Err(format!(
+            "--host {} requires XBOCT_LOG_PUBLIC_URL=https://<public-host>",
+            options.host
+        ));
+    }
 
     let auth = Arc::new(
         AuthStore::open(config.data.auth_db(), &config)
@@ -154,6 +166,11 @@ async fn run(options: Options) -> Result<(), String> {
         .local_addr()
         .map_err(|error| error.to_string())?
         .port();
+    let origin = match explicit_origin {
+        Some(origin) => origin,
+        None => PublicOrigin::loopback(&options.host, port)?,
+    };
+    let oauth = OAuthRuntime::production(origin);
 
     let db = Db::open(&config.data.db())
         .await
@@ -187,6 +204,7 @@ async fn run(options: Options) -> Result<(), String> {
         events: Arc::new(Events::new()),
         sessions: sessions.clone(),
         auth: auth.clone(),
+        oauth: oauth.clone(),
         web,
         instance_id,
     };
@@ -208,6 +226,10 @@ async fn run(options: Options) -> Result<(), String> {
     log_line(
         &log_file,
         &format!("listening on {url} (data: {})", data.root().display()),
+    );
+    log_line(
+        &log_file,
+        &format!("oauth issuer: {}", oauth.origin.as_str()),
     );
     if options.open {
         open_browser(&url);

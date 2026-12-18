@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authRedirect } from "./routing.ts";
+import { authRedirect, safeNext } from "./routing.ts";
 import type { AuthState } from "./session.ts";
 
 const local: AuthState = { mode: "local" };
@@ -24,5 +24,18 @@ describe("authRedirect", () => {
 	it("keeps a signed-in user in the app and lets them open the login page", () => {
 		expect(authRedirect(signedIn, "/tasks")).toBeNull();
 		expect(authRedirect(signedIn, "/login")).toBeNull();
+	});
+
+	it("lets anonymous visitors reach the consent page", () => {
+		expect(authRedirect(anonymous, "/oauth/consent")).toBeNull();
+	});
+
+	it("accepts only same-origin paths as the next login target", () => {
+		expect(safeNext("/oauth/authorize?client_id=x")).toBe(
+			"/oauth/authorize?client_id=x",
+		);
+		expect(safeNext("https://evil.example")).toBe("/");
+		expect(safeNext("//evil.example")).toBe("/");
+		expect(safeNext(null)).toBe("/");
 	});
 });

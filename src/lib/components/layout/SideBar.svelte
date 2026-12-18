@@ -16,7 +16,9 @@
 	const { stats, ui } = useBoard();
 
 	const standalonePage = $derived(
-		page.url.pathname === "/backups" || page.url.pathname === "/tags",
+		page.url.pathname === "/backups" ||
+			page.url.pathname === "/tags" ||
+			page.url.pathname === "/account",
 	);
 </script>
 

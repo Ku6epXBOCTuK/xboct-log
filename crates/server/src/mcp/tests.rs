@@ -466,6 +466,9 @@ async fn rest_and_mcp_validate_arguments_identically() {
         events: backlog.events.clone(),
         sessions: Arc::new(crate::SqliteSessionStore::open(":memory:").await.unwrap()),
         auth,
+        oauth: crate::oauth::OAuthRuntime::production(
+            crate::oauth::PublicOrigin::parse("http://127.0.0.1:45883").unwrap(),
+        ),
         web: Arc::new(crate::WebDir::open(web_dir).unwrap()),
         instance_id: "test-instance".to_owned(),
     };

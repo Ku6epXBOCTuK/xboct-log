@@ -13,6 +13,7 @@ import FileText from "~icons/lucide/file-text";
 import FolderKanban from "~icons/lucide/folder-kanban";
 import ListOrdered from "~icons/lucide/list-ordered";
 import Tag from "~icons/lucide/tag";
+import User from "~icons/lucide/user";
 
 type Icon = Component<SvelteHTMLElements["svg"]>;
 
@@ -83,5 +84,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
 		icon: DatabaseBackup,
 		href: () => resolve("/backups"),
 		active: (pathname) => pathname === "/backups",
+	},
+	{
+		id: "account",
+		label: "Account",
+		icon: User,
+		href: () => resolve("/account"),
+		active: (pathname) => pathname === "/account",
 	},
 ];

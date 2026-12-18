@@ -3,7 +3,7 @@ use std::io::IsTerminal;
 use xboct_log_core::{Config, DataDir, InstanceRole, Missing, ProjectId};
 use xboct_log_server::auth::AuthStore;
 
-use crate::args::{TokenCommand, User, UserCommand};
+use crate::args::{AppCommand, TokenCommand, User, UserCommand};
 
 pub async fn run(options: User) -> Result<(), String> {
     let data = DataDir::new(options.data)?;
@@ -142,6 +142,39 @@ pub async fn run(options: User) -> Result<(), String> {
                 }
                 Err(error) => Err(error.message().to_owned()),
             },
+        },
+        UserCommand::App { action } => match action {
+            AppCommand::List { username } => {
+                match xboct_log_server::oauth::list_user_apps(&store, &username).await {
+                    Ok(apps) => {
+                        for app in apps {
+                            println!(
+                                "{} {} {} {} {}",
+                                app.client_id,
+                                app.client_name,
+                                app.authorizations,
+                                app.connected_at,
+                                app.last_used_at
+                            );
+                        }
+                        Ok(())
+                    }
+                    Err(error) => Err(error.message().to_owned()),
+                }
+            }
+            AppCommand::Revoke {
+                username,
+                client_id,
+            } => {
+                match xboct_log_server::oauth::revoke_user_app(&store, &username, &client_id).await
+                {
+                    Ok(()) => {
+                        println!("disconnected {client_id} from {username}");
+                        Ok(())
+                    }
+                    Err(error) => Err(error.message().to_owned()),
+                }
+            }
         },
     };
     store.close().await;
