@@ -51,6 +51,32 @@ async fn call_from(
     (status, headers, body.to_vec())
 }
 
+async fn call_with_headers(
+    router: &Router,
+    method: Method,
+    uri: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .extension(ConnectInfo::<SocketAddr>(PEER.parse().unwrap()));
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    let response = router
+        .clone()
+        .oneshot(builder.body(Body::from(body.to_owned())).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, headers, body.to_vec())
+}
+
 async fn required_app(name: &str) -> (TestApp, Router, String) {
     let test = test_migrated_app().await;
     let actor = test
@@ -1256,5 +1282,257 @@ async fn project_grant_requires_an_existing_project() {
         .find(|account| account.username == "bob")
         .expect("bob");
     assert!(account.projects.is_empty());
+    test.stop().await;
+}
+
+#[tokio::test]
+async fn machine_token_authenticates_api_and_mcp_from_headers_only() {
+    let (app, router, name) = required_app("alice").await;
+    let issued = app
+        .state
+        .auth
+        .create_user_token(&name, "agent")
+        .await
+        .unwrap();
+
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        Some(&issued.token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let bearer = format!("Bearer {}", issued.token);
+    let (status, _, _) = call_with_headers(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        &[("Authorization", &bearer)],
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let lowercase = format!("bearer {}", issued.token);
+    let (status, _, _) = call_with_headers(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        &[("Authorization", &lowercase)],
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        None,
+        Some(&issued.token),
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/mcp",
+        Some(&issued.token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_ne!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, headers, _) = call(&router, Method::POST, "/mcp", None, None, "{}").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(headers.get(header::WWW_AUTHENTICATE).is_none());
+
+    let session = sign_in_token(&router, "alice").await;
+    let session_bearer = format!("Bearer {session}");
+    let (status, _, _) = call_with_headers(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        &[("Authorization", &session_bearer)],
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn machine_token_issued_in_another_store_works_and_revoke_blocks_it() {
+    let (app, router, name) = required_app("alice").await;
+    let path = app.state.config.data.auth_db();
+    let external = AuthStore::open(&path, &app.state.config).await.unwrap();
+    let issued = external
+        .create_user_token(&name, "cli agent")
+        .await
+        .unwrap();
+
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        Some(&issued.token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let listed = app.state.auth.list_user_tokens(&name).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, issued.id);
+
+    external.revoke_user_token(&issued.id).await.unwrap();
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        Some(&issued.token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    external.close().await;
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn password_reset_in_another_store_revokes_machine_tokens() {
+    let (app, router, name) = required_app("alice").await;
+    let issued = app
+        .state
+        .auth
+        .create_user_token(&name, "agent")
+        .await
+        .unwrap();
+    let path = app.state.config.data.auth_db();
+    let external = AuthStore::open(&path, &app.state.config).await.unwrap();
+    external
+        .reset_password(&name, "another correct horse")
+        .await
+        .unwrap();
+
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        Some(&issued.token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    external.close().await;
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn logout_and_login_do_not_revoke_a_machine_token() {
+    let (app, router, name) = required_app("alice").await;
+    let issued = app
+        .state
+        .auth
+        .create_user_token(&name, "agent")
+        .await
+        .unwrap();
+
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/auth/logout",
+        Some(&issued.token),
+        None,
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/auth/login",
+        Some(&issued.token),
+        None,
+        &login_body("alice"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = call(
+        &router,
+        Method::POST,
+        "/api/tasks_list",
+        Some(&issued.token),
+        None,
+        "{}",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn machine_token_rights_follow_project_grants() {
+    let (test, router, _) = required_app("root").await;
+    let root_token = sign_in_token(&router, "root").await;
+    let (status, project) = post_json_token(
+        &router,
+        &root_token,
+        "/api/projects_create",
+        serde_json::json!({"name": "Alpha", "prefix": "ALP"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    test.state
+        .auth
+        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .await
+        .unwrap();
+    grant_project_role(&test, "bob", &project_id, xboct_log_core::ProjectRole::Read).await;
+    let issued = test
+        .state
+        .auth
+        .create_user_token("bob", "agent")
+        .await
+        .unwrap();
+    let body = serde_json::json!({"project_id": project_id, "title": "Agent task"});
+    let (status, _) =
+        post_json_token(&router, &issued.token, "/api/tasks_create", body.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    grant_project_role(
+        &test,
+        "bob",
+        &project_id,
+        xboct_log_core::ProjectRole::Write,
+    )
+    .await;
+    let (status, task) = post_json_token(&router, &issued.token, "/api/tasks_create", body).await;
+    assert_eq!(status, StatusCode::OK);
+    let task_id = task["id"].as_str().unwrap().to_owned();
+
+    test.state
+        .auth
+        .remove_project_grant("bob", &project_id)
+        .await
+        .unwrap();
+    let (status, _) = post_json_token(
+        &router,
+        &issued.token,
+        "/api/tasks_get",
+        serde_json::json!({"task_id": task_id}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     test.stop().await;
 }

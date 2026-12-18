@@ -7,7 +7,7 @@ use axum::{
     Extension, Json, Router,
     body::{Body, Bytes},
     extract::State,
-    http::{HeaderMap, Request, StatusCode, header},
+    http::{HeaderMap, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::post,
@@ -19,7 +19,7 @@ use rmcp::transport::streamable_http_server::{
 use xboct_log_core::{Access, ActivitySource, AppError, CLIENT_HEADER, Config, Db, Events};
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
-use crate::auth::{AuthContext, AuthMode, AuthStore, COOKIE_NAME, TOKEN_HEADER};
+use crate::auth::{AuthContext, AuthMode, AuthStore, parse_credential};
 use crate::contract::ErrorBody;
 
 pub mod accounts;
@@ -165,8 +165,8 @@ async fn load_auth_context(
         Err(error) => return error_response(&error),
     };
     let principal = if mode == AuthMode::Required {
-        match request_token(request.headers()) {
-            Some(token) => match auth.resolve_principal(&token).await {
+        match parse_credential(request.headers()) {
+            Some(credential) => match auth.resolve_credential(&credential).await {
                 Ok(principal) => principal,
                 Err(error) => return error_response(&error),
             },
@@ -195,10 +195,10 @@ async fn require_session(
     let access = match mode {
         AuthMode::Local => Access::local(),
         AuthMode::Required => {
-            let Some(token) = request_token(request.headers()) else {
+            let Some(credential) = parse_credential(request.headers()) else {
                 return error_response(&AppError::unauthorized("sign in required"));
             };
-            match auth.resolve_principal(&token).await {
+            match auth.resolve_credential(&credential).await {
                 Ok(Some(principal)) => Access::user(principal),
                 Ok(None) => return error_response(&AppError::unauthorized("sign in required")),
                 Err(error) => return error_response(&error),
@@ -207,35 +207,6 @@ async fn require_session(
     };
     request.extensions_mut().insert(access);
     next.run(request).await
-}
-
-pub(crate) fn request_token(headers: &HeaderMap) -> Option<String> {
-    if let Some(value) = headers
-        .get(TOKEN_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        return Some(value.to_owned());
-    }
-    if let Some(value) = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        return Some(value.to_owned());
-    }
-    headers
-        .get(header::COOKIE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|cookies| {
-            cookies.split(';').find_map(|cookie| {
-                let (name, value) = cookie.trim().split_once('=')?;
-                (name == COOKIE_NAME && !value.is_empty()).then(|| value.to_owned())
-            })
-        })
 }
 
 fn client_label(value: &str) -> Option<String> {

@@ -83,14 +83,21 @@ xboct-log user promote bob --data <dir>
 xboct-log user demote bob --data <dir>
 xboct-log user list --data <dir>
 xboct-log user reset bob --data <dir>
+xboct-log user token create bob --name "CI agent" --data <dir>
+xboct-log user token list bob --data <dir>
+xboct-log user token revoke <token_id> --data <dir>
 ```
 
 The commands read the password from the terminal or stdin. A password never goes
-into argv, logs or the request log. `reset` also revokes all sessions of that
-user. Adding, resetting and changing grants take effect without restarting the
-server; the running server reads the current accounts and permissions on the
-next request. Existing accounts from an older `auth.db` become administrators on
-the first start.
+into argv, logs or the request log. `reset` also revokes all sessions and
+machine tokens of that user. Adding, resetting and changing grants take effect
+without restarting the server; the running server reads the current accounts and
+permissions on the next request. Existing accounts from an older `auth.db`
+become administrators on the first start.
+
+`user token create` prints the machine token once. The server stores only its
+hash in `<data>/auth.db`; the name labels it in `user token list`, and
+`user token revoke` removes it by id.
 
 A member gets access only to projects with an explicit grant. A `read` grant
 allows queries, list counts, comments and attachment reads in that project. A
@@ -109,8 +116,9 @@ a plan the member can read. An empty plan is visible only to administrators.
 Project grants require an existing project id; archived projects stay valid for
 grants. Permissions are stored in `<data>/auth.db`. The server reads grant
 changes made by the `user` commands and changes made inside the server process
-on the next HTTP or MCP call. Sessions stay valid unless the password is reset.
-A project the caller cannot read is reported as `404 Not Found`; a readable
+on the next HTTP or MCP call. Sessions stay valid until they expire or a
+password reset, and machine tokens until they are revoked or a password reset. A
+project the caller cannot read is reported as `404 Not Found`; a readable
 project where the caller lacks write access is `403 Forbidden`. An operation
 that fails the permission check is not cached by idempotency.
 
@@ -120,12 +128,16 @@ mode, and only the sequence and entity to other members. It sends no project or
 task rows.
 
 With at least one user, every route except `/api/health`, `/api/auth/*` and the
-local-only `/api/hook` requires a session. The browser signs in at `/login` and
-gets an HttpOnly cookie. API and MCP clients send the token from
-`POST /api/auth/login` as `Authorization: Bearer <token>` or `x-xboct-token`.
+local-only `/api/hook` requires a session or a machine token. The browser signs
+in at `/login` and gets an HttpOnly cookie. API and MCP clients send a session
+token from `POST /api/auth/login` or a named machine token from
+`user token create` as `Authorization: Bearer <token>` or `x-xboct-token`. A
+machine token is never accepted from a cookie. Its permissions follow the
+current grants of its user, and a password reset revokes all machine tokens of
+that user. Session tokens in headers keep working until they expire.
 `XBOCT_LOG_SESSION_TTL_SECS` sets the session lifetime; the default is 604800.
-Accounts and sessions live in `<data>/auth.db`, separate from backups of the
-task database.
+Accounts, sessions and machine tokens live in `<data>/auth.db`, separate from
+backups of the task database.
 
 Sign-in attempts are limited per client address and per address plus username.
 Ten failed attempts for one username or 100 from one address within 900 seconds
@@ -139,8 +151,8 @@ with `XBOCT_LOG_LOGIN_MAX_PER_USER`, `XBOCT_LOG_LOGIN_MAX_PER_SOURCE` and
 ## MCP
 
 Every operation is an MCP tool at `http://127.0.0.1:<port>/mcp`. In local mode
-no token is needed. With users configured, pass the session token in the client
-config and turn off interactive OAuth:
+no token is needed. With users configured, pass a named machine token in the
+client config and turn off interactive OAuth:
 
 ```json
 {
@@ -155,9 +167,12 @@ config and turn off interactive OAuth:
 }
 ```
 
-Get the token once with `POST /api/auth/login` and keep it in the environment
-variable, not in a tracked file. Every MCP call records the signed-in user as
-the actor in activity and in the request log.
+Create a machine token with
+`xboct-log user token create <username> --name <label>` and keep the printed
+value in the environment variable, not in a tracked file. The token is shown
+once. A session token from `POST /api/auth/login` also works in the header until
+it expires. Every MCP call records the token's user as the actor in activity and
+in the request log.
 
 ## Hooks
 
@@ -184,9 +199,9 @@ The `x-xboct-client` header records the caller in activity. Use a short ASCII
 name such as `post-commit`; no token or secret belongs in the URL or payload.
 The endpoint is available only when the server binds a loopback address; on
 `0.0.0.0` and other non-loopback addresses it returns 404. In local mode it
-needs no token. With users configured it needs a session and write access to the
-project selected by `remote`; send the session token as `Authorization: Bearer`
-or `x-xboct-token` next to the `x-xboct-client` header.
+needs no token. With users configured it needs a session or machine token and
+write access to the project selected by `remote`; send it as
+`Authorization: Bearer` or `x-xboct-token` next to the `x-xboct-client` header.
 
 A post-commit hook can read the remote from git and pass a task number:
 

@@ -1,6 +1,7 @@
 use std::{fmt, net::IpAddr, path::Path, sync::Arc};
 
 use argon2::{Argon2, PasswordHash, PasswordHasher as _, PasswordVerifier};
+use axum::http::{HeaderMap, header};
 use chrono::Utc;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -13,8 +14,10 @@ use xboct_log_core::{
 
 pub const TOKEN_HEADER: &str = "x-xboct-token";
 pub const COOKIE_NAME: &str = "xboct_session";
+const MACHINE_TOKEN_PREFIX: &str = "xbl_pat_";
 
 const USERNAME_MAX_LENGTH: usize = 128;
+const TOKEN_NAME_MAX_LENGTH: usize = 128;
 const PASSWORD_MIN_LENGTH: usize = 12;
 const TOKEN_BYTES: usize = 32;
 
@@ -45,8 +48,105 @@ impl MissingEntity for GrantRef<'_> {
     const ENTITY: &'static str = "grant";
 }
 
+struct TokenRef<'a>(&'a str);
+
+impl fmt::Display for TokenRef<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl MissingEntity for TokenRef<'_> {
+    const ENTITY: &'static str = "token";
+}
+
 // NOTE: unknown users verify this hash so their work matches a wrong password.
 const DUMMY_PASSWORD: &str = "xboct-log dummy password";
+
+#[derive(Clone)]
+pub(crate) enum Credential {
+    Header(HeaderToken),
+    CookieSession(String),
+}
+
+impl Credential {
+    pub(crate) fn session_token(&self) -> Option<&str> {
+        match self {
+            Self::Header(HeaderToken::Session(token)) | Self::CookieSession(token) => Some(token),
+            Self::Header(HeaderToken::Machine(_)) => None,
+        }
+    }
+}
+
+impl fmt::Debug for Credential {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Header(token) => formatter.debug_tuple("Header").field(token).finish(),
+            Self::CookieSession(_) => formatter.write_str("CookieSession([redacted])"),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum HeaderToken {
+    Session(String),
+    Machine(String),
+}
+
+impl fmt::Debug for HeaderToken {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Session(_) => formatter.write_str("Session([redacted])"),
+            Self::Machine(_) => formatter.write_str("Machine([redacted])"),
+        }
+    }
+}
+
+pub(crate) fn parse_credential(headers: &HeaderMap) -> Option<Credential> {
+    if let Some(value) = headers
+        .get(TOKEN_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return Some(Credential::Header(header_token(value)));
+    }
+    if let Some(value) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(bearer_token)
+    {
+        return Some(Credential::Header(header_token(value)));
+    }
+    cookie_token(headers).map(Credential::CookieSession)
+}
+
+fn header_token(value: &str) -> HeaderToken {
+    if value.starts_with(MACHINE_TOKEN_PREFIX) {
+        HeaderToken::Machine(value.to_owned())
+    } else {
+        HeaderToken::Session(value.to_owned())
+    }
+}
+
+fn bearer_token(value: &str) -> Option<&str> {
+    let mut parts = value.split_whitespace();
+    let scheme = parts.next()?;
+    let token = parts.next()?;
+    (scheme.eq_ignore_ascii_case("Bearer") && parts.next().is_none()).then_some(token)
+}
+
+fn cookie_token(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|cookies| {
+            cookies.split(';').find_map(|cookie| {
+                let (name, value) = cookie.trim().split_once('=')?;
+                (name == COOKIE_NAME && !value.is_empty()).then(|| value.to_owned())
+            })
+        })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -76,6 +176,32 @@ pub struct UserAccount {
 pub struct UserProjectGrant {
     pub project_id: ProjectId,
     pub role: ProjectRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserToken {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+}
+
+pub struct IssuedUserToken {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub token: String,
+}
+
+impl fmt::Debug for IssuedUserToken {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("IssuedUserToken")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("created_at", &self.created_at)
+            .field("token", &"[redacted]")
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -466,7 +592,21 @@ impl AuthStore {
         ))
     }
 
-    pub async fn resolve_principal(&self, token: &str) -> Result<Option<Principal>> {
+    pub(crate) async fn resolve_credential(
+        &self,
+        credential: &Credential,
+    ) -> Result<Option<Principal>> {
+        match credential {
+            Credential::Header(HeaderToken::Session(token)) | Credential::CookieSession(token) => {
+                self.resolve_session(token).await
+            }
+            Credential::Header(HeaderToken::Machine(token)) => {
+                self.resolve_machine_token(token).await
+            }
+        }
+    }
+
+    async fn resolve_session(&self, token: &str) -> Result<Option<Principal>> {
         let token_hash = hex_digest(token.as_bytes());
         let Some((actor, expires_at)) = self.session_from_db(&token_hash).await? else {
             return Ok(None);
@@ -475,11 +615,105 @@ impl AuthStore {
             self.expire_session(&token_hash).await?;
             return Ok(None);
         }
+        self.principal_if_present(actor).await
+    }
+
+    async fn resolve_machine_token(&self, token: &str) -> Result<Option<Principal>> {
+        let token_hash = hex_digest(token.as_bytes());
+        let row: Option<(String, String)> = sqlx::query_as(
+            "SELECT users.id, users.username
+             FROM user_tokens JOIN users ON users.id = user_tokens.user_id
+             WHERE user_tokens.token_hash = ?",
+        )
+        .bind(&token_hash)
+        .fetch_optional(self.db.pool())
+        .await?;
+        let Some((id, name)) = row else {
+            return Ok(None);
+        };
+        self.principal_if_present(Actor::new(id, name)).await
+    }
+
+    async fn principal_if_present(&self, actor: Actor) -> Result<Option<Principal>> {
         match self.principal_for_actor(actor).await {
             Ok(principal) => Ok(Some(principal)),
             Err(error) if error.kind() == xboct_log_core::AppErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    pub async fn create_user_token(&self, username: &str, name: &str) -> Result<IssuedUserToken> {
+        let username = username.trim();
+        let name = validate_token_name(name)?;
+        let user_id: Option<String> =
+            sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+                .bind(username)
+                .fetch_optional(self.db.pool())
+                .await?;
+        let Some(user_id) = user_id else {
+            return Err(AppError::missing(&UserRef(username)));
+        };
+        let id = random_hex(TOKEN_BYTES)?;
+        let token = format!("{MACHINE_TOKEN_PREFIX}{}", random_hex(TOKEN_BYTES)?);
+        let token_hash = hex_digest(token.as_bytes());
+        let created_at = now_secs();
+        sqlx::query(
+            "INSERT INTO user_tokens (id, user_id, name, token_hash, created_at)
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(&user_id)
+        .bind(&name)
+        .bind(&token_hash)
+        .bind(created_at)
+        .execute(self.db.pool())
+        .await
+        .conflict_with(format!("token name already exists: {name}"))?;
+        Ok(IssuedUserToken {
+            id,
+            name,
+            created_at,
+            token,
+        })
+    }
+
+    pub async fn list_user_tokens(&self, username: &str) -> Result<Vec<UserToken>> {
+        let username = username.trim();
+        let user_id: Option<String> =
+            sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+                .bind(username)
+                .fetch_optional(self.db.pool())
+                .await?;
+        let Some(user_id) = user_id else {
+            return Err(AppError::missing(&UserRef(username)));
+        };
+        let rows: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT id, name, created_at FROM user_tokens
+             WHERE user_id = ? ORDER BY name COLLATE NOCASE, id",
+        )
+        .bind(&user_id)
+        .fetch_all(self.db.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, created_at)| UserToken {
+                id,
+                name,
+                created_at,
+            })
+            .collect())
+    }
+
+    pub async fn revoke_user_token(&self, token_id: &str) -> Result<()> {
+        let token_id = token_id.trim();
+        let result = sqlx::query("DELETE FROM user_tokens WHERE id = ?")
+            .bind(token_id)
+            .execute(self.db.pool())
+            .await?;
+        if result.rows_affected() == 0 {
+            return Err(AppError::missing(&TokenRef(token_id)));
+        }
+        Ok(())
     }
 
     pub async fn reset_password(&self, username: &str, password: &str) -> Result<()> {
@@ -497,6 +731,12 @@ impl AuthStore {
         }
         sqlx::query(
             "DELETE FROM auth_sessions WHERE user_id = (SELECT id FROM users WHERE username = ? COLLATE NOCASE)",
+        )
+        .bind(username.trim())
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM user_tokens WHERE user_id = (SELECT id FROM users WHERE username = ? COLLATE NOCASE)",
         )
         .bind(username.trim())
         .execute(&mut *tx)
@@ -648,7 +888,7 @@ impl AuthStore {
         Ok(token)
     }
 
-    pub async fn revoke_token(&self, token: &str) -> Result<()> {
+    pub async fn revoke_session(&self, token: &str) -> Result<()> {
         let token_hash = hex_digest(token.as_bytes());
         sqlx::query("DELETE FROM auth_sessions WHERE token_hash = ?")
             .bind(&token_hash)
@@ -686,6 +926,21 @@ fn validate_username(username: &str) -> Result<String> {
     if name.chars().any(|character| character.is_control()) {
         return Err(AppError::validation(
             "username contains a control character",
+        ));
+    }
+    Ok(name.to_owned())
+}
+
+fn validate_token_name(name: &str) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > TOKEN_NAME_MAX_LENGTH {
+        return Err(AppError::validation(format!(
+            "token name must be 1 to {TOKEN_NAME_MAX_LENGTH} characters"
+        )));
+    }
+    if name.chars().any(|character| character.is_control()) {
+        return Err(AppError::validation(
+            "token name contains a control character",
         ));
     }
     Ok(name.to_owned())
@@ -734,6 +989,14 @@ mod tests {
             Config::from_lookup(xboct_log_core::DataDir::new(".").unwrap(), |_| None).unwrap();
         config.session_ttl_secs = ttl_secs;
         config
+    }
+
+    fn session_credential(token: &str) -> Credential {
+        Credential::Header(HeaderToken::Session(token.to_owned()))
+    }
+
+    fn machine_credential(token: &str) -> Credential {
+        Credential::Header(HeaderToken::Machine(token.to_owned()))
     }
 
     fn attempt(username: &str, password: &str) -> LoginAttempt {
@@ -789,7 +1052,7 @@ mod tests {
         assert_ne!(token, "correct horse battery");
         assert_eq!(
             store
-                .resolve_principal(&token)
+                .resolve_credential(&session_credential(&token))
                 .await
                 .unwrap()
                 .map(|principal| principal.actor().clone()),
@@ -808,8 +1071,14 @@ mod tests {
             .unwrap();
         assert!(!stored[0].contains(&token));
 
-        store.revoke_token(&token).await.unwrap();
-        assert!(store.resolve_principal(&token).await.unwrap().is_none());
+        store.revoke_session(&token).await.unwrap();
+        assert!(
+            store
+                .resolve_credential(&session_credential(&token))
+                .await
+                .unwrap()
+                .is_none()
+        );
         store.close().await;
     }
 
@@ -823,7 +1092,13 @@ mod tests {
             .reset_password("bob", "second password")
             .await
             .unwrap();
-        assert!(store.resolve_principal(&token).await.unwrap().is_none());
+        assert!(
+            store
+                .resolve_credential(&session_credential(&token))
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
             store
                 .authenticate(attempt("Bob", "first password"))
@@ -860,7 +1135,13 @@ mod tests {
             .await
             .unwrap();
         let token = store.create_session(&actor).await.unwrap();
-        assert!(store.resolve_principal(&token).await.unwrap().is_none());
+        assert!(
+            store
+                .resolve_credential(&session_credential(&token))
+                .await
+                .unwrap()
+                .is_none()
+        );
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM auth_sessions")
             .fetch_one(store.db.pool())
             .await
@@ -1069,7 +1350,7 @@ mod tests {
         assert_eq!(primary.mode().await.unwrap(), AuthMode::Required);
         let token = external.create_session(&actor).await.unwrap();
         let principal = primary
-            .resolve_principal(&token)
+            .resolve_credential(&session_credential(&token))
             .await
             .unwrap()
             .expect("the session is visible");
@@ -1079,7 +1360,11 @@ mod tests {
             .put_project_grant("alice", "PROJ", ProjectRole::Write)
             .await
             .unwrap();
-        let principal = primary.resolve_principal(&token).await.unwrap().unwrap();
+        let principal = primary
+            .resolve_credential(&session_credential(&token))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(
             principal.projects().get(&ProjectId::new("proj")),
             Some(&ProjectRole::Write)
@@ -1089,16 +1374,174 @@ mod tests {
             .remove_project_grant("alice", "PROJ")
             .await
             .unwrap();
-        let principal = primary.resolve_principal(&token).await.unwrap().unwrap();
+        let principal = primary
+            .resolve_credential(&session_credential(&token))
+            .await
+            .unwrap()
+            .unwrap();
         assert!(principal.projects().is_empty());
 
         external
             .reset_password("alice", "another correct horse")
             .await
             .unwrap();
-        assert!(primary.resolve_principal(&token).await.unwrap().is_none());
+        assert!(
+            primary
+                .resolve_credential(&session_credential(&token))
+                .await
+                .unwrap()
+                .is_none()
+        );
 
         primary.close().await;
         external.close().await;
+    }
+
+    #[tokio::test]
+    async fn machine_tokens_are_hashed_named_listed_and_revoked() {
+        let store = store().await;
+        let actor = store
+            .create_user("alice", "correct horse battery")
+            .await
+            .unwrap();
+        let issued = store
+            .create_user_token("ALICE", "  CI agent  ")
+            .await
+            .unwrap();
+        assert!(issued.token.starts_with("xbl_pat_"), "{}", issued.token);
+        assert_eq!(issued.name, "CI agent");
+        assert_eq!(
+            store.list_user_tokens("alice").await.unwrap(),
+            vec![UserToken {
+                id: issued.id.clone(),
+                name: "CI agent".to_owned(),
+                created_at: issued.created_at,
+            }]
+        );
+
+        let stored: Vec<String> = sqlx::query_scalar("SELECT token_hash FROM user_tokens")
+            .fetch_all(store.db.pool())
+            .await
+            .unwrap();
+        assert_eq!(stored.len(), 1);
+        assert!(!stored[0].contains(&issued.token));
+        assert_eq!(
+            store
+                .resolve_credential(&machine_credential(&issued.token))
+                .await
+                .unwrap()
+                .map(|principal| principal.actor().clone()),
+            Some(actor)
+        );
+
+        let conflict = store
+            .create_user_token("alice", "CI agent")
+            .await
+            .unwrap_err();
+        assert_eq!(conflict.kind(), xboct_log_core::AppErrorKind::Conflict);
+
+        let second = store.create_user_token("alice", "laptop").await.unwrap();
+        assert_eq!(store.list_user_tokens("alice").await.unwrap().len(), 2);
+        store.revoke_user_token(&second.id).await.unwrap();
+        assert!(
+            store
+                .resolve_credential(&machine_credential(&second.token))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            store
+                .resolve_credential(&machine_credential(&issued.token))
+                .await
+                .unwrap()
+                .is_some()
+        );
+        let error = store.revoke_user_token(&second.id).await.unwrap_err();
+        assert_eq!(error.kind(), xboct_log_core::AppErrorKind::NotFound);
+        let error = store.create_user_token("missing", "CI").await.unwrap_err();
+        assert_eq!(error.kind(), xboct_log_core::AppErrorKind::NotFound);
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn reset_password_revokes_machine_tokens_and_sessions() {
+        let store = store().await;
+        let actor = store
+            .create_user("bob", "correct horse battery")
+            .await
+            .unwrap();
+        let issued = store.create_user_token("bob", "agent").await.unwrap();
+        let session = store.create_session(&actor).await.unwrap();
+
+        store
+            .reset_password("bob", "another correct horse")
+            .await
+            .unwrap();
+
+        assert!(
+            store
+                .resolve_credential(&session_credential(&session))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            store
+                .resolve_credential(&machine_credential(&issued.token))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(store.list_user_tokens("bob").await.unwrap().is_empty());
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn machine_token_rights_follow_current_project_grants() {
+        let store = store().await;
+        store
+            .create_user("carol", "correct horse battery")
+            .await
+            .unwrap();
+        let issued = store.create_user_token("carol", "agent").await.unwrap();
+        let credential = machine_credential(&issued.token);
+
+        store
+            .put_project_grant("carol", "PROJ", ProjectRole::Read)
+            .await
+            .unwrap();
+        let principal = store
+            .resolve_credential(&credential)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            principal.projects().get(&ProjectId::new("proj")),
+            Some(&ProjectRole::Read)
+        );
+
+        store
+            .put_project_grant("carol", "PROJ", ProjectRole::Write)
+            .await
+            .unwrap();
+        let principal = store
+            .resolve_credential(&credential)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            principal.projects().get(&ProjectId::new("proj")),
+            Some(&ProjectRole::Write)
+        );
+
+        store.remove_project_grant("carol", "PROJ").await.unwrap();
+        let principal = store
+            .resolve_credential(&credential)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(principal.projects().is_empty());
+        store.close().await;
     }
 }

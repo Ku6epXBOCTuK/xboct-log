@@ -136,7 +136,7 @@ pub fn document() -> Value {
                 "bearerToken": {
                     "type": "http",
                     "scheme": "bearer",
-                    "description": "The token from POST /api/auth/login, also accepted in x-xboct-token",
+                    "description": "A session token from POST /api/auth/login or a named machine token from 'user token create'; also accepted in x-xboct-token",
                 },
             },
             "schemas": Value::Object(schemas),

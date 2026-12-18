@@ -112,6 +112,33 @@ pub async fn run(options: User) -> Result<(), String> {
                 Err(error) => Err(error.message().to_owned()),
             }
         }
+        UserAction::TokenCreate { username, name } => {
+            match store.create_user_token(&username, &name).await {
+                Ok(issued) => {
+                    println!("created token {} named {}", issued.id, issued.name);
+                    println!("{}", issued.token);
+                    println!("store the token now; it will not be shown again");
+                    Ok(())
+                }
+                Err(error) => Err(error.message().to_owned()),
+            }
+        }
+        UserAction::TokenList { username } => match store.list_user_tokens(&username).await {
+            Ok(tokens) => {
+                for token in tokens {
+                    println!("{} {} {}", token.id, token.name, token.created_at);
+                }
+                Ok(())
+            }
+            Err(error) => Err(error.message().to_owned()),
+        },
+        UserAction::TokenRevoke { token_id } => match store.revoke_user_token(&token_id).await {
+            Ok(()) => {
+                println!("revoked token {token_id}");
+                Ok(())
+            }
+            Err(error) => Err(error.message().to_owned()),
+        },
     };
     store.close().await;
     result

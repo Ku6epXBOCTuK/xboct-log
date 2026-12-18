@@ -52,6 +52,16 @@ pub enum UserAction {
         username: String,
         role: InstanceRole,
     },
+    TokenCreate {
+        username: String,
+        name: String,
+    },
+    TokenList {
+        username: String,
+    },
+    TokenRevoke {
+        token_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

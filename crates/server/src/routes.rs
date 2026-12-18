@@ -22,13 +22,13 @@ use xboct_log_core::{
 };
 use xboct_log_ops::{operation_schema, schema_of};
 
-use crate::auth::{AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt};
+use crate::auth::{
+    AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt, parse_credential,
+};
 use crate::contract::{
     AuthState, Health, LoginInput, LoginOutput, LogoutOutput, Session, SessionSlot,
 };
-use crate::{
-    AppState, McpService, error_response, ok_response, parse_body, request_ctx, request_token,
-};
+use crate::{AppState, McpService, error_response, ok_response, parse_body, request_ctx};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RouteAccess {
@@ -325,8 +325,11 @@ async fn login(
         }
         Err(error) => return error_response(&error),
     };
-    if let Some(previous) = request_token(&headers)
-        && let Err(error) = state.auth.revoke_token(&previous).await
+    let previous = parse_credential(&headers);
+    if let Some(previous) = previous
+        .as_ref()
+        .and_then(|credential| credential.session_token())
+        && let Err(error) = state.auth.revoke_session(previous).await
     {
         return error_response(&error);
     }
@@ -349,8 +352,11 @@ async fn login(
 }
 
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Some(token) = request_token(&headers)
-        && let Err(error) = state.auth.revoke_token(&token).await
+    let credentials = parse_credential(&headers);
+    if let Some(token) = credentials
+        .as_ref()
+        .and_then(|credential| credential.session_token())
+        && let Err(error) = state.auth.revoke_session(token).await
     {
         return error_response(&error);
     }
@@ -445,7 +451,7 @@ async fn events(
 ) -> Response {
     let events = state.events.clone();
     let store = state.auth.clone();
-    let token = request_token(&headers);
+    let credential = parse_credential(&headers);
     let restricted = !access.is_admin();
     let mut changes = events.subscribe();
     let mut resets = events.subscribe_reset();
@@ -462,9 +468,9 @@ async fn events(
                         Err(_) => break,
                     };
                     if mode == AuthMode::Required {
-                        let valid = match &token {
+                        let valid = match &credential {
                             Some(value) => store
-                                .resolve_principal(value)
+                                .resolve_credential(value)
                                 .await
                                 .is_ok_and(|principal| principal.is_some()),
                             None => false,

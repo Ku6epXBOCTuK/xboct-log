@@ -1,6 +1,6 @@
 use super::*;
 
-const USAGE: &str = "usage: xboct-log user list|add <name> [--admin]|reset <name>|promote <name>|demote <name>|grant <name> <project_id> <read|write>|revoke <name> <project_id> [--data <dir>]";
+const USAGE: &str = "usage: xboct-log user list|add <name> [--admin]|reset <name>|promote <name>|demote <name>|grant <name> <project_id> <read|write>|revoke <name> <project_id>|token create <name> --name <label>|token list <name>|token revoke <token_id> [--data <dir>]";
 
 pub(super) fn parse_user(
     args: &[String],
@@ -86,6 +86,57 @@ pub(super) fn parse_user(
                     project_id: project.clone(),
                 });
                 index += 2;
+            }
+            "token" => {
+                let action_name = args
+                    .get(index + 1)
+                    .filter(|value| !value.starts_with('-'))
+                    .ok_or_else(|| format!("token needs create, list or revoke\n{USAGE}"))?;
+                let target = args
+                    .get(index + 2)
+                    .filter(|value| !value.starts_with('-'))
+                    .ok_or_else(|| format!("token {action_name} needs an argument\n{USAGE}"))?;
+                match action_name.as_str() {
+                    "create" => {
+                        let flag = args
+                            .get(index + 3)
+                            .ok_or_else(|| format!("token create needs --name <label>\n{USAGE}"))?;
+                        let (name, consumed) = if flag == "--name" {
+                            let name = args
+                                .get(index + 4)
+                                .filter(|value| !value.is_empty())
+                                .ok_or_else(|| format!("--name needs a label\n{USAGE}"))?;
+                            (name.clone(), 4)
+                        } else if let Some(name) = flag.strip_prefix("--name=") {
+                            if name.is_empty() {
+                                return Err(format!("--name needs a label\n{USAGE}"));
+                            }
+                            (name.to_owned(), 3)
+                        } else {
+                            return Err(format!("token create needs --name <label>\n{USAGE}"));
+                        };
+                        action = Some(UserAction::TokenCreate {
+                            username: target.clone(),
+                            name,
+                        });
+                        index += consumed;
+                    }
+                    "list" => {
+                        action = Some(UserAction::TokenList {
+                            username: target.clone(),
+                        });
+                        index += 2;
+                    }
+                    "revoke" => {
+                        action = Some(UserAction::TokenRevoke {
+                            token_id: target.clone(),
+                        });
+                        index += 2;
+                    }
+                    _ => {
+                        return Err(format!("token needs create, list or revoke\n{USAGE}"));
+                    }
+                }
             }
             "--data" => {
                 data = Some(PathBuf::from(value_after(args, &mut index, "--data")?));
@@ -202,5 +253,64 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("role must be read or write"), "{error}");
+    }
+
+    #[test]
+    fn parses_token_commands() {
+        let invocation = parse_user(
+            &strings(&[
+                "user", "token", "create", "alice", "--name", "CI agent", "--data", "C:/data",
+            ]),
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            invocation,
+            Invocation::User(User {
+                action: UserAction::TokenCreate {
+                    username: "alice".to_string(),
+                    name: "CI agent".to_string(),
+                },
+                data: PathBuf::from("C:/data"),
+            })
+        );
+        let invocation = parse_user(
+            &strings(&["user", "token", "list", "alice", "--data", "C:/data"]),
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            invocation,
+            Invocation::User(User {
+                action: UserAction::TokenList {
+                    username: "alice".to_string(),
+                },
+                data: PathBuf::from("C:/data"),
+            })
+        );
+        let invocation = parse_user(
+            &strings(&["user", "token", "revoke", "abc123", "--data", "C:/data"]),
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            invocation,
+            Invocation::User(User {
+                action: UserAction::TokenRevoke {
+                    token_id: "abc123".to_string(),
+                },
+                data: PathBuf::from("C:/data"),
+            })
+        );
+        let error = parse_user(
+            &strings(&["user", "token", "create", "alice", "--data", "C:/data"]),
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(error.contains("--name <label>"), "{error}");
     }
 }
