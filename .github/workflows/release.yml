@@ -15,7 +15,7 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release-notes:
@@ -47,9 +47,14 @@ jobs:
           path: release-notes.md
           if-no-files-found: error
 
-  release:
-    needs: release-notes
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  build-windows:
+    needs: [release-notes, checks]
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -68,26 +73,10 @@ jobs:
           node-version: 26
           cache: pnpm
 
-      - name: Resolve version
-        id: version
-        shell: pwsh
-        run: |
-          $raw = if ("${{ inputs.version }}") { "${{ inputs.version }}" } else { "${{ github.ref_name }}" }
-          $version = $raw -replace '^v', ''
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "cannot resolve a version from '$raw'" }
-          $app = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($app -ne $version) { throw "package.json has $app, expected $version" }
-          $ext = (Get-Content vscode-extension/package.json -Raw | ConvertFrom-Json).version
-          if ($ext -ne $version) { throw "vscode-extension/package.json has $ext, expected $version" }
-          $cargo = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"$').Groups[1].Value
-          if ($cargo -ne $version) { throw "Cargo.toml has $cargo, expected $version" }
-          "version=$version" >> $env:GITHUB_OUTPUT
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Setup Rust
-        shell: pwsh
         run: |
           rustup show
           cargo --version
@@ -97,25 +86,21 @@ jobs:
         with:
           workspaces: "."
 
-      - name: Install just
-        uses: taiki-e/install-action@just
-
-      - name: Checks
-        run: pnpm run check:all
+      - name: Resolve version
+        id: version
+        run: node scripts/version.mjs "${{ inputs.version || github.ref_name }}"
 
       - name: Build static SPA
         run: pnpm build
 
       - name: Build binary
-        run: cargo build --release --locked -p xboct-log-cli
+        run: cargo build --release --locked -p xboct-log-cli --target x86_64-pc-windows-msvc
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
 
       - name: Package Windows bundle and installer
-        run:
-          pwsh -File scripts/package-win.ps1 -Version ${{
-          steps.version.outputs.version }} -SkipBuild -Installer
+        run: node scripts/package.mjs --target win-x64 --version ${{ steps.version.outputs.version }} --skip-build --installer
 
       - name: Build clipboard helper
         run: cargo build --release --locked -p xboct-log-clipboard
@@ -134,18 +119,136 @@ jobs:
           npm --prefix vscode-extension install --no-audit --no-fund --no-package-lock
           pnpm build:ext --out dist/xboct-log-vscode-${{ steps.version.outputs.version }}.vsix
 
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          if-no-files-found: error
+          path: |
+            dist/xboct-log-${{ steps.version.outputs.version }}-win-x64.zip
+            dist/xboct-log-${{ steps.version.outputs.version }}-win-x64-setup.exe
+            dist/xboct-log-vscode-${{ steps.version.outputs.version }}.vsix
+
+  build-linux:
+    needs: [release-notes, checks]
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref:
+            ${{ inputs.version && format('v{0}', inputs.version) || github.ref
+            }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Rust
+        run: |
+          rustup show
+          cargo --version
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools file binutils
+
+      - name: Add musl target
+        run: rustup target add x86_64-unknown-linux-musl
+
+      - name: Resolve version
+        id: version
+        run: node scripts/version.mjs "${{ inputs.version || github.ref_name }}"
+
+      - name: Check installer syntax
+        run: bash -n deploy/install.sh
+
+      - name: Build static SPA
+        run: pnpm build
+
+      - name: Build static Linux binary
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: cargo build --release --locked -p xboct-log-cli --target x86_64-unknown-linux-musl
+
+      - name: Package Linux archive
+        run: node scripts/package.mjs --target linux-x64 --version ${{ steps.version.outputs.version }} --skip-build
+
+      - name: Smoke test packaged Linux archive
+        run: node scripts/smoke-package.mjs --archive dist/xboct-log-${{ steps.version.outputs.version }}-linux-x64.tar.gz --target linux-x64 --version ${{ steps.version.outputs.version }}
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          if-no-files-found: error
+          path: |
+            dist/xboct-log-${{ steps.version.outputs.version }}-linux-x64.tar.gz
+            dist/install-linux.sh
+
+  publish:
+    needs: [release-notes, build-windows, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
       - name: Download release notes
         uses: actions/download-artifact@v8
         with:
           name: release-notes
           path: .
 
-      - name: Create GitHub Release
-        shell: pwsh
-        run: |
-          $version = "${{ steps.version.outputs.version }}"
-          $files = Get-ChildItem dist -File | Where-Object { $_.Name -like "*$version*" } | Select-Object -ExpandProperty FullName
-          if (-not $files) { throw "no release artifacts in dist" }
-          gh release create "v$version" --title "Xboct Log $version" --notes-file release-notes.md @files
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: dist
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: dist
+
+      - name: Create checksums and GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build-windows.outputs.version }}
+        run: |
+          set -euo pipefail
+          files=(
+            "xboct-log-${VERSION}-win-x64.zip"
+            "xboct-log-${VERSION}-win-x64-setup.exe"
+            "xboct-log-vscode-${VERSION}.vsix"
+            "xboct-log-${VERSION}-linux-x64.tar.gz"
+            "install-linux.sh"
+          )
+          for file in "${files[@]}"; do
+            test -f "dist/$file" || { echo "missing release artifact: $file"; exit 1; }
+          done
+          (cd dist && sha256sum "${files[@]}" > SHA256SUMS)
+          args=()
+          for file in "${files[@]}"; do
+            args+=("dist/$file")
+          done
+          args+=("dist/SHA256SUMS")
+          gh release create "v${VERSION}" --title "Xboct Log ${VERSION}" --notes-file release-notes.md "${args[@]}"

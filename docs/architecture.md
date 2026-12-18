@@ -46,6 +46,14 @@ generated Rust output. Tool counts, test scenarios and work status live in
   root; `Config` carries it and ignores path variables outside it. The SPA is
   not embedded: the server loads `<exe_dir>/web`, checks `xboct-log-web.json`
   for its app name and version at startup, and serves it with SPA fallback.
+- A release artifact is an immutable application directory: the binary, `web`
+  and deploy templates for one version. The Linux installer keeps versioned
+  directories under `/opt/xboct-log/releases`, switches one `current` symlink
+  and keeps mutable data outside under `/var/lib/xboct-log`; upgrades snapshot
+  that data and roll back the link and snapshot when health fails. CI is the
+  only release publisher. The server writes each log event to the log file and
+  stderr, so systemd journald and the file receive the same stream. A public
+  origin or non-loopback bind requires a configured administrator account.
 - OAuth state in `auth.db` belongs to the server's auth module. One public
   origin is built at startup from `XBOCT_LOG_PUBLIC_URL` or the loopback bind
   address; it drives OAuth metadata, token audiences and the MCP host check.

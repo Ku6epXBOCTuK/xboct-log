@@ -8,7 +8,7 @@ mod user;
 
 use std::{
     fs,
-    io::{IsTerminal, Write},
+    io::{self, Write},
     net::SocketAddr,
     path::{Path, PathBuf},
     process::{ExitCode, Stdio},
@@ -17,10 +17,10 @@ use std::{
 };
 
 use chrono::{Local, SecondsFormat, Utc};
-use tracing::{Event, Subscriber};
+use tracing::{Event, Subscriber, info};
 use tracing_subscriber::{
     Layer,
-    fmt::{FmtContext, FormatEvent, FormatFields, format::Writer},
+    fmt::{FmtContext, FormatEvent, FormatFields, MakeWriter, format::Writer},
     layer::SubscriberExt,
     registry::LookupSpan,
     util::SubscriberInitExt,
@@ -80,6 +80,17 @@ async fn run(options: Options) -> Result<(), String> {
     let log_file = data.log_file();
     let instance_id = instance::InstanceId::read_or_create(&data)?;
 
+    for dir in [
+        data.root().to_path_buf(),
+        data.logs(),
+        data.media(),
+        data.backups(),
+    ] {
+        fs::create_dir_all(&dir)
+            .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+    }
+    install_tracing(&log_file);
+
     if let Some(running) = health::check(options.port).await {
         match running.instance_id {
             Some(running_id) if running_id == instance_id => {}
@@ -97,31 +108,19 @@ async fn run(options: Options) -> Result<(), String> {
             }
         }
         let url = format!("http://{}:{}/", options.host, options.port);
-        log_line(&log_file, &format!("already running at {url}"));
+        info!("already running at {url}");
         if options.open {
             open_browser(&url);
         }
         return Ok(());
     }
 
-    for dir in [
-        data.root().to_path_buf(),
-        data.logs(),
-        data.media(),
-        data.backups(),
-    ] {
-        fs::create_dir_all(&dir)
-            .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
-    }
-
     if let Some(previous) = instance::Instance::read(&instance_file)
         && previous.pid != std::process::id()
     {
-        log_line(&log_file, &format!("stale instance {}", previous.pid));
+        info!("stale instance {}", previous.pid);
     }
     instance::Instance::remove(&instance_file);
-
-    install_tracing(&log_file);
 
     let config = Config::from_env(data.clone()).map_err(|error| error.to_string())?;
     let explicit_origin = config
@@ -146,10 +145,17 @@ async fn run(options: Options) -> Result<(), String> {
         .admin_count()
         .await
         .map_err(|error| error.to_string())?;
-    if !is_loopback_host(&options.host) && (auth_mode == AuthMode::Local || admin_count == 0) {
+    if requires_administrator(&options.host, explicit_origin.as_ref())
+        && (auth_mode == AuthMode::Local || admin_count == 0)
+    {
+        let exposure = if is_loopback_host(&options.host) {
+            "XBOCT_LOG_PUBLIC_URL needs at least one administrator".to_owned()
+        } else {
+            format!("--host {} needs at least one administrator", options.host)
+        };
         return Err(format!(
-            "--host {} needs at least one administrator; create one with '{} user add <name> --admin' before binding to a non-loopback address",
-            options.host, APP_NAME
+            "{exposure}; create one with '{} user add <name> --admin' before serving a public origin or binding to a non-loopback address",
+            APP_NAME
         ));
     }
     let listener = match tokio::net::TcpListener::bind((options.host.as_str(), options.port)).await
@@ -223,26 +229,19 @@ async fn run(options: Options) -> Result<(), String> {
     }
     .write(&instance_file)
     .map_err(|error| format!("cannot write {}: {error}", instance_file.display()))?;
-    log_line(
-        &log_file,
-        &format!("listening on {url} (data: {})", data.root().display()),
-    );
-    log_line(
-        &log_file,
-        &format!("oauth issuer: {}", oauth.origin.as_str()),
-    );
+    info!("listening on {url} (data: {})", data.root().display());
+    info!("oauth issuer: {}", oauth.origin.as_str());
     if options.open {
         open_browser(&url);
     }
 
-    let shutdown_log = log_file.clone();
     axum::serve(
         listener,
         app(state, hook_enabled).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
         let signal = wait_for_signal().await;
-        log_line(&shutdown_log, &format!("stopping on {signal}"));
+        info!("stopping on {signal}");
         tokio::spawn(async {
             tokio::time::sleep(FORCED_EXIT).await;
             std::process::exit(0);
@@ -260,6 +259,10 @@ async fn run(options: Options) -> Result<(), String> {
 
 fn is_loopback_host(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]") || host.starts_with("127.")
+}
+
+fn requires_administrator(host: &str, origin: Option<&PublicOrigin>) -> bool {
+    !is_loopback_host(host) || origin.is_some_and(|origin| !origin.is_loopback())
 }
 
 fn web_dir() -> Result<PathBuf, String> {
@@ -290,7 +293,7 @@ fn install_tracing(log_file: &Path) {
             tracing_subscriber::fmt::layer()
                 .event_format(NodeLine)
                 .with_ansi(false)
-                .with_writer(move || LogFile { path: path.clone() })
+                .with_writer(LogMakeWriter { path })
                 .with_filter(tracing_subscriber::filter::LevelFilter::INFO),
         )
         .init();
@@ -316,40 +319,44 @@ where
     }
 }
 
-struct LogFile {
+struct LogMakeWriter {
     path: PathBuf,
 }
 
-impl Write for LogFile {
-    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
-        let mut file = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
-        file.write_all(buffer)?;
-        Ok(buffer.len())
-    }
+impl<'a> MakeWriter<'a> for LogMakeWriter {
+    type Writer = LogWriter;
 
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
+    fn make_writer(&'a self) -> Self::Writer {
+        LogWriter {
+            path: self.path.clone(),
+        }
     }
 }
 
-fn log_line(path: &Path, line: &str) {
-    let stamped = format!(
-        "{} {line}",
-        Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
-    );
-    let written = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .and_then(|mut file| file.write_all(format!("{stamped}\n").as_bytes()));
-    if written.is_err() {
-        eprintln!("{stamped}");
+struct LogWriter {
+    path: PathBuf,
+}
+
+impl Write for LogWriter {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let console = io::stderr().write_all(buffer);
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+            .and_then(|mut file| file.write_all(buffer));
+        if let Err(error) = file {
+            let _ = writeln!(
+                io::stderr(),
+                "{APP_NAME}: cannot write {}: {error}",
+                self.path.display()
+            );
+        }
+        console.map(|()| buffer.len())
     }
-    if std::io::stdout().is_terminal() {
-        println!("{line}");
+
+    fn flush(&mut self) -> io::Result<()> {
+        io::stderr().flush()
     }
 }
 
@@ -413,7 +420,7 @@ async fn wait_for_signal() -> &'static str {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{hook_enabled, web_dir_for};
+    use super::{hook_enabled, requires_administrator, web_dir_for};
 
     #[test]
     fn resolves_the_spa_folder_next_to_the_executable() {
@@ -435,5 +442,17 @@ mod tests {
         for host in ["0.0.0.0", "192.168.1.2", "example.local"] {
             assert!(!hook_enabled(host), "{host}");
         }
+    }
+
+    #[test]
+    fn requires_an_administrator_on_public_origins_and_non_loopback_hosts() {
+        let public =
+            xboct_log_server::oauth::PublicOrigin::parse("https://tracker.example").unwrap();
+        let local = xboct_log_server::oauth::PublicOrigin::parse("http://127.0.0.1:45881").unwrap();
+
+        assert!(!requires_administrator("127.0.0.1", None));
+        assert!(!requires_administrator("127.0.0.1", Some(&local)));
+        assert!(requires_administrator("127.0.0.1", Some(&public)));
+        assert!(requires_administrator("0.0.0.0", None));
     }
 }

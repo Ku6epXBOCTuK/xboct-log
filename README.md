@@ -10,6 +10,12 @@ A local-first task backlog: projects and tasks in one SQLite file.
   the `%LOCALAPPDATA%\Xboct Log` folder.
 - **Windows portable zip**: unpack it and run `xboct-log-portable.cmd`. Data
   stays in `data` next to the launcher.
+- **Linux VPS**: unpack `xboct-log-<version>-linux-x64.tar.gz` and run
+  `sudo ./install.sh install --version <version> --domain <host> --admin <name>`.
+  The script installs the static binary, systemd unit, data folder outside the
+  application and optional Caddy or nginx configuration. It needs no Node.js.
+  See [deploy/README.md](./deploy/README.md) for install, HTTPS, MCP and
+  upgrade.
 
 An instance is a port plus a data folder. Both are required, and there are no
 defaults. A server stops when another instance with a different `instanceId`
@@ -205,7 +211,9 @@ Create a machine token with
 value in the environment variable, not in a tracked file. The token is shown
 once. A session token from `POST /api/auth/login` also works in the header until
 it expires. Every MCP call records the token's user as the actor in activity and
-in the request log.
+in the request log. A remote client with a static token header must set
+`"oauth": false`; see [deploy/README.md](./deploy/README.md) for the full client
+example.
 
 ## Hooks
 

@@ -74,13 +74,11 @@ expectExcludes("vite.config.ts", '"45883"');
 expectIncludes("scripts/e2e/ui-server.mjs", "product.config.json");
 expectExcludes("scripts/e2e/ui-server.mjs", "?? 5173");
 
-expectIncludes("scripts/package-win.ps1", "product.config.json");
-expectIncludes(
-	"scripts/package-win.ps1",
-	"scripts\\product-config\\generate.mjs",
-);
-expectExcludes("scripts/package-win.ps1", "--port 45881");
-expectExcludes("scripts/package-win.ps1", "port 45881");
+expectIncludes("scripts/package.mjs", "product.config.json");
+expectIncludes("scripts/package.mjs", "product-config");
+expectIncludes("scripts/package.mjs", "generate.mjs");
+expectExcludes("scripts/package.mjs", "--port 45881");
+expectExcludes("scripts/package.mjs", "port 45881");
 
 expectIncludes(
 	"installer/xboct-log.iss",
