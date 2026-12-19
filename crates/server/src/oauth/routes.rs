@@ -12,11 +12,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tower_http::cors::{Any, CorsLayer};
 use url::Url;
-use xboct_log_core::{Access, AppError};
+use xboct_log_core::AppError;
 
 use crate::{
     AppState,
-    auth::{AuthMode, parse_credential},
+    auth::{AuthContext, AuthMode, parse_credential},
     contract::{
         OAuthConnectedApp, OAuthConsent, OAuthConsentDecisionInput, OAuthConsentInput,
         OAuthConsentResult, OAuthGrantRevokeInput, OAuthGrants, OAuthRevokeGrantResult,
@@ -387,14 +387,14 @@ async fn authorize(State(state): State<AppState>, headers: HeaderMap, uri: Uri) 
         );
     }
     let credential = parse_credential(&headers);
-    let principal = match &credential {
+    let credential = match &credential {
         Some(credential) => match state.auth.resolve_credential(credential).await {
             Ok(principal) => principal,
             Err(error) => return error_response(&error),
         },
         None => None,
     };
-    let Some(principal) = principal else {
+    let Some(credential) = credential else {
         let next = uri
             .path_and_query()
             .map(|value| value.as_str())
@@ -410,7 +410,7 @@ async fn authorize(State(state): State<AppState>, headers: HeaderMap, uri: Uri) 
     let request_id = match store::insert_request(
         &state.auth,
         store::NewRequest {
-            user_id: &principal.actor().id,
+            user_id: &credential.principal().actor().id,
             client: &client,
             redirect_uri: &redirect_uri,
             scope: MCP_SCOPE,
@@ -606,16 +606,15 @@ fn verify_same_origin(headers: &HeaderMap, origin: &str) -> Result<(), AppError>
     Ok(())
 }
 
-fn actor_id(access: &Access) -> Result<String, AppError> {
-    access
-        .actor()
-        .map(|actor| actor.id.clone())
+fn actor_id(auth: &AuthContext) -> Result<String, AppError> {
+    auth.principal()
+        .map(|principal| principal.actor().id.clone())
         .ok_or_else(|| AppError::unauthorized("sign in required"))
 }
 
 pub(crate) async fn consent(
     State(state): State<AppState>,
-    Extension(access): Extension<Access>,
+    Extension(auth): Extension<AuthContext>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -626,7 +625,7 @@ pub(crate) async fn consent(
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let user_id = match actor_id(&access) {
+    let user_id = match actor_id(&auth) {
         Ok(user_id) => user_id,
         Err(error) => return error_response(&error),
     };
@@ -659,7 +658,7 @@ pub(crate) async fn consent(
 
 pub(crate) async fn decision(
     State(state): State<AppState>,
-    Extension(access): Extension<Access>,
+    Extension(auth): Extension<AuthContext>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -670,7 +669,7 @@ pub(crate) async fn decision(
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let user_id = match actor_id(&access) {
+    let user_id = match actor_id(&auth) {
         Ok(user_id) => user_id,
         Err(error) => return error_response(&error),
     };
@@ -713,9 +712,9 @@ pub(crate) async fn decision(
 
 pub(crate) async fn grants(
     State(state): State<AppState>,
-    Extension(access): Extension<Access>,
+    Extension(auth): Extension<AuthContext>,
 ) -> Response {
-    let user_id = match actor_id(&access) {
+    let user_id = match actor_id(&auth) {
         Ok(user_id) => user_id,
         Err(error) => return error_response(&error),
     };
@@ -742,7 +741,7 @@ pub(crate) async fn grants(
 
 pub(crate) async fn revoke_grants(
     State(state): State<AppState>,
-    Extension(access): Extension<Access>,
+    Extension(auth): Extension<AuthContext>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -753,7 +752,7 @@ pub(crate) async fn revoke_grants(
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let user_id = match actor_id(&access) {
+    let user_id = match actor_id(&auth) {
         Ok(user_id) => user_id,
         Err(error) => return error_response(&error),
     };

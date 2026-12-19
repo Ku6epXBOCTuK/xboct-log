@@ -100,9 +100,13 @@ fn ops_router() -> Router<AppState> {
             &path,
             post(
                 move |State(state): State<AppState>,
-                      Extension(access): Extension<Access>,
+                      Extension(auth): Extension<AuthContext>,
                       headers: HeaderMap,
                       body: Bytes| async move {
+                    let access = match auth.access() {
+                        Ok(access) => access,
+                        Err(error) => return error_response(&error),
+                    };
                     op_endpoint(&state, &headers, access, &body, name).await
                 },
             ),
@@ -183,10 +187,10 @@ async fn load_auth_context(
         Ok(mode) => mode,
         Err(error) => return error_response(&error),
     };
-    let principal = if mode == AuthMode::Required {
+    let credential = if mode == AuthMode::Required {
         match parse_credential(request.headers()) {
             Some(credential) => match auth.resolve_credential(&credential).await {
-                Ok(principal) => principal,
+                Ok(credential) => credential,
                 Err(error) => return error_response(&error),
             },
             None => None,
@@ -196,7 +200,7 @@ async fn load_auth_context(
     };
     let context = match mode {
         AuthMode::Local => AuthContext::Local,
-        AuthMode::Required => AuthContext::Required { principal },
+        AuthMode::Required => AuthContext::Required { credential },
     };
     request.extensions_mut().insert(context);
     next.run(request).await
@@ -211,20 +215,22 @@ async fn require_api_session(
         Ok(mode) => mode,
         Err(error) => return error_response(&error),
     };
-    let access = match mode {
-        AuthMode::Local => Access::local(),
+    let context = match mode {
+        AuthMode::Local => AuthContext::Local,
         AuthMode::Required => {
             let Some(credential) = parse_credential(request.headers()) else {
                 return error_response(&AppError::unauthorized("sign in required"));
             };
             match auth.resolve_credential(&credential).await {
-                Ok(Some(principal)) => Access::user(principal),
+                Ok(Some(credential)) => AuthContext::Required {
+                    credential: Some(credential),
+                },
                 Ok(None) => return error_response(&AppError::unauthorized("sign in required")),
                 Err(error) => return error_response(&error),
             }
         }
     };
-    request.extensions_mut().insert(access);
+    request.extensions_mut().insert(context);
     next.run(request).await
 }
 

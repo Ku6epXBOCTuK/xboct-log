@@ -4,7 +4,7 @@ use argon2::{Argon2, PasswordHash, PasswordHasher as _, PasswordVerifier};
 use axum::http::{HeaderMap, header};
 use chrono::Utc;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use xboct_log_core::{
@@ -63,6 +63,58 @@ impl MissingEntity for TokenRef<'_> {
 // NOTE: unknown users verify this hash so their work matches a wrong password.
 const DUMMY_PASSWORD: &str = "xboct-log dummy password";
 
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(transparent)]
+pub struct SessionId(String);
+
+impl SessionId {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn generate() -> Result<Self> {
+        Ok(Self(random_hex(TOKEN_BYTES)?))
+    }
+}
+
+impl fmt::Display for SessionId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl MissingEntity for SessionId {
+    const ENTITY: &'static str = "session";
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct SessionSummary {
+    pub id: SessionId,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+pub struct IssuedSession {
+    pub session: SessionSummary,
+    pub token: String,
+}
+
+impl fmt::Debug for IssuedSession {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("IssuedSession")
+            .field("session", &self.session)
+            .field("token", &"[redacted]")
+            .finish()
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum Credential {
     TokenHeader(String),
@@ -71,12 +123,6 @@ pub(crate) enum Credential {
 }
 
 impl Credential {
-    pub(crate) fn raw_token(&self) -> &str {
-        match self {
-            Self::TokenHeader(token) | Self::Bearer(token) | Self::CookieSession(token) => token,
-        }
-    }
-
     pub(crate) fn is_cookie(&self) -> bool {
         matches!(self, Self::CookieSession(_))
     }
@@ -112,16 +158,42 @@ pub(crate) fn parse_credential(headers: &HeaderMap) -> Option<Credential> {
 }
 
 #[derive(Clone)]
+pub(crate) struct AuthenticatedSession {
+    id: SessionId,
+    principal: Principal,
+}
+
+impl AuthenticatedSession {
+    fn id(&self) -> &SessionId {
+        &self.id
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum ApiCredential {
+    Session(AuthenticatedSession),
+    MachineToken(Principal),
+}
+
+impl ApiCredential {
+    pub(crate) fn principal(&self) -> &Principal {
+        match self {
+            Self::Session(session) => &session.principal,
+            Self::MachineToken(principal) => principal,
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(crate) enum McpCredential {
-    Session(Principal),
-    Machine(Principal),
+    Api(ApiCredential),
     OAuth { principal: Principal },
 }
 
 impl McpCredential {
     pub(crate) fn principal(&self) -> &Principal {
         match self {
-            Self::Session(principal) | Self::Machine(principal) => principal,
+            Self::Api(credential) => credential.principal(),
             Self::OAuth { principal } => principal,
         }
     }
@@ -202,34 +274,34 @@ impl fmt::Debug for IssuedUserToken {
     }
 }
 
-#[derive(Debug, Clone)]
-pub enum AuthContext {
+#[derive(Clone)]
+pub(crate) enum AuthContext {
     Local,
-    Required { principal: Option<Principal> },
+    Required { credential: Option<ApiCredential> },
 }
 
 impl AuthContext {
-    pub fn mode(&self) -> AuthMode {
+    pub(crate) fn mode(&self) -> AuthMode {
         match self {
             Self::Local => AuthMode::Local,
             Self::Required { .. } => AuthMode::Required,
         }
     }
 
-    pub fn principal(&self) -> Option<&Principal> {
+    pub(crate) fn principal(&self) -> Option<&Principal> {
         match self {
             Self::Local => None,
-            Self::Required { principal } => principal.as_ref(),
+            Self::Required { credential } => credential.as_ref().map(ApiCredential::principal),
         }
     }
 
-    pub fn access(&self) -> Result<Access> {
+    pub(crate) fn access(&self) -> Result<Access> {
         match self {
             Self::Local => Ok(Access::local()),
             Self::Required {
-                principal: Some(principal),
-            } => Ok(Access::user(principal.clone())),
-            Self::Required { principal: None } => Err(AppError::unauthorized("sign in required")),
+                credential: Some(credential),
+            } => Ok(Access::user(credential.principal().clone())),
+            Self::Required { credential: None } => Err(AppError::unauthorized("sign in required")),
         }
     }
 }
@@ -597,20 +669,26 @@ impl AuthStore {
     pub(crate) async fn resolve_credential(
         &self,
         credential: &Credential,
-    ) -> Result<Option<Principal>> {
+    ) -> Result<Option<ApiCredential>> {
         match credential {
-            Credential::CookieSession(token) => self.resolve_session(token).await,
+            Credential::CookieSession(token) => Ok(self
+                .resolve_session(token)
+                .await?
+                .map(ApiCredential::Session)),
             Credential::TokenHeader(token) | Credential::Bearer(token) => {
-                self.resolve_header_principal(token).await
+                self.resolve_header_credential(token).await
             }
         }
     }
 
-    async fn resolve_header_principal(&self, token: &str) -> Result<Option<Principal>> {
-        if let Some(principal) = self.resolve_session(token).await? {
-            return Ok(Some(principal));
+    async fn resolve_header_credential(&self, token: &str) -> Result<Option<ApiCredential>> {
+        if let Some(session) = self.resolve_session(token).await? {
+            return Ok(Some(ApiCredential::Session(session)));
         }
-        self.resolve_machine_token(token).await
+        Ok(self
+            .resolve_machine_token(token)
+            .await?
+            .map(ApiCredential::MachineToken))
     }
 
     pub(crate) async fn resolve_mcp_credential(
@@ -622,43 +700,38 @@ impl AuthStore {
             Credential::CookieSession(token) => Ok(self
                 .resolve_session(token)
                 .await?
-                .map(McpCredential::Session)),
-            Credential::TokenHeader(token) => {
-                if let Some(principal) = self.resolve_session(token).await? {
-                    return Ok(Some(McpCredential::Session(principal)));
-                }
-                Ok(self
-                    .resolve_machine_token(token)
-                    .await?
-                    .map(McpCredential::Machine))
-            }
+                .map(|session| McpCredential::Api(ApiCredential::Session(session)))),
+            Credential::TokenHeader(_) => Ok(self
+                .resolve_credential(credential)
+                .await?
+                .map(McpCredential::Api)),
             Credential::Bearer(token) => {
                 if let Some(oauth) =
                     crate::oauth::store::resolve_access_token(self, token, resource).await?
                 {
                     return Ok(Some(oauth));
                 }
-                if let Some(principal) = self.resolve_session(token).await? {
-                    return Ok(Some(McpCredential::Session(principal)));
-                }
                 Ok(self
-                    .resolve_machine_token(token)
+                    .resolve_credential(credential)
                     .await?
-                    .map(McpCredential::Machine))
+                    .map(McpCredential::Api))
             }
         }
     }
 
-    async fn resolve_session(&self, token: &str) -> Result<Option<Principal>> {
+    async fn resolve_session(&self, token: &str) -> Result<Option<AuthenticatedSession>> {
         let token_hash = hex_digest(token.as_bytes());
-        let Some((actor, expires_at)) = self.session_from_db(&token_hash).await? else {
+        let Some((id, actor, expires_at)) = self.session_from_db(&token_hash).await? else {
             return Ok(None);
         };
         if expires_at <= now_secs() {
-            self.expire_session(&token_hash).await?;
+            self.delete_session(&id).await?;
             return Ok(None);
         }
-        self.principal_if_present(actor).await
+        let Some(principal) = self.principal_if_present(actor).await? else {
+            return Ok(None);
+        };
+        Ok(Some(AuthenticatedSession { id, principal }))
     }
 
     async fn resolve_machine_token(&self, token: &str) -> Result<Option<Principal>> {
@@ -938,49 +1011,105 @@ impl AuthStore {
         Some((started_at + self.login.window_secs - now).max(1))
     }
 
-    pub async fn create_session(&self, actor: &Actor) -> Result<String> {
+    pub async fn create_session(&self, actor: &Actor) -> Result<IssuedSession> {
+        let id = SessionId::generate()?;
         let token = random_hex(TOKEN_BYTES)?;
         let token_hash = hex_digest(token.as_bytes());
         let now = now_secs();
+        let expires_at = now + self.ttl_secs;
         sqlx::query(
-            "INSERT INTO auth_sessions (token_hash, user_id, username, created_at, expires_at)
+            "INSERT INTO auth_sessions (id, token_hash, user_id, created_at, expires_at)
              VALUES (?, ?, ?, ?, ?)",
         )
+        .bind(id.as_str())
         .bind(token_hash)
         .bind(&actor.id)
-        .bind(&actor.name)
         .bind(now)
-        .bind(now + self.ttl_secs)
+        .bind(expires_at)
         .execute(self.db.pool())
         .await?;
-        Ok(token)
+        Ok(IssuedSession {
+            session: SessionSummary {
+                id,
+                created_at: now,
+                expires_at,
+            },
+            token,
+        })
     }
 
-    pub async fn revoke_session(&self, token: &str) -> Result<()> {
-        let token_hash = hex_digest(token.as_bytes());
-        sqlx::query("DELETE FROM auth_sessions WHERE token_hash = ?")
-            .bind(&token_hash)
+    pub async fn list_sessions(&self, username: &str) -> Result<Vec<SessionSummary>> {
+        let username = username.trim();
+        let user_id: Option<String> =
+            sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+                .bind(username)
+                .fetch_optional(self.db.pool())
+                .await?;
+        let Some(user_id) = user_id else {
+            return Err(AppError::missing(&UserRef(username)));
+        };
+        let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+            "SELECT id, created_at, expires_at FROM auth_sessions
+             WHERE user_id = ? AND expires_at > ?
+             ORDER BY created_at DESC, id",
+        )
+        .bind(&user_id)
+        .bind(now_secs())
+        .fetch_all(self.db.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, created_at, expires_at)| SessionSummary {
+                id: SessionId::new(id),
+                created_at,
+                expires_at,
+            })
+            .collect())
+    }
+
+    pub async fn revoke_session(&self, id: &SessionId) -> Result<()> {
+        let result = sqlx::query("DELETE FROM auth_sessions WHERE id = ?")
+            .bind(id.as_str())
+            .execute(self.db.pool())
+            .await?;
+        if result.rows_affected() == 0 {
+            return Err(AppError::missing(id));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn revoke_credential_session(&self, credential: &Credential) -> Result<()> {
+        if let Some(ApiCredential::Session(session)) = self.resolve_credential(credential).await? {
+            self.delete_session(session.id()).await?;
+        }
+        Ok(())
+    }
+
+    async fn delete_session(&self, id: &SessionId) -> Result<()> {
+        sqlx::query("DELETE FROM auth_sessions WHERE id = ?")
+            .bind(id.as_str())
             .execute(self.db.pool())
             .await?;
         Ok(())
     }
 
-    async fn session_from_db(&self, token_hash: &str) -> Result<Option<(Actor, i64)>> {
-        let row: Option<(String, String, i64)> = sqlx::query_as(
-            "SELECT user_id, username, expires_at FROM auth_sessions WHERE token_hash = ?",
+    async fn session_from_db(&self, token_hash: &str) -> Result<Option<(SessionId, Actor, i64)>> {
+        let row: Option<(String, String, String, i64)> = sqlx::query_as(
+            "SELECT sessions.id, users.id, users.username, sessions.expires_at
+             FROM auth_sessions sessions
+             JOIN users ON users.id = sessions.user_id
+             WHERE sessions.token_hash = ?",
         )
         .bind(token_hash)
         .fetch_optional(self.db.pool())
         .await?;
-        Ok(row.map(|(id, name, expires_at)| (Actor::new(id, name), expires_at)))
-    }
-
-    async fn expire_session(&self, token_hash: &str) -> Result<()> {
-        sqlx::query("DELETE FROM auth_sessions WHERE token_hash = ?")
-            .bind(token_hash)
-            .execute(self.db.pool())
-            .await?;
-        Ok(())
+        Ok(row.map(|(id, user_id, username, expires_at)| {
+            (
+                SessionId::new(id),
+                Actor::new(user_id, username),
+                expires_at,
+            )
+        }))
     }
 }
 
@@ -1116,14 +1245,15 @@ mod tests {
             AuthOutcome::Authenticated(actor.clone())
         );
 
-        let token = store.create_session(&actor).await.unwrap();
+        let issued = store.create_session(&actor).await.unwrap();
+        let token = issued.token;
         assert_ne!(token, "correct horse battery");
         assert_eq!(
             store
                 .resolve_credential(&session_credential(&token))
                 .await
                 .unwrap()
-                .map(|principal| principal.actor().clone()),
+                .map(|credential| credential.principal().actor().clone()),
             Some(actor.clone())
         );
 
@@ -1139,7 +1269,7 @@ mod tests {
             .unwrap();
         assert!(!stored[0].contains(&token));
 
-        store.revoke_session(&token).await.unwrap();
+        store.revoke_session(&issued.session.id).await.unwrap();
         assert!(
             store
                 .resolve_credential(&session_credential(&token))
@@ -1151,10 +1281,173 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sessions_expose_public_ids_without_secrets() {
+        let store = store().await;
+        let actor = store
+            .create_user("alice", "correct horse battery")
+            .await
+            .unwrap();
+        let issued = store.create_session(&actor).await.unwrap();
+        assert_eq!(issued.session.id.as_str().len(), TOKEN_BYTES * 2);
+        assert_ne!(issued.session.id.as_str(), issued.token);
+        assert!(
+            issued
+                .session
+                .id
+                .as_str()
+                .chars()
+                .all(|c| c.is_ascii_hexdigit())
+        );
+
+        let stored: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, token_hash FROM auth_sessions")
+                .fetch_all(store.db.pool())
+                .await
+                .unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].0, issued.session.id.as_str());
+        assert_eq!(stored[0].1, hex_digest(issued.token.as_bytes()));
+        assert_ne!(stored[0].1, issued.token);
+
+        let listed = store.list_sessions("ALICE").await.unwrap();
+        assert_eq!(listed, vec![issued.session.clone()]);
+        let value = serde_json::to_value(&listed[0]).unwrap();
+        let map = value.as_object().unwrap();
+        assert_eq!(map.len(), 3);
+        assert_eq!(map["id"], issued.session.id.as_str());
+        assert!(map.contains_key("created_at"));
+        assert!(map.contains_key("expires_at"));
+        assert!(!value.to_string().contains(&issued.token));
+        assert!(!value.to_string().contains(&stored[0].1));
+
+        let credential = store
+            .resolve_credential(&session_credential(&issued.token))
+            .await
+            .unwrap()
+            .unwrap();
+        match credential {
+            ApiCredential::Session(session) => {
+                assert_eq!(session.id(), &issued.session.id);
+                assert_eq!(session.principal.actor(), &actor);
+            }
+            ApiCredential::MachineToken(_) => panic!("session token resolved as a machine token"),
+        }
+
+        store.revoke_session(&issued.session.id).await.unwrap();
+        assert!(store.list_sessions("alice").await.unwrap().is_empty());
+        let error = store.revoke_session(&issued.session.id).await.unwrap_err();
+        assert_eq!(error.kind(), xboct_log_core::AppErrorKind::NotFound);
+        let error = store.list_sessions("missing").await.unwrap_err();
+        assert_eq!(error.kind(), xboct_log_core::AppErrorKind::NotFound);
+        store.close().await;
+    }
+
+    #[tokio::test]
+    async fn migration_assigns_public_ids_to_existing_sessions() {
+        let dir = scratch_dir("auth-session-migration");
+        let path = dir.join("auth.db");
+        let config = test_config(3600);
+        let store = AuthStore::open(&path, &config).await.unwrap();
+        let actor = store
+            .create_user("alice", "correct horse battery")
+            .await
+            .unwrap();
+        sqlx::query("DROP TABLE auth_sessions")
+            .execute(store.db.pool())
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE auth_sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                username TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )",
+        )
+        .execute(store.db.pool())
+        .await
+        .unwrap();
+        sqlx::query("CREATE INDEX idx_auth_sessions_user ON auth_sessions(user_id)")
+            .execute(store.db.pool())
+            .await
+            .unwrap();
+        let now = now_secs();
+        let mut tokens = Vec::new();
+        for offset in 0..2 {
+            let token = random_hex(TOKEN_BYTES).unwrap();
+            sqlx::query(
+                "INSERT INTO auth_sessions (token_hash, user_id, username, created_at, expires_at)
+                 VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(hex_digest(token.as_bytes()))
+            .bind(&actor.id)
+            .bind(&actor.name)
+            .bind(now + offset)
+            .bind(now + 3600)
+            .execute(store.db.pool())
+            .await
+            .unwrap();
+            tokens.push(token);
+        }
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 7")
+            .execute(store.db.pool())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE users SET username = 'Alicia' WHERE id = ?")
+            .bind(&actor.id)
+            .execute(store.db.pool())
+            .await
+            .unwrap();
+        store.close().await;
+
+        let reopened = AuthStore::open(&path, &config).await.unwrap();
+        let columns: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('auth_sessions')")
+                .fetch_all(reopened.db.pool())
+                .await
+                .unwrap();
+        assert!(columns.iter().any(|name| name == "id"));
+        assert!(!columns.iter().any(|name| name == "username"));
+        let index: Option<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_auth_sessions_user'",
+        )
+        .fetch_optional(reopened.db.pool())
+        .await
+        .unwrap();
+        assert_eq!(index.as_deref(), Some("idx_auth_sessions_user"));
+
+        let mut ids = Vec::new();
+        for token in &tokens {
+            let credential = reopened
+                .resolve_credential(&session_credential(token))
+                .await
+                .unwrap()
+                .unwrap();
+            match credential {
+                ApiCredential::Session(session) => {
+                    assert_eq!(session.principal.actor().name, "Alicia");
+                    ids.push(session.id);
+                }
+                ApiCredential::MachineToken(_) => {
+                    panic!("preserved session token resolved as a machine token")
+                }
+            }
+        }
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+        assert!(ids.iter().all(|id| id.as_str().len() == TOKEN_BYTES * 2));
+        let listed = reopened.list_sessions("Alicia").await.unwrap();
+        assert_eq!(listed.len(), 2);
+        reopened.close().await;
+    }
+
+    #[tokio::test]
     async fn reset_replaces_the_password_and_revokes_all_sessions() {
         let store = store().await;
         let actor = store.create_user("Bob", "first password").await.unwrap();
-        let token = store.create_session(&actor).await.unwrap();
+        let token = store.create_session(&actor).await.unwrap().token;
 
         store
             .reset_password("bob", "second password")
@@ -1202,7 +1495,7 @@ mod tests {
             .create_user("Eve", "long enough password")
             .await
             .unwrap();
-        let token = store.create_session(&actor).await.unwrap();
+        let token = store.create_session(&actor).await.unwrap().token;
         assert!(
             store
                 .resolve_credential(&session_credential(&token))
@@ -1416,25 +1709,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(primary.mode().await.unwrap(), AuthMode::Required);
-        let token = external.create_session(&actor).await.unwrap();
-        let principal = primary
+        let token = external.create_session(&actor).await.unwrap().token;
+        let credential = primary
             .resolve_credential(&session_credential(&token))
             .await
             .unwrap()
             .expect("the session is visible");
-        assert!(principal.projects().is_empty());
+        assert!(credential.principal().projects().is_empty());
 
         external
             .put_project_grant("alice", "PROJ", ProjectRole::Write)
             .await
             .unwrap();
-        let principal = primary
+        let credential = primary
             .resolve_credential(&session_credential(&token))
             .await
             .unwrap()
             .unwrap();
         assert_eq!(
-            principal.projects().get(&ProjectId::new("proj")),
+            credential
+                .principal()
+                .projects()
+                .get(&ProjectId::new("proj")),
             Some(&ProjectRole::Write)
         );
 
@@ -1442,12 +1738,12 @@ mod tests {
             .remove_project_grant("alice", "PROJ")
             .await
             .unwrap();
-        let principal = primary
+        let credential = primary
             .resolve_credential(&session_credential(&token))
             .await
             .unwrap()
             .unwrap();
-        assert!(principal.projects().is_empty());
+        assert!(credential.principal().projects().is_empty());
 
         external
             .reset_password("alice", "another correct horse")
@@ -1493,14 +1789,13 @@ mod tests {
             .unwrap();
         assert_eq!(stored.len(), 1);
         assert!(!stored[0].contains(&issued.token));
-        assert_eq!(
-            store
-                .resolve_credential(&machine_credential(&issued.token))
-                .await
-                .unwrap()
-                .map(|principal| principal.actor().clone()),
-            Some(actor)
-        );
+        let resolved = store
+            .resolve_credential(&machine_credential(&issued.token))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(resolved, ApiCredential::MachineToken(_)));
+        assert_eq!(resolved.principal().actor(), &actor);
 
         let conflict = store
             .create_user_token("alice", "CI agent")
@@ -1540,7 +1835,7 @@ mod tests {
             .await
             .unwrap();
         let issued = store.create_user_token("bob", "agent").await.unwrap();
-        let session = store.create_session(&actor).await.unwrap();
+        let session = store.create_session(&actor).await.unwrap().token;
 
         store
             .reset_password("bob", "another correct horse")
@@ -1579,13 +1874,16 @@ mod tests {
             .put_project_grant("carol", "PROJ", ProjectRole::Read)
             .await
             .unwrap();
-        let principal = store
+        let credential_value = store
             .resolve_credential(&credential)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(
-            principal.projects().get(&ProjectId::new("proj")),
+            credential_value
+                .principal()
+                .projects()
+                .get(&ProjectId::new("proj")),
             Some(&ProjectRole::Read)
         );
 
@@ -1593,23 +1891,26 @@ mod tests {
             .put_project_grant("carol", "PROJ", ProjectRole::Write)
             .await
             .unwrap();
-        let principal = store
+        let credential_value = store
             .resolve_credential(&credential)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(
-            principal.projects().get(&ProjectId::new("proj")),
+            credential_value
+                .principal()
+                .projects()
+                .get(&ProjectId::new("proj")),
             Some(&ProjectRole::Write)
         );
 
         store.remove_project_grant("carol", "PROJ").await.unwrap();
-        let principal = store
+        let credential_value = store
             .resolve_credential(&credential)
             .await
             .unwrap()
             .unwrap();
-        assert!(principal.projects().is_empty());
+        assert!(credential_value.principal().projects().is_empty());
         store.close().await;
     }
 }

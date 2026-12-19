@@ -15,8 +15,8 @@ use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    APP_NAME, Access, AppError, AttachmentId, BackupKind, attachment_format,
-    media::AttachmentKind as Kind, read_attachment_file, read_deleted_attachment_file, run_backup,
+    APP_NAME, AppError, AttachmentId, BackupKind, attachment_format, media::AttachmentKind as Kind,
+    read_attachment_file, read_deleted_attachment_file, run_backup,
 };
 use xboct_log_ops::{operation_schema, schema_of};
 
@@ -414,19 +414,19 @@ async fn login(
         Err(error) => return error_response(&error),
     };
     if let Some(previous) = parse_credential(&headers)
-        && let Err(error) = state.auth.revoke_session(previous.raw_token()).await
+        && let Err(error) = state.auth.revoke_credential_session(&previous).await
     {
         return error_response(&error);
     }
-    let token = match state.auth.create_session(&actor).await {
-        Ok(token) => token,
+    let issued = match state.auth.create_session(&actor).await {
+        Ok(issued) => issued,
         Err(error) => return error_response(&error),
     };
-    let cookie = session_cookie(Some(&token), state.config.session_ttl_secs, secure).ok();
+    let cookie = session_cookie(Some(&issued.token), state.config.session_ttl_secs, secure).ok();
     let mut response = Json(LoginOutput {
         ok: true,
         username: actor.name,
-        token,
+        token: issued.token,
     })
     .into_response();
     if let Some(value) = cookie {
@@ -441,7 +441,7 @@ async fn logout(
     headers: HeaderMap,
 ) -> Response {
     if let Some(credential) = parse_credential(&headers)
-        && let Err(error) = state.auth.revoke_session(credential.raw_token()).await
+        && let Err(error) = state.auth.revoke_credential_session(&credential).await
     {
         return error_response(&error);
     }
@@ -498,9 +498,13 @@ async fn openapi_document() -> Json<serde_json::Value> {
 
 async fn events(
     State(state): State<AppState>,
-    Extension(access): Extension<Access>,
+    Extension(auth): Extension<AuthContext>,
     headers: HeaderMap,
 ) -> Response {
+    let access = match auth.access() {
+        Ok(access) => access,
+        Err(error) => return error_response(&error),
+    };
     let events = state.events.clone();
     let store = state.auth.clone();
     let credential = parse_credential(&headers);
@@ -589,7 +593,14 @@ struct BackupFailed {
     error: String,
 }
 
-async fn backup(State(state): State<AppState>, Extension(access): Extension<Access>) -> Response {
+async fn backup(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
+) -> Response {
+    let access = match auth.access() {
+        Ok(access) => access,
+        Err(error) => return error_response(&error),
+    };
     if let Err(error) = access.require_admin() {
         return error_response(&error);
     }
@@ -625,9 +636,13 @@ async fn backup(State(state): State<AppState>, Extension(access): Extension<Acce
 
 async fn media(
     State(state): State<AppState>,
-    Extension(access): Extension<Access>,
+    Extension(auth): Extension<AuthContext>,
     Path(id): Path<AttachmentId>,
 ) -> Response {
+    let access = match auth.access() {
+        Ok(access) => access,
+        Err(error) => return error_response(&error),
+    };
     let scope = access.read_scope();
     let media_dir = state.config.data.media();
     let contents = read_attachment_file(&state.db, &media_dir, &id, &scope).await;
@@ -636,9 +651,13 @@ async fn media(
 
 async fn deleted_media(
     State(state): State<AppState>,
-    Extension(access): Extension<Access>,
+    Extension(auth): Extension<AuthContext>,
     Path(id): Path<AttachmentId>,
 ) -> Response {
+    let access = match auth.access() {
+        Ok(access) => access,
+        Err(error) => return error_response(&error),
+    };
     let scope = access.read_scope();
     let media_dir = state.config.data.media();
     let contents = read_deleted_attachment_file(&state.db, &media_dir, &id, &scope).await;
