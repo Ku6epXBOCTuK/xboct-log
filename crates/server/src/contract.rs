@@ -40,8 +40,13 @@ pub enum SessionSlot {
 #[derive(Serialize, JsonSchema)]
 #[serde(tag = "mode", rename_all = "lowercase")]
 pub enum AuthState {
-    Local,
-    Required { session: SessionSlot },
+    Local {
+        origin: String,
+    },
+    Required {
+        origin: String,
+        session: SessionSlot,
+    },
 }
 
 #[derive(serde::Deserialize, JsonSchema)]

@@ -43,6 +43,7 @@ import { page } from "$app/state";
 export interface BoardInput {
 	project: ProjectFilter;
 	theme: ThemeName | null;
+	origin: string;
 }
 
 function createBoardState(input: BoardInput) {
@@ -250,6 +251,7 @@ export function createBoard(input: BoardInput) {
 		ui,
 		selection,
 		views,
+		origin: input.origin,
 		start,
 		dispose,
 		setActiveProject,

@@ -167,6 +167,11 @@ async fn local_mode_keeps_every_route_open() {
     assert_eq!(status, StatusCode::OK);
     let (status, _, _) = app.post_json("/api/tasks_list", "{}", None).await;
     assert_eq!(status, StatusCode::OK);
+    let (status, _, body) = app.get("/api/auth/state").await;
+    assert_eq!(status, StatusCode::OK);
+    let state: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(state["mode"], "local");
+    assert_eq!(state["origin"], app.state.oauth.origin.as_str());
     let (status, _, _) = app
         .post_json("/api/auth/login", &login_body("nobody"), None)
         .await;
@@ -247,6 +252,7 @@ async fn required_mode_needs_a_session_for_protected_routes() {
     assert_eq!(status, StatusCode::OK);
     let value: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(value["mode"], "required");
+    assert_eq!(value["origin"], app.state.oauth.origin.as_str());
     assert_eq!(value["session"]["username"], name);
 
     let (status, _, body) = call(
@@ -534,6 +540,7 @@ async fn adding_a_user_switches_mode_on_the_next_request() {
     assert_eq!(status, StatusCode::OK);
     let state: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(state["mode"], "required");
+    assert_eq!(state["origin"], app.state.oauth.origin.as_str());
     assert_eq!(state["session"], Value::Null);
 
     let (status, _, _) = app.post_json("/api/tasks_list", "{}", None).await;

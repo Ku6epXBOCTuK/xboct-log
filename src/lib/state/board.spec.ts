@@ -21,8 +21,16 @@ const { createBoard } = await import("#lib/state/board.svelte.ts");
 
 describe("board ownership", () => {
 	it("keeps two boards in one process isolated", () => {
-		const first = createBoard({ project: null, theme: null });
-		const second = createBoard({ project: null, theme: null });
+		const first = createBoard({
+			project: null,
+			theme: null,
+			origin: "http://localhost",
+		});
+		const second = createBoard({
+			project: null,
+			theme: null,
+			origin: "http://localhost",
+		});
 
 		const a = first.data.cell("probe", "first");
 		const b = second.data.cell("probe", "second");
@@ -39,5 +47,6 @@ describe("board ownership", () => {
 		expect(() => first.dispose()).not.toThrow();
 		expect(a.value).toBe("changed");
 		second.dispose();
+		expect(first.origin).toBe("http://localhost");
 	});
 });

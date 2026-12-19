@@ -8,25 +8,95 @@ import {
 	VIEW_TYPE,
 } from "./config";
 import { debugLog } from "./debug-log";
+import { startGateway, type StartedGateway } from "./gateway";
 import { checkHealth } from "./health";
 import { openRepoFile } from "./repo";
+import type { SecretStorage } from "./session";
 
 let current: vscode.WebviewPanel | undefined;
 let renderRequest = 0;
 
-export function activateView(
-	context: vscode.ExtensionContext,
-): vscode.Disposable {
-	return vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, {
-		deserializeWebviewPanel: async (panel) => {
-			attach(panel, context);
-			await render(panel);
-		},
+interface ActiveBoard {
+	panel: vscode.WebviewPanel;
+	serverUrl: string;
+	gateway: StartedGateway;
+}
+
+let activeBoard: ActiveBoard | undefined;
+let gatewayWork: Promise<unknown> = Promise.resolve();
+
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+	const result = gatewayWork.then(task, task);
+	gatewayWork = result.then(
+		() => undefined,
+		() => undefined,
+	);
+	return result;
+}
+
+function ensureGateway(
+	panel: vscode.WebviewPanel,
+	serverUrl: string,
+	secrets: SecretStorage,
+): Promise<ActiveBoard | undefined> {
+	return enqueue(async () => {
+		if (current !== panel) return undefined;
+		if (activeBoard?.panel === panel && activeBoard.serverUrl === serverUrl) {
+			return activeBoard;
+		}
+		const previous = activeBoard;
+		activeBoard = undefined;
+		if (previous !== undefined) await previous.gateway.close();
+		if (current !== panel) return undefined;
+		const gateway = await startGateway({ serverUrl, secrets });
+		if (current !== panel) {
+			await gateway.close();
+			return undefined;
+		}
+		activeBoard = { panel, serverUrl, gateway };
+		return activeBoard;
 	});
 }
 
-export function closeView(): void {
+function shutdownGateway(panel?: vscode.WebviewPanel): Promise<void> {
+	return enqueue(async () => {
+		if (
+			panel !== undefined &&
+			activeBoard !== undefined &&
+			activeBoard.panel !== panel
+		) {
+			return;
+		}
+		const previous = activeBoard;
+		activeBoard = undefined;
+		if (previous !== undefined) await previous.gateway.close();
+	});
+}
+
+export function activateView(
+	context: vscode.ExtensionContext,
+): vscode.Disposable {
+	const serializer = vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, {
+		deserializeWebviewPanel: async (panel) => {
+			attach(panel, context);
+			await render(panel, context);
+		},
+	});
+	const configuration = vscode.workspace.onDidChangeConfiguration((event) => {
+		if (
+			current !== undefined &&
+			event.affectsConfiguration(`${VIEW_TYPE}.serverUrl`)
+		) {
+			void render(current, context);
+		}
+	});
+	return vscode.Disposable.from(serializer, configuration);
+}
+
+export async function closeView(): Promise<void> {
 	current = undefined;
+	renderRequest++;
+	await shutdownGateway();
 }
 
 export function reloadBoard(): void {
@@ -56,7 +126,7 @@ export async function openBoard(
 	);
 
 	attach(panel, context);
-	await render(panel);
+	await render(panel, context);
 }
 
 function attach(
@@ -66,7 +136,7 @@ function attach(
 	panel.webview.options = { enableScripts: true };
 
 	const messages = panel.webview.onDidReceiveMessage((message) => {
-		if (isMessage(message, "xboct-log:retry")) void render(panel);
+		if (isMessage(message, "xboct-log:retry")) void render(panel, context);
 		if (isMessage(message, "xboct-log:settings")) {
 			void vscode.commands.executeCommand(
 				"workbench.action.openSettings",
@@ -146,6 +216,9 @@ function attach(
 			if (current === panel) {
 				current = undefined;
 			}
+			void shutdownGateway(panel).catch((error) => {
+				console.error("xboct-log: cannot close the board gateway", error);
+			});
 		},
 		null,
 		context.subscriptions,
@@ -154,11 +227,16 @@ function attach(
 	current = panel;
 }
 
-export async function render(panel: vscode.WebviewPanel): Promise<void> {
+export async function render(
+	panel: vscode.WebviewPanel,
+	context: vscode.ExtensionContext,
+): Promise<void> {
 	const request = ++renderRequest;
 	const target = serverTarget();
 
 	if (target.kind === "invalid") {
+		await shutdownGateway(panel);
+		if (request !== renderRequest || current !== panel) return;
 		panel.webview.html = offlineHtml(
 			"Адрес сервера некорректен.",
 			target.value,
@@ -169,13 +247,34 @@ export async function render(panel: vscode.WebviewPanel): Promise<void> {
 
 	panel.webview.html = checkingHtml(target);
 	const health = await checkHealth(target.url);
-	if (request !== renderRequest) return;
+	if (request !== renderRequest || current !== panel) return;
 
 	if (health.kind === "ready") {
-		panel.webview.html = boardHtml(currentTheme(), target);
+		let board: ActiveBoard | undefined;
+		try {
+			board = await ensureGateway(panel, target.url, context.secrets);
+		} catch (error) {
+			debugLog(
+				"gateway start",
+				error instanceof Error ? error.message : "unknown error",
+			);
+			if (request !== renderRequest || current !== panel) return;
+			panel.webview.html = offlineHtml(
+				"Не удалось открыть подключение к серверу.",
+				target.url,
+				target,
+			);
+			return;
+		}
+		if (board === undefined || request !== renderRequest || current !== panel) {
+			return;
+		}
+		panel.webview.html = boardHtml(currentTheme(), board.gateway.origin);
 		return;
 	}
 
+	await shutdownGateway(panel);
+	if (request !== renderRequest || current !== panel) return;
 	const reason =
 		health.kind === "unreachable"
 			? "Сервер не отвечает."
@@ -313,8 +412,8 @@ function page(
 </html>`;
 }
 
-function boardHtml(theme: "light" | "dark", target: ValidServerTarget): string {
-	const src = escapeHtml(`${target.url}/?theme=${theme}`);
+function boardHtml(theme: "light" | "dark", frameOrigin: string): string {
+	const src = escapeHtml(`${frameOrigin}/?theme=${theme}`);
 
 	return page(
 		`<iframe id="board" src="${src}" allow="clipboard-write" style="position:fixed;inset:0;border:0;width:100%;height:100%"></iframe>`,
@@ -374,7 +473,7 @@ function boardHtml(theme: "light" | "dark", target: ValidServerTarget): string {
 				}
 			});
 		`,
-		target.origin,
+		frameOrigin,
 	);
 }
 

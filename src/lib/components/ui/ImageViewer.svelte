@@ -5,12 +5,13 @@
 
 	interface Props {
 		src: string;
+		openUrl: string;
 		alt?: string;
 		title?: string;
 		onclose: () => void;
 	}
 
-	let { src, alt = "", title = "Image", onclose }: Props = $props();
+	let { src, openUrl, alt = "", title = "Image", onclose }: Props = $props();
 
 	let image = $state<HTMLImageElement>();
 </script>
@@ -27,7 +28,7 @@
 		<CopyImageButton
 			{image}
 			label="Copy the image"
-			onfail={() => openMedia(src)}
+			onfail={() => openMedia(openUrl)}
 		/>
 	{/snippet}
 	<div class="lightbox">

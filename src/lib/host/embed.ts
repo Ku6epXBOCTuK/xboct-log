@@ -25,15 +25,10 @@ export function openRepoFile(
 }
 
 export function openMedia(url: string): void {
-	const absolute = new URL(url, location.href).href;
-
 	if (isEmbedded()) {
-		window.parent.postMessage(
-			{ type: "xboct-log:open-media", url: absolute },
-			"*",
-		);
+		window.parent.postMessage({ type: "xboct-log:open-media", url }, "*");
 		return;
 	}
 
-	window.open(absolute, "_blank", "noopener");
+	window.open(url, "_blank", "noopener");
 }

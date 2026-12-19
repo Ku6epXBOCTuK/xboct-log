@@ -1,14 +1,15 @@
 <script lang="ts">
-	import IconButton from "@ku6epxboctuk/ui-kit/components/IconButton.svelte";
 	import Button from "@ku6epxboctuk/ui-kit/components/Button.svelte";
+	import IconButton from "@ku6epxboctuk/ui-kit/components/IconButton.svelte";
 	import CopyImageButton from "#lib/components/ui/CopyImageButton.svelte";
 	import ImageViewer from "#lib/components/ui/ImageViewer.svelte";
-	import { mediaHref } from "#lib/navigation/href.ts";
 	import { openExternal, openMedia } from "#lib/host/embed.ts";
+	import { mediaHref } from "#lib/navigation/href.ts";
+	import { useBoard } from "#lib/state/board.svelte.ts";
 	import {
+		type AttachmentEntry,
 		formatSize,
 		isImage,
-		type AttachmentEntry,
 	} from "#lib/tasks/attachments/attachments.ts";
 	import ArrowRightLeft from "~icons/lucide/arrow-right-left";
 	import Paperclip from "~icons/lucide/paperclip";
@@ -22,6 +23,8 @@
 	}
 
 	let { entry, busy = false, onremove, onmove }: Props = $props();
+
+	const { origin } = useBoard();
 
 	const file = $derived(entry.kind === "file" ? entry.file : undefined);
 	const name = $derived(
@@ -40,6 +43,9 @@
 	);
 	const href = $derived(
 		entry.kind === "saved" ? mediaHref(entry.attachment.id) : undefined,
+	);
+	const externalHref = $derived(
+		href === undefined ? undefined : new URL(href, origin).href,
 	);
 
 	let preview = $state<string | undefined>();
@@ -68,8 +74,8 @@
 			viewer = true;
 			return;
 		}
-		if (href !== undefined) {
-			openExternal(new URL(href, location.href).href);
+		if (href !== undefined && externalHref !== undefined) {
+			openExternal(externalHref);
 		}
 	}
 
@@ -129,7 +135,7 @@
 		<CopyImageButton
 			image={previewImage}
 			label="Copy the image"
-			onfail={() => src !== undefined && openMedia(src)}
+			onfail={() => externalHref !== undefined && openMedia(externalHref)}
 		/>
 	{/if}
 	<div class="attachment-actions" class:is-wide={onmove !== undefined}>
@@ -180,6 +186,7 @@
 {#if viewer && image !== undefined}
 	<ImageViewer
 		src={image}
+		openUrl={externalHref ?? image}
 		alt={name}
 		title={name}
 		onclose={() => (viewer = false)}

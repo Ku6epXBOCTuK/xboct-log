@@ -562,10 +562,15 @@ async fn hook_endpoint(
     }
 }
 
-async fn auth_state(Extension(auth): Extension<AuthContext>) -> Response {
+async fn auth_state(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
+) -> Response {
+    let origin = state.oauth.origin.as_str().to_owned();
     let state = match auth.mode() {
-        AuthMode::Local => AuthState::Local,
+        AuthMode::Local => AuthState::Local { origin },
         AuthMode::Required => AuthState::Required {
+            origin,
             session: match auth.principal() {
                 Some(value) => SessionSlot::SignedIn(Session {
                     username: value.actor().name.clone(),

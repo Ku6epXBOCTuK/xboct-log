@@ -21,7 +21,7 @@
 	import Paperclip from "~icons/lucide/paperclip";
 	import Trash2 from "~icons/lucide/trash-2";
 
-	const { data, fresh } = useBoard();
+	const { data, fresh, origin } = useBoard();
 
 	let items = $state<DeletedAttachment[]>([]);
 	let loaded = $state(false);
@@ -39,13 +39,17 @@
 		return deletedMediaHref(item.id);
 	}
 
+	function externalUrl(item: DeletedAttachment): string {
+		return new URL(fileUrl(item), origin).href;
+	}
+
 	function open(item: DeletedAttachment) {
 		if (item.missing || done[item.id] !== undefined) return;
 		if (isImage(item.mime_type)) {
 			viewing = item;
 			return;
 		}
-		openExternal(new URL(fileUrl(item), location.href).href);
+		openExternal(externalUrl(item));
 	}
 
 	function deletedLabel(value: string | null | undefined): string {
@@ -239,6 +243,7 @@
 	{#if viewing !== undefined}
 		<ImageViewer
 			src={fileUrl(viewing)}
+			openUrl={externalUrl(viewing)}
 			alt={viewing.file_name}
 			title={viewing.file_name}
 			onclose={() => (viewing = undefined)}

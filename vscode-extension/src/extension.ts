@@ -28,7 +28,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	if (process.platform === "win32") ensureClipboardHelper();
 }
 
-export function deactivate(): void {
-	closeView();
+export async function deactivate(): Promise<void> {
 	stopClipboardHelper();
+	await closeView();
 }

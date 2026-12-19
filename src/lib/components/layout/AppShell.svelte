@@ -19,6 +19,7 @@
 			requestedTheme === "light" || requestedTheme === "dark"
 				? requestedTheme
 				: null,
+		origin: page.data.auth.origin,
 	});
 
 	provideBoard(board);

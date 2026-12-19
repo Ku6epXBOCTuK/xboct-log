@@ -2,11 +2,14 @@
 	import type { Attachment } from "svelte/attachments";
 	import ImageViewer from "#lib/components/ui/ImageViewer.svelte";
 	import { openExternal, openRepoFile } from "#lib/host/embed.ts";
+	import { canonicalPageUrl, displayUrl } from "#lib/host/server-url.ts";
 	import { classifyLink, repoPath } from "#lib/markdown/links.ts";
 	import { renderMarkdown } from "#lib/markdown/render.ts";
 	import { appHref } from "#lib/navigation/href.ts";
 	import { gotoStable, stableHref } from "#lib/navigation/stable-uri.ts";
+	import { useBoard } from "#lib/state/board.svelte.ts";
 	import { goto } from "$app/navigation";
+	import { page } from "$app/state";
 
 	interface Props {
 		text: string;
@@ -16,8 +19,14 @@
 
 	let { text, class: className = "", repo = null }: Props = $props();
 
+	const board = useBoard();
+
 	let html = $derived(renderMarkdown(text));
-	let viewing = $state<{ src: string; alt: string }>();
+	let viewing = $state<{ src: string; openUrl: string; alt: string }>();
+
+	function pageUrl(): URL {
+		return canonicalPageUrl(board.origin, page.url.pathname, page.url.search);
+	}
 
 	function onClick(event: MouseEvent) {
 		const target = event.target;
@@ -33,28 +42,34 @@
 				return;
 			}
 
-			const kind = classifyLink(href, location.href);
+			const base = pageUrl();
+			const kind = classifyLink(href, base.href);
 			if (kind === "ignore") return;
-			if (kind === "task") return;
 
-			event.preventDefault();
-			if (kind === "media") {
-				view(anchor.href, anchor.getAttribute("title") ?? "");
+			const url = new URL(href, base);
+			if (kind === "task" || kind === "app") {
+				event.preventDefault();
+				void goto(appHref(url));
 				return;
 			}
 
-			if (kind === "app") {
-				void goto(appHref(new URL(anchor.href)));
+			event.preventDefault();
+			if (kind === "media") {
+				view(
+					displayUrl(board.origin, url),
+					url.href,
+					anchor.getAttribute("title") ?? "",
+				);
 				return;
 			}
 
 			if (kind === "file") {
 				const path = repoPath(href);
-				if (path !== null) openRepoFile(repo ?? "", path, anchor.href);
+				if (path !== null) openRepoFile(repo ?? "", path, url.href);
 				return;
 			}
 
-			openExternal(anchor.href);
+			openExternal(url.href);
 			return;
 		}
 
@@ -62,11 +77,13 @@
 		if (image === null) return;
 
 		event.preventDefault();
-		view(image.src, image.alt);
+		const raw = image.getAttribute("src") ?? image.src;
+		const url = new URL(raw, pageUrl());
+		view(displayUrl(board.origin, url), url.href, image.alt);
 	}
 
-	function view(src: string, alt: string) {
-		viewing = { src, alt };
+	function view(src: string, openUrl: string, alt: string) {
+		viewing = { src, openUrl, alt };
 	}
 
 	const follow: Attachment<HTMLElement> = (node) => {
@@ -85,6 +102,7 @@
 {#if viewing !== undefined}
 	<ImageViewer
 		src={viewing.src}
+		openUrl={viewing.openUrl}
 		alt={viewing.alt}
 		title={viewing.alt || "Image"}
 		onclose={() => (viewing = undefined)}

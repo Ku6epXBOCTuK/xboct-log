@@ -2,14 +2,21 @@ import { describe, expect, it } from "vitest";
 import { authRedirect, safeNext } from "./routing.ts";
 import type { AuthState } from "./session.ts";
 
-const local: AuthState = { mode: "local" };
-const anonymous: AuthState = { mode: "required", session: null };
+const ORIGIN = "http://127.0.0.1:45881";
+const local: AuthState = { mode: "local", origin: ORIGIN };
+const anonymous: AuthState = {
+	mode: "required",
+	origin: ORIGIN,
+	session: null,
+};
 const signedIn: AuthState = {
 	mode: "required",
+	origin: ORIGIN,
 	session: { username: "alice", role: "member" },
 };
 const admin: AuthState = {
 	mode: "required",
+	origin: ORIGIN,
 	session: { username: "root", role: "admin" },
 };
 
