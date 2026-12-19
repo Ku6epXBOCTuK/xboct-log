@@ -204,12 +204,16 @@ async fn run(options: Options) -> Result<(), String> {
     start_scheduler(db.clone(), config.data.backups(), config.backup.clone());
 
     let hook_enabled = hook_enabled(&options.host);
+    let accounts = Arc::new(xboct_log_server::accounts::AccountService::new(
+        auth.clone(),
+    ));
     let state = AppState {
         db: db.clone(),
         config: Arc::new(config),
         events: Arc::new(Events::new()),
         sessions: sessions.clone(),
         auth: auth.clone(),
+        accounts,
         oauth: oauth.clone(),
         web,
         instance_id,

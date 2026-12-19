@@ -1,4 +1,5 @@
 use chrono::Utc;
+use serde::Serialize;
 use sqlx::{Row, SqliteConnection};
 use xboct_log_core::{Actor, AppError, Result};
 
@@ -63,7 +64,7 @@ pub(crate) enum DecisionOutcome {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct ConnectedApp {
     pub client_id: String,
     pub client_name: String,
@@ -505,22 +506,29 @@ pub(crate) async fn revoke_token(auth: &AuthStore, token: &str, client_id: &str)
     Ok(())
 }
 
-async fn user_id_for_username(auth: &AuthStore, username: &str) -> Result<String> {
-    sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
-        .bind(username.trim())
-        .fetch_optional(auth.db().pool())
-        .await?
-        .ok_or_else(|| AppError::not_found(format!("user {username} was not found")))
-}
-
-pub async fn list_user_apps(auth: &AuthStore, username: &str) -> Result<Vec<ConnectedApp>> {
-    let user_id = user_id_for_username(auth, username).await?;
-    list_connected_apps(auth, &user_id).await
-}
-
-pub async fn revoke_user_app(auth: &AuthStore, username: &str, client_id: &str) -> Result<()> {
-    let user_id = user_id_for_username(auth, username).await?;
-    revoke_client_grants(auth, &user_id, client_id).await
+pub(crate) async fn revoke_all_for_user(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    now: i64,
+) -> Result<()> {
+    sqlx::query("UPDATE oauth_grants SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
+        .bind(now)
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM oauth_tokens WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM oauth_codes WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM oauth_requests WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 pub(crate) async fn list_connected_apps(

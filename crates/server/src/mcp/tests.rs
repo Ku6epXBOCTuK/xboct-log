@@ -460,12 +460,14 @@ async fn rest_and_mcp_validate_arguments_identically() {
     );
     let web_dir = xboct_log_test_support::scratch_dir("mcp-rest-web");
     xboct_log_test_support::write_web(&web_dir);
+    let accounts = Arc::new(crate::accounts::AccountService::new(auth.clone()));
     let state = crate::AppState {
         db: backlog.db.clone(),
         config: backlog.config.clone(),
         events: backlog.events.clone(),
         sessions: Arc::new(crate::SqliteSessionStore::open(":memory:").await.unwrap()),
         auth,
+        accounts,
         oauth: crate::oauth::OAuthRuntime::production(
             crate::oauth::PublicOrigin::parse("http://127.0.0.1:45883").unwrap(),
         ),

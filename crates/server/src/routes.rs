@@ -21,7 +21,7 @@ use xboct_log_core::{
 use xboct_log_ops::{operation_schema, schema_of};
 
 use crate::auth::{
-    AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt, parse_credential,
+    AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt, Password, parse_credential,
 };
 use crate::contract::{
     AuthState, Health, LoginInput, LoginOutput, LogoutOutput, OAuthConsent,
@@ -401,7 +401,7 @@ async fn login(
     let attempt = LoginAttempt {
         source: request.client_ip(),
         username: input.username,
-        password: input.password,
+        password: Password::new(input.password),
     };
     let actor = match state.auth.authenticate(attempt).await {
         Ok(AuthOutcome::Authenticated(actor)) => actor,

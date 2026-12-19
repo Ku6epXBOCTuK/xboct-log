@@ -1,19 +1,23 @@
-use std::io::IsTerminal;
+use std::{io::IsTerminal, sync::Arc};
 
 use xboct_log_core::{Config, DataDir, InstanceRole, Missing, ProjectId};
-use xboct_log_server::auth::AuthStore;
+use xboct_log_server::accounts::AccountService;
+use xboct_log_server::auth::{AuthStore, Password};
 
 use crate::args::{AppCommand, TokenCommand, User, UserCommand};
 
 pub async fn run(options: User) -> Result<(), String> {
     let data = DataDir::new(options.data)?;
     let config = Config::from_env(data).map_err(|error| error.to_string())?;
-    let store = AuthStore::open(config.data.auth_db(), &config)
-        .await
-        .map_err(|error| error.message().to_owned())?;
+    let store = Arc::new(
+        AuthStore::open(config.data.auth_db(), &config)
+            .await
+            .map_err(|error| error.message().to_owned())?,
+    );
+    let accounts = AccountService::new(store.clone());
 
     let result = match options.action {
-        UserCommand::List => match store.list_accounts().await {
+        UserCommand::List => match accounts.list_accounts().await {
             Ok(accounts) => {
                 for account in accounts {
                     let grants = account
@@ -38,11 +42,8 @@ pub async fn run(options: User) -> Result<(), String> {
             } else {
                 InstanceRole::Member
             };
-            let password = read_password()?;
-            match store
-                .create_user_with_role(&username, &password, role)
-                .await
-            {
+            let password = Password::new(read_password()?);
+            match accounts.create_user(&username, password, role).await {
                 Ok(actor) => {
                     println!("created {} as {role}", actor.name);
                     Ok(())
@@ -51,17 +52,14 @@ pub async fn run(options: User) -> Result<(), String> {
             }
         }
         UserCommand::Reset { username } => {
-            let password = read_password()?;
-            match store.reset_password(&username, &password).await {
-                Ok(()) => match store.clear_login_attempts(&username).await {
-                    Ok(()) => {
-                        println!(
-                            "password reset for {username}; sessions and sign-in attempts cleared"
-                        );
-                        Ok(())
-                    }
-                    Err(error) => Err(error.message().to_owned()),
-                },
+            let password = Password::new(read_password()?);
+            match accounts.reset_password(&username, password).await {
+                Ok(()) => {
+                    println!(
+                        "password reset for {username}; sessions and sign-in attempts cleared"
+                    );
+                    Ok(())
+                }
                 Err(error) => Err(error.message().to_owned()),
             }
         }
@@ -76,14 +74,9 @@ pub async fn run(options: User) -> Result<(), String> {
             } else {
                 match xboct_log_core::Db::open(&db_path).await {
                     Ok(core_db) => {
-                        let result = match xboct_log_server::accounts::grant_project_role(
-                            &store,
-                            &core_db,
-                            &username,
-                            &project_id,
-                            role,
-                        )
-                        .await
+                        let result = match accounts
+                            .grant_project_role(&core_db, &username, &project_id, role)
+                            .await
                         {
                             Ok(()) => {
                                 println!("granted {username} {role} on {project_id}");
@@ -101,7 +94,7 @@ pub async fn run(options: User) -> Result<(), String> {
         UserCommand::Revoke {
             username,
             project_id,
-        } => match store.remove_project_grant(&username, &project_id).await {
+        } => match accounts.remove_project_grant(&username, &project_id).await {
             Ok(()) => {
                 println!("revoked {username} on {project_id}");
                 Ok(())
@@ -109,24 +102,24 @@ pub async fn run(options: User) -> Result<(), String> {
             Err(error) => Err(error.message().to_owned()),
         },
         UserCommand::Promote { username } => {
-            set_instance_role(&store, &username, InstanceRole::Admin).await
+            set_instance_role(&accounts, &username, InstanceRole::Admin).await
         }
         UserCommand::Demote { username } => {
-            set_instance_role(&store, &username, InstanceRole::Member).await
+            set_instance_role(&accounts, &username, InstanceRole::Member).await
         }
         UserCommand::Token { action } => match action {
             TokenCommand::Create { username, name } => {
-                match store.create_user_token(&username, &name).await {
+                match accounts.create_user_token(&username, &name).await {
                     Ok(issued) => {
                         println!("created token {} named {}", issued.id, issued.name);
-                        println!("{}", issued.token);
+                        println!("{}", issued.token.expose());
                         println!("store the token now; it will not be shown again");
                         Ok(())
                     }
                     Err(error) => Err(error.message().to_owned()),
                 }
             }
-            TokenCommand::List { username } => match store.list_user_tokens(&username).await {
+            TokenCommand::List { username } => match accounts.list_user_tokens(&username).await {
                 Ok(tokens) => {
                     for token in tokens {
                         println!("{} {} {}", token.id, token.name, token.created_at);
@@ -135,46 +128,43 @@ pub async fn run(options: User) -> Result<(), String> {
                 }
                 Err(error) => Err(error.message().to_owned()),
             },
-            TokenCommand::Revoke { token_id } => match store.revoke_user_token(&token_id).await {
-                Ok(()) => {
-                    println!("revoked token {token_id}");
+            TokenCommand::Revoke { token_id } => {
+                match accounts.revoke_user_token(&token_id).await {
+                    Ok(()) => {
+                        println!("revoked token {token_id}");
+                        Ok(())
+                    }
+                    Err(error) => Err(error.message().to_owned()),
+                }
+            }
+        },
+        UserCommand::App { action } => match action {
+            AppCommand::List { username } => match accounts.list_connected_apps(&username).await {
+                Ok(apps) => {
+                    for app in apps {
+                        println!(
+                            "{} {} {} {} {}",
+                            app.client_id,
+                            app.client_name,
+                            app.authorizations,
+                            app.connected_at,
+                            app.last_used_at
+                        );
+                    }
                     Ok(())
                 }
                 Err(error) => Err(error.message().to_owned()),
             },
-        },
-        UserCommand::App { action } => match action {
-            AppCommand::List { username } => {
-                match xboct_log_server::oauth::list_user_apps(&store, &username).await {
-                    Ok(apps) => {
-                        for app in apps {
-                            println!(
-                                "{} {} {} {} {}",
-                                app.client_id,
-                                app.client_name,
-                                app.authorizations,
-                                app.connected_at,
-                                app.last_used_at
-                            );
-                        }
-                        Ok(())
-                    }
-                    Err(error) => Err(error.message().to_owned()),
-                }
-            }
             AppCommand::Revoke {
                 username,
                 client_id,
-            } => {
-                match xboct_log_server::oauth::revoke_user_app(&store, &username, &client_id).await
-                {
-                    Ok(()) => {
-                        println!("disconnected {client_id} from {username}");
-                        Ok(())
-                    }
-                    Err(error) => Err(error.message().to_owned()),
+            } => match accounts.revoke_connected_app(&username, &client_id).await {
+                Ok(()) => {
+                    println!("disconnected {client_id} from {username}");
+                    Ok(())
                 }
-            }
+                Err(error) => Err(error.message().to_owned()),
+            },
         },
     };
     store.close().await;
@@ -182,11 +172,11 @@ pub async fn run(options: User) -> Result<(), String> {
 }
 
 async fn set_instance_role(
-    store: &AuthStore,
+    accounts: &AccountService,
     username: &str,
     role: InstanceRole,
 ) -> Result<(), String> {
-    match store.set_instance_role(username, role).await {
+    match accounts.set_instance_role(username, role).await {
         Ok(()) => {
             println!("{username} is now {role}");
             Ok(())

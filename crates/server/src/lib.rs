@@ -22,6 +22,7 @@ use xboct_log_core::{
 };
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
+use crate::accounts::AccountService;
 use crate::auth::{AuthContext, AuthMode, AuthStore, parse_credential};
 use crate::contract::ErrorBody;
 use crate::oauth::OAuthRuntime;
@@ -51,6 +52,7 @@ pub struct AppState {
     pub events: Arc<Events>,
     pub sessions: Arc<dyn SessionStore>,
     pub auth: Arc<AuthStore>,
+    pub accounts: Arc<AccountService>,
     pub oauth: Arc<OAuthRuntime>,
     pub web: Arc<WebDir>,
     pub instance_id: String,

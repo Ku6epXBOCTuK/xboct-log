@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::auth::Password;
 use crate::oauth::{ClientMetadata, ClientMetadataResolver, OAuthRuntime, PublicOrigin};
 use async_trait::async_trait;
 use axum::extract::ConnectInfo;
@@ -24,8 +25,8 @@ fn challenge(verifier: &str) -> String {
 async fn app_with_user(name: &str) -> TestApp {
     let app = test_migrated_app().await;
     app.state
-        .auth
-        .create_user_with_role(name, PASSWORD, InstanceRole::Admin)
+        .accounts
+        .create_user(name, Password::new(PASSWORD), InstanceRole::Admin)
         .await
         .unwrap();
     app
@@ -493,8 +494,8 @@ async fn refresh_rotation_detects_reuse_and_password_reset_revokes_tokens() {
     let access = second_tokens["access_token"].as_str().unwrap().to_owned();
     let refresh = second_tokens["refresh_token"].as_str().unwrap().to_owned();
     app.state
-        .auth
-        .reset_password("alice", "a new password")
+        .accounts
+        .reset_password("alice", Password::new("a new password"))
         .await
         .unwrap();
     let (status, _) = mcp_initialize(&app.router, Some(&access), &[]).await;

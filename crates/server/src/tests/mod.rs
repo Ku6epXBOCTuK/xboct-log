@@ -97,6 +97,7 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
             .await
             .unwrap(),
     );
+    let accounts = Arc::new(crate::accounts::AccountService::new(auth.clone()));
     xboct_log_test_support::write_web(&dir.join("web"));
     let web = Arc::new(WebDir::open(dir.join("web")).unwrap());
     let state = AppState {
@@ -105,6 +106,7 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
         events: Arc::new(events),
         sessions: Arc::new(SqliteSessionStore::open(":memory:").await.unwrap()),
         auth,
+        accounts,
         oauth: crate::oauth::OAuthRuntime::production(
             crate::oauth::PublicOrigin::parse("http://127.0.0.1:45883").unwrap(),
         ),

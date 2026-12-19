@@ -26,6 +26,9 @@ async fn router(dir: &Path) -> (Router, AppState) {
             .await
             .unwrap(),
     );
+    let accounts = Arc::new(xboct_log_server::accounts::AccountService::new(
+        auth.clone(),
+    ));
     xboct_log_test_support::write_web(&dir.join("web"));
     let web = Arc::new(WebDir::open(dir.join("web")).unwrap());
     let state = AppState {
@@ -34,6 +37,7 @@ async fn router(dir: &Path) -> (Router, AppState) {
         events: Arc::new(Events::new()),
         sessions,
         auth,
+        accounts,
         oauth: xboct_log_server::oauth::OAuthRuntime::production(
             xboct_log_server::oauth::PublicOrigin::parse("http://127.0.0.1:45883").unwrap(),
         ),

@@ -1,9 +1,11 @@
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
 
 use super::*;
-use crate::auth::{AuthStore, COOKIE_NAME, TOKEN_HEADER};
+use crate::accounts::AccountService;
+use crate::auth::{AuthStore, COOKIE_NAME, Password, TOKEN_HEADER};
 
 const PASSWORD: &str = "correct horse battery";
 
@@ -83,8 +85,12 @@ async fn required_app_with_origin(name: &str, origin: &str) -> (TestApp, Router,
     let test = test_migrated_app().await.with_origin(origin);
     let actor = test
         .state
-        .auth
-        .create_user_with_role(name, PASSWORD, xboct_log_core::InstanceRole::Admin)
+        .accounts
+        .create_user(
+            name,
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Admin,
+        )
         .await
         .unwrap();
     let router = crate::app(test.state.clone(), true);
@@ -244,7 +250,15 @@ async fn required_mode_needs_a_session_for_protected_routes() {
 #[tokio::test]
 async fn login_under_another_user_revokes_the_presented_session() {
     let (app, router, _) = required_app("alice").await;
-    app.state.auth.create_user("bob", PASSWORD).await.unwrap();
+    app.state
+        .accounts
+        .create_user(
+            "bob",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Member,
+        )
+        .await
+        .unwrap();
 
     let (_, _, body) = call(
         &router,
@@ -478,8 +492,15 @@ async fn proxied_logout_clears_the_cookie_with_secure() {
 async fn adding_a_user_switches_mode_on_the_next_request() {
     let app = test_migrated_app().await;
     let path = app.state.config.data.auth_db();
-    let external = AuthStore::open(&path, &app.state.config).await.unwrap();
-    external.create_user("alice", PASSWORD).await.unwrap();
+    let external = Arc::new(AuthStore::open(&path, &app.state.config).await.unwrap());
+    AccountService::new(external.clone())
+        .create_user(
+            "alice",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Admin,
+        )
+        .await
+        .unwrap();
 
     let (status, _, body) = app.get("/api/auth/state").await;
     assert_eq!(status, StatusCode::OK);
@@ -510,9 +531,9 @@ async fn resetting_a_password_revokes_the_session_on_the_next_request() {
     assert_eq!(status, StatusCode::OK);
 
     let path = app.state.config.data.auth_db();
-    let external = AuthStore::open(&path, &app.state.config).await.unwrap();
-    external
-        .reset_password("alice", "another correct horse")
+    let external = Arc::new(AuthStore::open(&path, &app.state.config).await.unwrap());
+    AccountService::new(external.clone())
+        .reset_password("alice", Password::new("another correct horse"))
         .await
         .unwrap();
     external.close().await;
@@ -669,8 +690,15 @@ async fn clearing_attempts_lifts_a_lockout() {
         StatusCode::TOO_MANY_REQUESTS
     );
 
-    app.state.auth.clear_login_attempts("alice").await.unwrap();
-    assert_eq!(sign_in(&router, "alice", PASSWORD).await.0, StatusCode::OK);
+    app.state
+        .accounts
+        .reset_password("alice", Password::new("another password"))
+        .await
+        .unwrap();
+    assert_eq!(
+        sign_in(&router, "alice", "another password").await.0,
+        StatusCode::OK
+    );
     app.stop().await;
 }
 
@@ -680,15 +708,11 @@ async fn grant_project_role(
     project_id: &str,
     role: xboct_log_core::ProjectRole,
 ) {
-    crate::accounts::grant_project_role(
-        &test.state.auth,
-        &test.state.db,
-        username,
-        project_id,
-        role,
-    )
-    .await
-    .unwrap();
+    test.state
+        .accounts
+        .grant_project_role(&test.state.db, username, project_id, role)
+        .await
+        .unwrap();
 }
 
 async fn sign_in_token(router: &Router, name: &str) -> String {
@@ -758,8 +782,12 @@ async fn project_roles_limit_reads_and_writes() {
     let key_a = task_a["id"].as_str().unwrap().to_owned();
     let key_b = task_b["id"].as_str().unwrap().to_owned();
     test.state
-        .auth
-        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .accounts
+        .create_user(
+            "bob",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Member,
+        )
         .await
         .unwrap();
     grant_project_role(&test, "bob", &a_id, xboct_log_core::ProjectRole::Read).await;
@@ -857,7 +885,7 @@ async fn project_roles_limit_reads_and_writes() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     test.state
-        .auth
+        .accounts
         .remove_project_grant("bob", &a_id)
         .await
         .unwrap();
@@ -894,8 +922,12 @@ async fn forbidden_create_is_not_cached_by_idempotency() {
     .await;
     let project_id = project["id"].as_str().unwrap().to_owned();
     test.state
-        .auth
-        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .accounts
+        .create_user(
+            "bob",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Member,
+        )
         .await
         .unwrap();
     grant_project_role(&test, "bob", &project_id, xboct_log_core::ProjectRole::Read).await;
@@ -964,8 +996,12 @@ async fn plans_reject_items_from_foreign_projects() {
     )
     .await;
     test.state
-        .auth
-        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .accounts
+        .create_user(
+            "bob",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Member,
+        )
         .await
         .unwrap();
     grant_project_role(
@@ -1018,8 +1054,12 @@ async fn documents_and_media_respect_project_read_grants() {
     assert_eq!(status, StatusCode::OK);
     let attachment_id = attachment["item"]["id"].as_str().unwrap().to_owned();
     test.state
-        .auth
-        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .accounts
+        .create_user(
+            "bob",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Member,
+        )
         .await
         .unwrap();
     grant_project_role(
@@ -1140,8 +1180,12 @@ async fn members_manage_plan_items_but_not_plan_metadata() {
     assert_eq!(status, StatusCode::OK);
     let (_, document) = post_json_token(        &router,        &root_token,        "/api/documents_create",        serde_json::json!({            "project_id": project_id,            "kind": "spec",            "title": "Spec",            "body": "text"        }),    )    .await;
     test.state
-        .auth
-        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .accounts
+        .create_user(
+            "bob",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Member,
+        )
         .await
         .unwrap();
     grant_project_role(
@@ -1248,7 +1292,14 @@ async fn members_manage_plan_items_but_not_plan_metadata() {
 async fn fresh_migration_creates_no_admin_accounts() {
     let test = test_migrated_app().await;
     assert_eq!(test.state.auth.admin_count().await.unwrap(), 0);
-    assert!(test.state.auth.list_accounts().await.unwrap().is_empty());
+    assert!(
+        test.state
+            .accounts
+            .list_accounts()
+            .await
+            .unwrap()
+            .is_empty()
+    );
     test.stop().await;
 }
 
@@ -1266,8 +1317,12 @@ async fn writers_create_and_restore_tags_but_only_admins_archive_or_rename() {
     assert_eq!(status, StatusCode::OK);
     let project_id = project["id"].as_str().unwrap().to_owned();
     test.state
-        .auth
-        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .accounts
+        .create_user(
+            "bob",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Member,
+        )
         .await
         .unwrap();
     let bob_token = sign_in_token(&router, "bob").await;
@@ -1378,33 +1433,37 @@ async fn last_admin_cannot_be_demoted() {
     let (test, _, _) = required_app("root").await;
     let error = test
         .state
-        .auth
+        .accounts
         .set_instance_role("root", xboct_log_core::InstanceRole::Member)
         .await
         .expect_err("last admin demote");
     assert_eq!(error.kind(), xboct_log_core::AppErrorKind::Conflict);
     assert_eq!(test.state.auth.admin_count().await.unwrap(), 1);
     test.state
-        .auth
-        .create_user_with_role("second", PASSWORD, xboct_log_core::InstanceRole::Admin)
+        .accounts
+        .create_user(
+            "second",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Admin,
+        )
         .await
         .unwrap();
     test.state
-        .auth
+        .accounts
         .set_instance_role("root", xboct_log_core::InstanceRole::Member)
         .await
         .unwrap();
     assert_eq!(test.state.auth.admin_count().await.unwrap(), 1);
     let error = test
         .state
-        .auth
+        .accounts
         .set_instance_role("second", xboct_log_core::InstanceRole::Member)
         .await
         .expect_err("last admin demote");
     assert_eq!(error.kind(), xboct_log_core::AppErrorKind::Conflict);
     let error = test
         .state
-        .auth
+        .accounts
         .set_instance_role("missing", xboct_log_core::InstanceRole::Member)
         .await
         .expect_err("missing user");
@@ -1415,20 +1474,30 @@ async fn last_admin_cannot_be_demoted() {
 #[tokio::test]
 async fn project_grant_requires_an_existing_project() {
     let (test, _, _) = required_app("root").await;
-    test.state.auth.create_user("bob", PASSWORD).await.unwrap();
-    let error = crate::accounts::grant_project_role(
-        &test.state.auth,
-        &test.state.db,
-        "bob",
-        "missing",
-        xboct_log_core::ProjectRole::Read,
-    )
-    .await
-    .expect_err("unknown project");
+    test.state
+        .accounts
+        .create_user(
+            "bob",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Member,
+        )
+        .await
+        .unwrap();
+    let error = test
+        .state
+        .accounts
+        .grant_project_role(
+            &test.state.db,
+            "bob",
+            "missing",
+            xboct_log_core::ProjectRole::Read,
+        )
+        .await
+        .expect_err("unknown project");
     assert_eq!(error.kind(), xboct_log_core::AppErrorKind::NotFound);
     let account = test
         .state
-        .auth
+        .accounts
         .list_accounts()
         .await
         .unwrap()
@@ -1444,7 +1513,7 @@ async fn machine_token_authenticates_api_and_mcp_from_headers_only() {
     let (app, router, name) = required_app("alice").await;
     let issued = app
         .state
-        .auth
+        .accounts
         .create_user_token(&name, "agent")
         .await
         .unwrap();
@@ -1453,14 +1522,14 @@ async fn machine_token_authenticates_api_and_mcp_from_headers_only() {
         &router,
         Method::POST,
         "/api/tasks_list",
-        Some(&issued.token),
+        Some(issued.token.expose()),
         None,
         "{}",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    let bearer = format!("Bearer {}", issued.token);
+    let bearer = format!("Bearer {}", issued.token.expose());
     let (status, _, _) = call_with_headers(
         &router,
         Method::POST,
@@ -1471,7 +1540,7 @@ async fn machine_token_authenticates_api_and_mcp_from_headers_only() {
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    let lowercase = format!("bearer {}", issued.token);
+    let lowercase = format!("bearer {}", issued.token.expose());
     let (status, _, _) = call_with_headers(
         &router,
         Method::POST,
@@ -1487,7 +1556,7 @@ async fn machine_token_authenticates_api_and_mcp_from_headers_only() {
         Method::POST,
         "/api/tasks_list",
         None,
-        Some(&issued.token),
+        Some(issued.token.expose()),
         "{}",
     )
     .await;
@@ -1497,7 +1566,7 @@ async fn machine_token_authenticates_api_and_mcp_from_headers_only() {
         &router,
         Method::POST,
         "/mcp",
-        Some(&issued.token),
+        Some(issued.token.expose()),
         None,
         "{}",
     )
@@ -1533,8 +1602,9 @@ async fn machine_token_authenticates_api_and_mcp_from_headers_only() {
 async fn machine_token_issued_in_another_store_works_and_revoke_blocks_it() {
     let (app, router, name) = required_app("alice").await;
     let path = app.state.config.data.auth_db();
-    let external = AuthStore::open(&path, &app.state.config).await.unwrap();
-    let issued = external
+    let external = Arc::new(AuthStore::open(&path, &app.state.config).await.unwrap());
+    let external_accounts = AccountService::new(external.clone());
+    let issued = external_accounts
         .create_user_token(&name, "cli agent")
         .await
         .unwrap();
@@ -1543,22 +1613,25 @@ async fn machine_token_issued_in_another_store_works_and_revoke_blocks_it() {
         &router,
         Method::POST,
         "/api/tasks_list",
-        Some(&issued.token),
+        Some(issued.token.expose()),
         None,
         "{}",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let listed = app.state.auth.list_user_tokens(&name).await.unwrap();
+    let listed = app.state.accounts.list_user_tokens(&name).await.unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, issued.id);
 
-    external.revoke_user_token(&issued.id).await.unwrap();
+    external_accounts
+        .revoke_user_token(&issued.id)
+        .await
+        .unwrap();
     let (status, _, _) = call(
         &router,
         Method::POST,
         "/api/tasks_list",
-        Some(&issued.token),
+        Some(issued.token.expose()),
         None,
         "{}",
     )
@@ -1573,14 +1646,14 @@ async fn password_reset_in_another_store_revokes_machine_tokens() {
     let (app, router, name) = required_app("alice").await;
     let issued = app
         .state
-        .auth
+        .accounts
         .create_user_token(&name, "agent")
         .await
         .unwrap();
     let path = app.state.config.data.auth_db();
-    let external = AuthStore::open(&path, &app.state.config).await.unwrap();
-    external
-        .reset_password(&name, "another correct horse")
+    let external = Arc::new(AuthStore::open(&path, &app.state.config).await.unwrap());
+    AccountService::new(external.clone())
+        .reset_password(&name, Password::new("another correct horse"))
         .await
         .unwrap();
 
@@ -1588,7 +1661,7 @@ async fn password_reset_in_another_store_revokes_machine_tokens() {
         &router,
         Method::POST,
         "/api/tasks_list",
-        Some(&issued.token),
+        Some(issued.token.expose()),
         None,
         "{}",
     )
@@ -1603,7 +1676,7 @@ async fn logout_and_login_do_not_revoke_a_machine_token() {
     let (app, router, name) = required_app("alice").await;
     let issued = app
         .state
-        .auth
+        .accounts
         .create_user_token(&name, "agent")
         .await
         .unwrap();
@@ -1612,7 +1685,7 @@ async fn logout_and_login_do_not_revoke_a_machine_token() {
         &router,
         Method::POST,
         "/api/auth/logout",
-        Some(&issued.token),
+        Some(issued.token.expose()),
         None,
         "",
     )
@@ -1622,7 +1695,7 @@ async fn logout_and_login_do_not_revoke_a_machine_token() {
         &router,
         Method::POST,
         "/api/auth/login",
-        Some(&issued.token),
+        Some(issued.token.expose()),
         None,
         &login_body("alice"),
     )
@@ -1632,7 +1705,7 @@ async fn logout_and_login_do_not_revoke_a_machine_token() {
         &router,
         Method::POST,
         "/api/tasks_list",
-        Some(&issued.token),
+        Some(issued.token.expose()),
         None,
         "{}",
     )
@@ -1655,20 +1728,29 @@ async fn machine_token_rights_follow_project_grants() {
     assert_eq!(status, StatusCode::OK);
     let project_id = project["id"].as_str().unwrap().to_owned();
     test.state
-        .auth
-        .create_user_with_role("bob", PASSWORD, xboct_log_core::InstanceRole::Member)
+        .accounts
+        .create_user(
+            "bob",
+            Password::new(PASSWORD),
+            xboct_log_core::InstanceRole::Member,
+        )
         .await
         .unwrap();
     grant_project_role(&test, "bob", &project_id, xboct_log_core::ProjectRole::Read).await;
     let issued = test
         .state
-        .auth
+        .accounts
         .create_user_token("bob", "agent")
         .await
         .unwrap();
     let body = serde_json::json!({"project_id": project_id, "title": "Agent task"});
-    let (status, _) =
-        post_json_token(&router, &issued.token, "/api/tasks_create", body.clone()).await;
+    let (status, _) = post_json_token(
+        &router,
+        issued.token.expose(),
+        "/api/tasks_create",
+        body.clone(),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
     grant_project_role(
@@ -1678,18 +1760,19 @@ async fn machine_token_rights_follow_project_grants() {
         xboct_log_core::ProjectRole::Write,
     )
     .await;
-    let (status, task) = post_json_token(&router, &issued.token, "/api/tasks_create", body).await;
+    let (status, task) =
+        post_json_token(&router, issued.token.expose(), "/api/tasks_create", body).await;
     assert_eq!(status, StatusCode::OK);
     let task_id = task["id"].as_str().unwrap().to_owned();
 
     test.state
-        .auth
+        .accounts
         .remove_project_grant("bob", &project_id)
         .await
         .unwrap();
     let (status, _) = post_json_token(
         &router,
-        &issued.token,
+        issued.token.expose(),
         "/api/tasks_get",
         serde_json::json!({"task_id": task_id}),
     )

@@ -9,7 +9,6 @@ use std::sync::Arc;
 pub use client::{ClientMetadata, ClientMetadataResolver, ReqwestClientMetadataResolver};
 pub use origin::PublicOrigin;
 pub use store::ConnectedApp;
-pub use store::{list_user_apps, revoke_user_app};
 
 pub struct OAuthRuntime {
     pub origin: PublicOrigin,
