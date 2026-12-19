@@ -1,40 +1,43 @@
 import * as vscode from "vscode";
 
 export const VIEW_TYPE = "xboctLog";
-export const APP_NAME = "xboct-log";
 export const DEFAULT_SERVER_URL = __PRODUCT_DEFAULT_SERVER_URL__;
+
+export interface ValidServerTarget {
+	kind: "valid";
+	url: string;
+	origin: string;
+}
+
+export type ServerTarget =
+	| ValidServerTarget
+	| { kind: "invalid"; value: string };
 
 export function configuration(): vscode.WorkspaceConfiguration {
 	return vscode.workspace.getConfiguration(VIEW_TYPE);
 }
 
-export function serverUrl(): string {
+export function serverTarget(): ServerTarget {
 	const configured = configuration().get<string>(
 		"serverUrl",
 		DEFAULT_SERVER_URL,
 	);
+	const value = configured.trim();
 
-	return configured.replace(/\/+$/, "");
-}
-
-export function portFromUrl(): string {
 	try {
-		return new URL(serverUrl()).port || __PRODUCT_PORT__;
-	} catch {
-		return __PRODUCT_PORT__;
-	}
-}
+		const parsed = new URL(value);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			return { kind: "invalid", value };
+		}
 
-export function frameOrigin(): string {
-	try {
-		return new URL(serverUrl()).origin;
+		return {
+			kind: "valid",
+			url: parsed.toString().replace(/\/+$/, ""),
+			origin: parsed.origin,
+		};
 	} catch {
-		return serverUrl();
+		return { kind: "invalid", value };
 	}
-}
-
-export function autoStart(): boolean {
-	return configuration().get<boolean>("autoStart", true);
 }
 
 export function currentTheme(): "light" | "dark" {

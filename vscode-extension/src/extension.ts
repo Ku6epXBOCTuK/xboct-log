@@ -5,14 +5,12 @@ import {
 	stopClipboardHelper,
 } from "./clipboard";
 import { VIEW_TYPE } from "./config";
-import { stopServer } from "./server";
 import {
 	activateView,
 	closeView,
 	notifyTheme,
 	openBoard,
 	reloadBoard,
-	startAndShow,
 } from "./webview";
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -22,9 +20,6 @@ export function activate(context: vscode.ExtensionContext): void {
 			void openBoard(context);
 		}),
 		vscode.commands.registerCommand(`${VIEW_TYPE}.reload`, reloadBoard),
-		vscode.commands.registerCommand(`${VIEW_TYPE}.start`, () => {
-			void startAndShow(context);
-		}),
 		vscode.window.onDidChangeActiveColorTheme(notifyTheme),
 		activateView(context),
 		new vscode.Disposable(stopClipboardHelper),
@@ -35,6 +30,5 @@ export function activate(context: vscode.ExtensionContext): void {
 
 export function deactivate(): void {
 	closeView();
-	stopServer();
 	stopClipboardHelper();
 }

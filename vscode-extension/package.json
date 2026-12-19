@@ -32,10 +32,6 @@
 				"command": "xboctLog.reload",
 				"title": "Xboct Log: Reload",
 				"icon": "$(refresh)"
-			},
-			{
-				"command": "xboctLog.start",
-				"title": "Xboct Log: Start Server"
 			}
 		],
 		"viewsContainers": {
@@ -78,21 +74,6 @@
 					"type": "string",
 					"default": "http://127.0.0.1:45881",
 					"description": "Адрес приложения xboct-log."
-				},
-				"xboctLog.autoStart": {
-					"type": "boolean",
-					"default": true,
-					"description": "Запускать локальный сервер xboct-log, если он не отвечает."
-				},
-				"xboctLog.serverPath": {
-					"type": "string",
-					"default": "",
-					"description": "Путь к xboct-log.cmd или к команде запуска. Пустое значение означает автопоиск: установленное приложение, затем PATH."
-				},
-				"xboctLog.dataDir": {
-					"type": "string",
-					"default": "",
-					"description": "Папка данных для запускаемого сервера. Обязательна: без неё сервер не запускается."
 				}
 			}
 		}

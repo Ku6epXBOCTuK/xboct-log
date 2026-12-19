@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { context } from "esbuild";
@@ -35,10 +35,13 @@ const entryPoints = readdirSync(src)
 	)
 	.map((name) => join(src, name));
 
+const outdir = join(root, "out");
+rmSync(outdir, { recursive: true, force: true });
+
 const ctx = await context({
 	absWorkingDir: root,
 	entryPoints,
-	outdir: join(root, "out"),
+	outdir,
 	format: "cjs",
 	platform: "node",
 	target: "es2022",
@@ -46,7 +49,6 @@ const ctx = await context({
 	define: {
 		__DEBUG_LOGS__: JSON.stringify(debug),
 		__PRODUCT_DEFAULT_SERVER_URL__: JSON.stringify(productConfig.productUrl),
-		__PRODUCT_PORT__: JSON.stringify(String(productConfig.productPort)),
 	},
 });
 

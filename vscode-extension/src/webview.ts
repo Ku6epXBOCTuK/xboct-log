@@ -2,24 +2,17 @@ import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { copyImageToClipboard } from "./clipboard";
 import {
-	autoStart,
 	currentTheme,
-	frameOrigin,
-	serverUrl,
+	serverTarget,
+	type ValidServerTarget,
 	VIEW_TYPE,
 } from "./config";
 import { debugLog } from "./debug-log";
+import { checkHealth } from "./health";
 import { openRepoFile } from "./repo";
-import {
-	ensureStarted,
-	failureReason,
-	isServerUp,
-	startServer,
-} from "./server";
-
-const RELEASES_URL = "https://github.com/Ku6epXBOCTuK/xboct-log/releases";
 
 let current: vscode.WebviewPanel | undefined;
+let renderRequest = 0;
 
 export function activateView(
 	context: vscode.ExtensionContext,
@@ -66,14 +59,6 @@ export async function openBoard(
 	await render(panel);
 }
 
-export async function startAndShow(
-	context: vscode.ExtensionContext,
-): Promise<void> {
-	await openBoard(context);
-	await startServer();
-	if (current) await render(current);
-}
-
 function attach(
 	panel: vscode.WebviewPanel,
 	context: vscode.ExtensionContext,
@@ -82,15 +67,17 @@ function attach(
 
 	const messages = panel.webview.onDidReceiveMessage((message) => {
 		if (isMessage(message, "xboct-log:retry")) void render(panel);
-		if (isMessage(message, "xboct-log:start")) void startAndShow(context);
 		if (isMessage(message, "xboct-log:settings")) {
 			void vscode.commands.executeCommand(
 				"workbench.action.openSettings",
 				"xboctLog",
 			);
 		}
-		if (isMessage(message, "xboct-log:download")) {
-			void vscode.env.openExternal(vscode.Uri.parse(RELEASES_URL));
+		if (isMessage(message, "xboct-log:open-browser")) {
+			const target = serverTarget();
+			if (target.kind === "valid") {
+				void vscode.env.openExternal(vscode.Uri.parse(target.url));
+			}
 		}
 		if (isMessage(message, "xboct-log:next-tab")) {
 			void vscode.commands.executeCommand(
@@ -103,8 +90,13 @@ function attach(
 			);
 		}
 		if (isMessage(message, "xboct-log:open-media")) {
+			const target = serverTarget();
 			const url = (message as { url?: unknown }).url;
-			if (typeof url === "string" && isServerUrl(url)) {
+			if (
+				target.kind === "valid" &&
+				typeof url === "string" &&
+				isServerUrl(url, target)
+			) {
 				void vscode.env.openExternal(vscode.Uri.parse(url));
 			}
 		}
@@ -161,25 +153,32 @@ function attach(
 }
 
 export async function render(panel: vscode.WebviewPanel): Promise<void> {
-	if (await isServerUp()) {
-		panel.webview.html = boardHtml(currentTheme());
+	const request = ++renderRequest;
+	const target = serverTarget();
+
+	if (target.kind === "invalid") {
+		panel.webview.html = offlineHtml(
+			"Адрес сервера некорректен.",
+			target.value,
+			undefined,
+		);
 		return;
 	}
 
-	if (!autoStart()) {
-		panel.webview.html = offlineHtml("Сервис не запущен.");
+	panel.webview.html = checkingHtml(target);
+	const health = await checkHealth(target.url);
+	if (request !== renderRequest) return;
+
+	if (health.kind === "ready") {
+		panel.webview.html = boardHtml(currentTheme(), target);
 		return;
 	}
 
-	panel.webview.html = startingHtml();
-	const started = await ensureStarted();
-
-	if (started && (await isServerUp())) {
-		panel.webview.html = boardHtml(currentTheme());
-		return;
-	}
-
-	panel.webview.html = offlineHtml(failureReason(started));
+	const reason =
+		health.kind === "unreachable"
+			? "Сервер не отвечает."
+			: "По адресу отвечает не Xboct Log.";
+	panel.webview.html = offlineHtml(reason, target.url, target);
 }
 
 function isMessage(message: unknown, type: string): boolean {
@@ -190,9 +189,9 @@ function isMessage(message: unknown, type: string): boolean {
 	);
 }
 
-function isServerUrl(value: string): boolean {
+function isServerUrl(value: string, target: ValidServerTarget): boolean {
 	try {
-		return new URL(value).origin === new URL(serverUrl()).origin;
+		return new URL(value).origin === target.origin;
 	} catch {
 		return false;
 	}
@@ -216,8 +215,13 @@ function escapeHtml(value: string): string {
 		.replace(/"/g, "&quot;");
 }
 
-function page(body: string, script: string): string {
+function page(
+	body: string,
+	script: string,
+	frameOrigin: string | undefined,
+): string {
 	const nonce = randomBytes(16).toString("hex");
+	const frameSrc = frameOrigin === undefined ? "'none'" : frameOrigin;
 
 	return `<!DOCTYPE html>
 <html lang="ru">
@@ -225,7 +229,7 @@ function page(body: string, script: string): string {
 		<meta charset="utf-8" />
 		<meta
 			http-equiv="Content-Security-Policy"
-			content="default-src 'none'; frame-src ${frameOrigin()}; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'"
+			content="default-src 'none'; frame-src ${frameSrc}; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'"
 		/>
 		<style>
 			body {
@@ -307,8 +311,8 @@ function page(body: string, script: string): string {
 </html>`;
 }
 
-function boardHtml(theme: "light" | "dark"): string {
-	const src = `${serverUrl()}/?theme=${theme}`;
+function boardHtml(theme: "light" | "dark", target: ValidServerTarget): string {
+	const src = escapeHtml(`${target.url}/?theme=${theme}`);
 
 	return page(
 		`<iframe id="board" src="${src}" allow="clipboard-write" style="position:fixed;inset:0;border:0;width:100%;height:100%"></iframe>`,
@@ -368,33 +372,43 @@ function boardHtml(theme: "light" | "dark"): string {
 				}
 			});
 		`,
+		target.origin,
 	);
 }
 
-function startingHtml(): string {
-	return page(`<h1>Xboct Log</h1><p>Запускаю сервис…</p>`, "");
+function checkingHtml(target: ValidServerTarget): string {
+	return page(`<h1>Xboct Log</h1><p>Проверяю сервер…</p>`, "", target.origin);
 }
 
-function offlineHtml(reason: string): string {
+function offlineHtml(
+	reason: string,
+	address: string,
+	target: ValidServerTarget | undefined,
+): string {
+	const browserButton =
+		target === undefined
+			? ""
+			: `<button id="browser" class="secondary">Открыть в браузере</button>`;
+
 	return page(
 		`
 			<h1>Xboct Log не отвечает</h1>
-			<p>${escapeHtml(reason)} Адрес: <code>${escapeHtml(serverUrl())}</code></p>
+			<p>${escapeHtml(reason)} Адрес: <code>${escapeHtml(address)}</code></p>
 			<div class="actions">
-				<button id="start">Запустить</button>
-				<button id="retry" class="secondary">Проверить снова</button>
+				<button id="retry">Проверить снова</button>
+				${browserButton}
 				<button id="settings" class="secondary">Настройки</button>
-				<button id="download" class="secondary">Скачать</button>
 			</div>
 		`,
 		`
-			const buttons = ["start", "retry", "settings", "download"];
+			const buttons = ["retry", "browser", "settings"];
 
 			for (const id of buttons) {
 				const button = document.getElementById(id);
+				if (!button) continue;
 				button.addEventListener("click", () => {
 					api.postMessage({ type: "xboct-log:" + id });
-					if (id === "start" || id === "retry") {
+					if (id === "retry") {
 						button.disabled = true;
 						button.textContent = "Проверяю…";
 					}
@@ -408,5 +422,6 @@ function offlineHtml(reason: string): string {
 				}
 			});
 		`,
+		target?.origin,
 	);
 }
