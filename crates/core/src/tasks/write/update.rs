@@ -59,15 +59,9 @@ pub async fn update_task_detailed(
     }
 
     let now = now_iso();
-    let (blocked_from_status, auto_closed): (Option<String>, i64) = sqlx::query_as(
-        "SELECT blocked_from_status, auto_closed FROM tasks WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
-    )
-    .bind(target.as_str())
-    .fetch_one(&mut *conn)
-    .await?;
+    let current_status = load_status(&mut conn, &target).await?;
     let mut before = TaskColumns::from(&current);
-    before.blocked_from_status = blocked_from_status;
-    before.auto_closed = auto_closed != 0;
+    before.status = current_status.clone();
     let mut next = before.clone();
     next.updated_at = now.clone();
     let status_touched = patch.status.is_some() || patch.closed_reason.get().is_some();
@@ -86,55 +80,8 @@ pub async fn update_task_detailed(
     if fields.due_at.is_set() {
         next.due_at = fields.due_at.get().cloned();
     }
-    if fields.blocked_reason.is_set() {
-        next.blocked_reason = fields.blocked_reason.get().cloned();
-    }
     if let Some(description) = &patch.description {
         next.description = linkify_stable_refs(&mut *conn, description).await?;
-    }
-
-    if status_touched {
-        next.status = next_status;
-        if next_status.is_closed() && current.closed_at.is_none() {
-            next.closed_at = Some(now.clone());
-        } else if !next_status.is_closed() {
-            next.closed_at = None;
-        }
-        if next_status == Status::Blocked {
-            if current.status != Status::Blocked {
-                let previous = if is_restorable_status(current.status) {
-                    Some(current.status.as_str().to_string())
-                } else {
-                    None
-                };
-                next.blocked_from_status = previous;
-            }
-        } else {
-            next.blocked_from_status = None;
-            if current.blocked_reason.is_some() && !patch.blocked_reason.is_set() {
-                next.blocked_reason = None;
-            }
-        }
-        if next_status != current.status {
-            next.auto_closed = false;
-        }
-    }
-
-    if !status_touched
-        && patch.blocked_reason.is_set()
-        && current.blocked_reason.is_some()
-        && next.blocked_reason.is_none()
-        && let Some(restored) = release_decision(
-            current.status,
-            before.blocked_from_status.as_deref(),
-            false,
-            !open_blockers.is_empty(),
-            target.as_str(),
-        )?
-    {
-        next.status = restored;
-        next.blocked_from_status = None;
-        next.auto_closed = false;
     }
 
     let next_closed_reason = if !next_status.is_closed() {
@@ -151,8 +98,16 @@ pub async fn update_task_detailed(
     } else {
         None
     };
+
+    if status_touched {
+        next.status.apply_requested_status(next_status, &now);
+    }
     if let Some(reason) = next_closed_reason {
-        next.closed_reason = reason;
+        next.status.set_closed_reason(reason);
+    }
+    if fields.blocked_reason.is_set() {
+        next.status
+            .set_blocked_reason(fields.blocked_reason.get().cloned());
     }
 
     if let Some(priority) = patch.priority {
@@ -230,10 +185,6 @@ pub async fn update_task_detailed(
 
     let description_changed = TaskColumns::diff(&before, &next).description_changed;
 
-    let closed_now = patch.status.is_some_and(Status::is_closed) && !current.status.is_closed();
-    let reopened_now =
-        patch.status.is_some_and(|status| !status.is_closed()) && current.status.is_closed();
-
     if description_changed {
         record_revision(
             &mut conn,
@@ -248,11 +199,10 @@ pub async fn update_task_detailed(
         .await?;
     }
     let mut update = sqlx::query(
-        "UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, is_epic = ?, epic_id = (SELECT task_id FROM task_keys WHERE key = ?), scope_id = ?, code_path = ?, code_symbol = ?, estimate = ?, assignee = ?, due_at = ?, blocked_reason = ?, closed_at = ?, closed_reason = ?, blocked_from_status = ?, auto_closed = ?, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
+        "UPDATE tasks SET title = ?, description = ?, priority = ?, is_epic = ?, epic_id = (SELECT task_id FROM task_keys WHERE key = ?), scope_id = ?, code_path = ?, code_symbol = ?, estimate = ?, assignee = ?, due_at = ?, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)",
     );
     update = update.bind(next.title.as_str());
     update = update.bind(next.description.as_str());
-    update = update.bind(next.status.as_str());
     update = update.bind(next.priority.as_str());
     update = update.bind(i64::from(next.is_epic));
     update = update.bind(next.epic_id.as_ref().map(TaskKey::as_str));
@@ -262,13 +212,9 @@ pub async fn update_task_detailed(
     update = update.bind(next.estimate.as_ref().map(|value| value.as_str()));
     update = update.bind(next.assignee.as_ref().map(AssigneeName::as_str));
     update = update.bind(next.due_at.as_deref());
-    update = update.bind(next.blocked_reason.as_deref());
-    update = update.bind(next.closed_at.as_deref());
-    update = update.bind(next.closed_reason.as_deref());
-    update = update.bind(next.blocked_from_status.as_deref());
-    update = update.bind(i64::from(next.auto_closed));
     update = update.bind(next.updated_at.as_str());
     update.bind(target.as_str()).execute(&mut *conn).await?;
+    write_status(&mut conn, &target, &next.status, &now).await?;
 
     if patch.tags.is_some() {
         sqlx::query(
@@ -287,16 +233,40 @@ pub async fn update_task_detailed(
             .await?;
         }
     }
-    let affected = blocking_downstream(&mut conn, std::slice::from_ref(&target)).await?;
-    let reblocked = reopened_now
-        && current.status.is_closed()
-        && patch.status.is_some_and(is_restorable_status);
-    let checked = if reblocked {
-        affected.as_slice()
+
+    let release_on_reason = !status_touched
+        && patch.blocked_reason.is_set()
+        && current_status.blocked_reason().is_some()
+        && next.status.blocked_reason().is_none();
+    let reopened_from_closed =
+        current.status.is_closed() && !next_status.is_closed() && is_restorable_status(next_status);
+    let include_root = release_on_reason || reopened_from_closed;
+    let epic_change = if !current.status.is_closed() && next_status.is_closed() {
+        Some(EpicChange::CloseIfComplete(target.clone()))
+    } else if current.status.is_closed() && !next_status.is_closed() {
+        Some(EpicChange::ReopenIfAutoClosed(target.clone()))
     } else {
-        &affected[1..]
+        None
     };
-    let shifts = sync_blocking_status(&mut conn, checked).await?;
+    let outcome = reconcile_status(
+        &mut conn,
+        std::slice::from_ref(&target),
+        include_root,
+        epic_change,
+        &now,
+    )
+    .await?;
+    let excluded = release_on_reason.then_some(&target);
+    let ReconcileOutcome {
+        shifts,
+        closed_epic,
+        reopened_epic,
+    } = outcome;
+    let shifts = shifts
+        .into_iter()
+        .filter(|shift| excluded.is_none_or(|key| shift.task_id != *key))
+        .collect();
+    let mut released = shifts_to_released(shifts);
 
     let mut link_changes = Vec::new();
     let mut link_released = Vec::new();
@@ -330,18 +300,6 @@ pub async fn update_task_detailed(
             .into_iter()
             .filter(|change| change.field != TaskField::Status),
     );
-
-    let closed_epic = if closed_now {
-        auto_close_epic(&mut *conn, &target, &now).await?
-    } else {
-        None
-    };
-    let reopened_epic = if reopened_now {
-        reopen_auto_closed_epic(&mut *conn, &target, &now).await?
-    } else {
-        None
-    };
-    let mut released = shifts_to_released(shifts);
     released.extend(link_released);
     Ok(UpdateOutcome {
         task,

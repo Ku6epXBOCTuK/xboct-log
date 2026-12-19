@@ -58,7 +58,7 @@ impl NormalizedTaskFields {
 pub(crate) struct TaskColumns {
     pub title: String,
     pub description: String,
-    pub status: Status,
+    pub status: TaskStatus,
     pub priority: Priority,
     pub is_epic: bool,
     pub epic_id: Option<TaskKey>,
@@ -69,11 +69,6 @@ pub(crate) struct TaskColumns {
     pub estimate: Option<Estimate>,
     pub assignee: Option<AssigneeName>,
     pub due_at: Option<String>,
-    pub blocked_reason: Option<String>,
-    pub closed_at: Option<String>,
-    pub closed_reason: Option<String>,
-    pub blocked_from_status: Option<String>,
-    pub auto_closed: bool,
     pub updated_at: String,
 }
 
@@ -82,7 +77,7 @@ impl From<&Task> for TaskColumns {
         Self {
             title: task.title.clone(),
             description: task.description.clone().unwrap_or_default(),
-            status: task.status,
+            status: TaskStatus::from_task(task),
             priority: task.priority,
             is_epic: task.is_epic,
             epic_id: task.epic_id.clone(),
@@ -93,11 +88,6 @@ impl From<&Task> for TaskColumns {
             estimate: task.estimate,
             assignee: task.assignee.clone(),
             due_at: task.due_at.clone(),
-            blocked_reason: task.blocked_reason.clone(),
-            closed_at: task.closed_at.clone(),
-            closed_reason: task.closed_reason.clone(),
-            blocked_from_status: None,
-            auto_closed: false,
             updated_at: task.updated_at.clone(),
         }
     }
@@ -119,7 +109,9 @@ impl TaskColumns {
                     None
                 }
                 TaskField::Title => value_change(*field, &before.title, &after.title),
-                TaskField::Status => value_change(*field, &before.status, &after.status),
+                TaskField::Status => {
+                    value_change(*field, &before.status.status(), &after.status.status())
+                }
                 TaskField::Priority => value_change(*field, &before.priority, &after.priority),
                 TaskField::IsEpic => value_change(*field, &before.is_epic, &after.is_epic),
                 TaskField::EpicId => option_change(
@@ -146,12 +138,16 @@ impl TaskColumns {
                 ),
                 TaskField::Assignee => option_change(*field, &before.assignee, &after.assignee),
                 TaskField::DueAt => option_change(*field, &before.due_at, &after.due_at),
-                TaskField::ClosedReason => {
-                    option_change(*field, &before.closed_reason, &after.closed_reason)
-                }
-                TaskField::BlockedReason => {
-                    option_change(*field, &before.blocked_reason, &after.blocked_reason)
-                }
+                TaskField::ClosedReason => option_change(
+                    *field,
+                    &before.status.closed_reason(),
+                    &after.status.closed_reason(),
+                ),
+                TaskField::BlockedReason => option_change(
+                    *field,
+                    &before.status.blocked_reason(),
+                    &after.status.blocked_reason(),
+                ),
                 TaskField::ClosedAt
                 | TaskField::BlockedBy
                 | TaskField::RelatesTo

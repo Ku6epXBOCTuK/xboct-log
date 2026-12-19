@@ -88,7 +88,6 @@ pub async fn delete_task(mut sql: impl Sql, id: &TaskKey) -> Result<Deleted> {
     .await?;
 
     let now = now_iso();
-    let affected = blocking_downstream(&mut conn, std::slice::from_ref(&target)).await?;
     sqlx::query(
         "UPDATE tasks SET epic_id = NULL, updated_at = ? WHERE epic_id = (SELECT task_id FROM task_keys WHERE key = ?)",
     )
@@ -109,9 +108,16 @@ pub async fn delete_task(mut sql: impl Sql, id: &TaskKey) -> Result<Deleted> {
     .bind(target.as_str())
     .execute(&mut *conn)
     .await?;
-    let shifts = sync_blocking_status(&mut conn, &affected[1..]).await?;
+    let outcome = reconcile_status(
+        &mut conn,
+        &blocked_ids,
+        true,
+        Some(EpicChange::CloseIfComplete(target.clone())),
+        &now,
+    )
+    .await?;
 
-    let mut released: Vec<ReleasedLink> = shifts_to_released(shifts);
+    let mut released: Vec<ReleasedLink> = shifts_to_released(outcome.shifts);
     for (blocked, before) in &blocked_before {
         let after: Vec<TaskKey> = before
             .iter()
@@ -143,6 +149,7 @@ pub async fn delete_task(mut sql: impl Sql, id: &TaskKey) -> Result<Deleted> {
             change(TaskField::BlockedBy, json!(blocker_ids), json!([])),
         ],
         released,
+        closed_epic: outcome.closed_epic,
     })
 }
 

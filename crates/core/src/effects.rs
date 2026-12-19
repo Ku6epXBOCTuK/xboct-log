@@ -285,6 +285,7 @@ impl IntoEffects for Deleted {
             values(&self.changes),
         )];
         entries.extend(released(&self.released));
+        entries.extend(epics(self.closed_epic.as_ref(), None));
         entries
     }
 }

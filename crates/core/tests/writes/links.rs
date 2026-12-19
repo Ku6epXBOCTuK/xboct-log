@@ -315,6 +315,151 @@ async fn closing_a_blocker_releases_its_dependent_and_keeps_the_links() {
 }
 
 #[tokio::test]
+async fn closing_and_reopening_an_epic_releases_and_reblocks_its_dependents() {
+    let db = open().await;
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
+    )
+    .await
+    .expect("epic");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Child", "epic_id": "LOG-1"})),
+    )
+    .await
+    .expect("child");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Dependent"})),
+    )
+    .await
+    .expect("dependent");
+    add_blocker(&db, &TaskKey::from("LOG-3"), &TaskKey::from("LOG-1"))
+        .await
+        .expect("block dependent");
+    assert_eq!(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+            .await
+            .expect("read dependent")
+            .status,
+        Status::Blocked
+    );
+
+    let closed = jsonv(
+        close_task(&db, &TaskKey::from("LOG-2"), ClosedReason::Fixed)
+            .await
+            .expect("close child"),
+    );
+    assert_eq!(closed["closed_epic"]["id"], "LOG-1");
+    assert_eq!(closed["closed_epic"]["status"], "done");
+    let released = closed["released"].as_array().expect("released");
+    assert!(
+        released
+            .iter()
+            .any(|item| item["task_id"] == "LOG-3" && item["changes"][0]["to"] == "backlog"),
+        "{released:?}"
+    );
+    assert_eq!(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+            .await
+            .expect("read dependent")
+            .status,
+        Status::Backlog
+    );
+
+    let reopened = jsonv(
+        update_task(
+            &db,
+            &TaskKey::from("LOG-2"),
+            patch(json!({"status": "open"})),
+        )
+        .await
+        .expect("reopen child"),
+    );
+    assert_eq!(reopened["reopened_epic"]["id"], "LOG-1");
+    assert_eq!(reopened["reopened_epic"]["status"], "open");
+    let released = reopened["released"].as_array().expect("released");
+    assert!(
+        released
+            .iter()
+            .any(|item| item["task_id"] == "LOG-3" && item["changes"][0]["to"] == "blocked"),
+        "{released:?}"
+    );
+    assert_eq!(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-3")
+            .await
+            .expect("read dependent")
+            .status,
+        Status::Blocked
+    );
+}
+
+#[tokio::test]
+async fn deleting_the_last_open_child_closes_the_epic_and_releases_dependents() {
+    let db = open().await;
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Epic", "is_epic": true})),
+    )
+    .await
+    .expect("epic");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Closed", "epic_id": "LOG-1"})),
+    )
+    .await
+    .expect("closed child");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Open", "epic_id": "LOG-1"})),
+    )
+    .await
+    .expect("open child");
+    create_task(
+        &db,
+        std::path::Path::new(""),
+        new_task(json!({"project_id": "log", "title": "Dependent"})),
+    )
+    .await
+    .expect("dependent");
+    add_blocker(&db, &TaskKey::from("LOG-4"), &TaskKey::from("LOG-1"))
+        .await
+        .expect("block dependent");
+    close_task(&db, &TaskKey::from("LOG-2"), ClosedReason::Fixed)
+        .await
+        .expect("close child");
+
+    let deleted = jsonv(
+        delete_task(&db, &TaskKey::from("LOG-3"))
+            .await
+            .expect("delete open child"),
+    );
+    assert_eq!(deleted["closed_epic"]["id"], "LOG-1");
+    assert_eq!(deleted["closed_epic"]["status"], "done");
+    let released = deleted["released"].as_array().expect("released");
+    assert!(
+        released
+            .iter()
+            .any(|item| item["task_id"] == "LOG-4" && item["changes"][0]["to"] == "backlog"),
+        "{released:?}"
+    );
+    assert_eq!(
+        get_task(&db, &xboct_log_core::Access::local().read_scope(), "LOG-4")
+            .await
+            .expect("read dependent")
+            .status,
+        Status::Backlog
+    );
+}
+
+#[tokio::test]
 async fn a_manual_block_with_an_external_reason_is_untouched_by_other_links() {
     let db = open().await;
     for title in ["One", "Two", "Three"] {

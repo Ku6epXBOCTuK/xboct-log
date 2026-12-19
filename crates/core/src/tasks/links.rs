@@ -10,7 +10,7 @@ use crate::{AppError, Result, Sql, TasksError};
 use super::model::{FieldDelta, Linked, ReleasedLink, Task, TaskField};
 use super::resolve::resolve_task_id;
 use super::sql::get_task;
-use super::write::{StatusShift, blocking_downstream, shifts_to_released, sync_blocking_status};
+use super::write::{StatusShift, reconcile_status, shifts_to_released};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -167,8 +167,15 @@ pub(crate) async fn add_link_tx(
     if link != LinkType::Blocks {
         return Ok(Vec::new());
     }
-    let affected = blocking_downstream(conn, std::slice::from_ref(target_key)).await?;
-    sync_blocking_status(conn, &affected).await
+    Ok(reconcile_status(
+        conn,
+        std::slice::from_ref(target_key),
+        true,
+        None,
+        &crate::tasks::write::now_iso(),
+    )
+    .await?
+    .shifts)
 }
 
 pub(crate) async fn link_fields_tx(conn: &mut SqliteConnection, uuid: &str) -> Result<LinkFields> {
@@ -380,11 +387,6 @@ pub async fn remove_link_in_tx(
         source_uuid.as_str()
     };
     let (before, status_before) = link_snapshot_tx(conn, report_uuid).await?;
-    let affected = if link == LinkType::Blocks {
-        blocking_downstream(conn, std::slice::from_ref(target)).await?
-    } else {
-        Vec::new()
-    };
     let (ordered_source, ordered_target) =
         ordered_pair(source_uuid.as_str(), target_uuid.as_str(), link);
     let result = sqlx::query(
@@ -399,7 +401,15 @@ pub async fn remove_link_in_tx(
         return Err(message());
     }
     let shifts = if link == LinkType::Blocks {
-        sync_blocking_status(conn, &affected).await?
+        reconcile_status(
+            conn,
+            std::slice::from_ref(target),
+            true,
+            None,
+            &crate::tasks::write::now_iso(),
+        )
+        .await?
+        .shifts
     } else {
         Vec::new()
     };

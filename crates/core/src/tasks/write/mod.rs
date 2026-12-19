@@ -517,12 +517,15 @@ async fn read_task(mut sql: impl Sql, key: &TaskKey) -> Result<Task> {
 mod create;
 mod fields;
 mod lifecycle;
-mod status;
+mod reconcile;
 mod update;
 pub use create::{PreparedTask, create_task, prepare_task};
 pub(crate) use fields::{NormalizedTaskFields, TaskColumns, TaskFieldValues};
 pub use lifecycle::{
     close_task, close_task_detailed, delete_task, move_task, restore_task, update_task,
 };
-pub(crate) use status::*;
+pub(crate) use reconcile::{
+    EpicChange, ReconcileOutcome, StatusShift, TaskStatus, is_restorable_status,
+    list_open_blocked_by, load_status, reconcile_status, shifts_to_released, write_status,
+};
 pub use update::update_task_detailed;

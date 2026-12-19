@@ -503,6 +503,8 @@ pub struct Deleted {
     pub deleted_at: String,
     pub changes: Vec<FieldDelta>,
     pub released: Vec<ReleasedLink>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed_epic: Option<Task>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
