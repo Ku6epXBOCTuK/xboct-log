@@ -1,4 +1,5 @@
 use super::*;
+use xboct_log_core::OpsError;
 
 impl Backlog {
     #[cfg(test)]
@@ -23,21 +24,23 @@ impl Backlog {
             let input: CallInput = match serde_json::from_value(arguments.clone()) {
                 Ok(input) => input,
                 Err(error) => {
-                    let message = format!("Input validation error for xboct_log_call: {error}");
                     return (
                         name.to_string(),
                         arguments,
-                        failure(&AppError::validation(message)),
+                        failure(&AppError::from(OpsError::InputParseFailed {
+                            tool: "xboct_log_call".to_string(),
+                            source: error,
+                        })),
                     );
                 }
             };
             if input.tool == "xboct_log_call" || input.tool == "xboct_log_tool_description" {
-                let message =
-                    "xboct_log_call cannot call xboct_log_tool_description or xboct_log_call";
                 return (
                     name.to_string(),
                     arguments,
-                    failure(&AppError::validation(message)),
+                    failure(&AppError::from(OpsError::CallToolNotAllowed {
+                        tool: input.tool,
+                    })),
                 );
             }
             return self
@@ -47,11 +50,10 @@ impl Backlog {
         if name == "xboct_log_tool_description" {
             let result = match serde_json::from_value::<ToolDescriptionInput>(arguments.clone()) {
                 Ok(input) => self.call_tool_description(&input.query).await,
-                Err(error) => {
-                    let message =
-                        format!("Input validation error for xboct_log_tool_description: {error}");
-                    failure(&AppError::validation(message))
-                }
+                Err(error) => failure(&AppError::from(OpsError::InputParseFailed {
+                    tool: "xboct_log_tool_description".to_string(),
+                    source: error,
+                })),
             };
             return (name.to_string(), arguments, result);
         }
@@ -142,9 +144,7 @@ impl Backlog {
         let id = match arguments.get("attachment_id").and_then(Value::as_str) {
             Some(id) => id,
             None => {
-                return failure(&AppError::validation(
-                    "attachment_id: expected a string with the attachment id",
-                ));
+                return failure(&AppError::from(OpsError::AttachmentIdNotString));
             }
         };
         let id = match AttachmentId::parse(id) {

@@ -1,6 +1,6 @@
 use chrono::Local;
 use serde_json::Value;
-use xboct_log_core::{AppError, CommandOutcome, Result, find_fresh, record_activity, store};
+use xboct_log_core::{CommandOutcome, Result, find_fresh, record_activity, store};
 
 use crate::{Call, Ctx, Kind, Op, OpScope};
 
@@ -37,8 +37,7 @@ pub(crate) async fn execute_in<O: Op>(call: &mut Call<'_>, input: O::Input) -> R
     }
 
     let change = O::run(call, input).await?;
-    let value = serde_json::to_value(change.value())
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+    let value = serde_json::to_value(change.value())?;
 
     if O::KIND == Kind::Command
         && O::SCOPE == OpScope::State

@@ -6,8 +6,8 @@ use sqlx::{
 
 use crate::error::{AppError, Result};
 
-pub fn unexpected(message: impl Into<String>) -> sqlx::Error {
-    sqlx::Error::Decode(Box::new(AppError::unexpected(message)))
+pub fn unexpected(error: impl Into<AppError>) -> sqlx::Error {
+    sqlx::Error::Decode(Box::new(error.into()))
 }
 
 pub async fn fetch_one_row<'q, 'e, T, E>(

@@ -1,3 +1,4 @@
+use crate::BackupsError;
 use schemars::JsonSchema;
 
 use std::path::{Path, PathBuf};
@@ -157,12 +158,11 @@ pub(crate) async fn copy_database_unique(db: &Db, dir: &Path, base: &str) -> Res
         match copy_database(db, &target).await {
             Ok(()) => return Ok(target),
             Err(_error) if target.is_file() => {
-                attempt = attempt.checked_add(1).ok_or_else(|| {
-                    AppError::unexpected(format!(
-                        "no free backup file name for {}",
-                        dir.join(base).display()
-                    ))
-                })?;
+                attempt = attempt
+                    .checked_add(1)
+                    .ok_or_else(|| BackupsError::NoFreeFileName {
+                        path: dir.join(base).display().to_string(),
+                    })?;
             }
             Err(error) => return Err(error),
         }
@@ -176,13 +176,15 @@ pub async fn copy_database(db: &Db, target: &Path) -> Result<()> {
         .execute(db.pool())
         .await;
     if let Err(error) = vacuum {
-        let primary = AppError::unexpected(error.to_string());
+        let primary = AppError::from(error);
         return match remove_optional(&temporary) {
             Ok(()) => Err(primary),
-            Err(cleanup) => Err(AppError::unexpected(format!(
-                "{primary}; removing {} failed: {cleanup}",
-                temporary.display()
-            ))),
+            Err(cleanup) => Err(BackupsError::CleanupFailed {
+                primary: Box::new(primary),
+                path: temporary.display().to_string(),
+                cleanup,
+            }
+            .into()),
         };
     }
 
@@ -190,17 +192,22 @@ pub async fn copy_database(db: &Db, target: &Path) -> Result<()> {
     let cleanup = remove_optional(&temporary);
     match (linked, cleanup) {
         (Ok(()), Ok(())) => Ok(()),
-        (Ok(()), Err(cleanup)) => Err(AppError::unexpected(format!(
-            "snapshot saved to {} but temporary file {} was not removed: {cleanup}",
-            target.display(),
-            temporary.display()
-        ))),
+        (Ok(()), Err(cleanup)) => Err(BackupsError::TemporaryNotRemoved {
+            target: target.display().to_string(),
+            temporary: temporary.display().to_string(),
+            cleanup,
+        }
+        .into()),
         (Err(error), Ok(())) => Err(AppError::from(error)),
-        (Err(error), Err(cleanup)) => Err(AppError::unexpected(format!(
-            "{}; removing {} failed: {cleanup}",
-            AppError::from(error),
-            temporary.display()
-        ))),
+        (Err(error), Err(cleanup)) => {
+            let primary = AppError::from(error);
+            Err(BackupsError::CleanupFailed {
+                primary: Box::new(primary),
+                path: temporary.display().to_string(),
+                cleanup,
+            }
+            .into())
+        }
     }
 }
 

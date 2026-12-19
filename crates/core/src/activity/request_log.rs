@@ -1,3 +1,4 @@
+use crate::UnexpectedError;
 use chrono::{DateTime, Local};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -33,9 +34,7 @@ impl TryFrom<String> for RequestStatus {
         match raw.as_str() {
             "ok" => Ok(RequestStatus::Ok),
             "error" => Ok(RequestStatus::Error),
-            _ => Err(AppError::unexpected(format!(
-                "unknown request status: {raw}"
-            ))),
+            _ => Err(UnexpectedError::UnknownRequestStatus { raw }.into()),
         }
     }
 }
@@ -191,8 +190,7 @@ pub async fn record_request(db: &Db, record: &RequestLogRecord) -> Result<u64> {
         error_message,
         duration_ms,
     } = record;
-    let raw =
-        serde_json::to_string(params).map_err(|error| AppError::unexpected(error.to_string()))?;
+    let raw = serde_json::to_string(params)?;
     let result = sqlx::query(
         "INSERT INTO request_log (created_at, source, client, actor, instance_id, op, params_hash, params, status, error_kind, error_message, duration_ms)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -305,8 +303,7 @@ pub async fn export_request_log(
     let items: Vec<RequestLogRecord> = query.build_query_as().fetch_all(&mut *conn).await?;
     let mut content = String::new();
     for item in items {
-        let line = serde_json::to_string(&item)
-            .map_err(|error| AppError::unexpected(error.to_string()))?;
+        let line = serde_json::to_string(&item)?;
         content.push_str(&line);
         content.push('\n');
     }

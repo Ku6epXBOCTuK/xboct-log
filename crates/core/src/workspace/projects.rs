@@ -17,7 +17,7 @@ use self::rules::archive_base;
 use self::store::{archive_counter, repo_conflict, repo_owner, unique_slug};
 use crate::common::{SqliteWriteResult, now_iso};
 use crate::ids::ProjectId;
-use crate::{AppError, Result, Sql};
+use crate::{AppError, Result, Sql, WorkspaceError};
 
 pub const INBOX_PROJECT_ID: &str = "inbox";
 pub const INBOX_PROJECT_PREFIX: &str = "INB";
@@ -33,10 +33,10 @@ pub async fn create_project(mut sql: impl Sql, input: NewProject) -> Result<Proj
     let raw_repo = input.repo.flatten().unwrap_or_default();
 
     if name.is_empty() {
-        return Err(AppError::validation("project name is required"));
+        return Err(WorkspaceError::ProjectNameRequired.into());
     }
-    if let Some(message) = project_prefix_error(&prefix) {
-        return Err(AppError::validation(message));
+    if let Some(error) = project_prefix_error(&prefix) {
+        return Err(error.into());
     }
     let repo = optional_repo(&raw_repo)?;
 
@@ -69,11 +69,11 @@ pub async fn create_project(mut sql: impl Sql, input: NewProject) -> Result<Proj
     .bind(now_iso())
     .execute(&mut *conn)
     .await
-    .conflict_with("project id, slug, prefix or repository already exists")?;
+    .conflict_with(WorkspaceError::ProjectAlreadyExists)?;
 
-    project_by_id(&mut conn, id.as_str())
-        .await?
-        .ok_or_else(|| AppError::unexpected(format!("project {id} disappeared after insert")))
+    project_by_id(&mut conn, id.as_str()).await?.ok_or_else(|| {
+        AppError::from(WorkspaceError::ProjectDisappearedAfterInsert { id: id.to_string() })
+    })
 }
 
 pub async fn update_project(mut sql: impl Sql, id: &str, patch: ProjectPatch) -> Result<Project> {
@@ -83,7 +83,7 @@ pub async fn update_project(mut sql: impl Sql, id: &str, patch: ProjectPatch) ->
     };
 
     if patch.archived == Some(true) && id == INBOX_PROJECT_ID {
-        return Err(AppError::validation("inbox cannot be archived"));
+        return Err(WorkspaceError::InboxCannotBeArchived.into());
     }
 
     let mut name = current.name.clone();
@@ -109,7 +109,7 @@ pub async fn update_project(mut sql: impl Sql, id: &str, patch: ProjectPatch) ->
     if let Some(raw_name) = patch.name {
         name = raw_name.trim().to_string();
         if name.is_empty() {
-            return Err(AppError::validation("project name is required"));
+            return Err(WorkspaceError::ProjectNameRequired.into());
         }
         slug = unique_slug(&mut conn, &slugify_project_slug(&name), Some(id)).await?;
     }
@@ -152,11 +152,11 @@ pub async fn update_project(mut sql: impl Sql, id: &str, patch: ProjectPatch) ->
     .bind(id)
     .execute(&mut *conn)
     .await
-    .conflict_with("project repository already exists")?;
+    .conflict_with(WorkspaceError::ProjectRepositoryAlreadyExists)?;
 
-    project_by_id(&mut conn, id)
-        .await?
-        .ok_or_else(|| AppError::unexpected(format!("project {id} disappeared after update")))
+    project_by_id(&mut conn, id).await?.ok_or_else(|| {
+        AppError::from(WorkspaceError::ProjectDisappearedAfterUpdate { id: id.to_string() })
+    })
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 use sqlx::{SqlitePool, migrate::Migrator};
 
-use crate::error::{AppError, Result};
+use crate::error::{AppError, Result, SourceOperation, UnexpectedError};
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
@@ -12,7 +12,11 @@ pub(crate) async fn migrate(pool: &SqlitePool) -> Result<()> {
     MIGRATOR
         .run(pool)
         .await
-        .map_err(|error| AppError::unexpected(format!("migration failed: {error}")))
+        .map_err(|source| UnexpectedError::Source {
+            operation: SourceOperation::Migration,
+            source: Box::new(source),
+        })
+        .map_err(AppError::from)
 }
 
 #[cfg(test)]

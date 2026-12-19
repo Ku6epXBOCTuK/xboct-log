@@ -391,10 +391,9 @@ mod tests {
             .bind(index as i64)
             .bind(body)
             .execute(&mut **tx)
-            .await
-            .map_err(|error| AppError::unexpected(error.to_string()))?;
+            .await?;
         if index == 1 {
-            return Err(AppError::unexpected("fail after write"));
+            return Err(crate::UnexpectedError::InjectedWriteFailure.into());
         }
         Ok(())
     }

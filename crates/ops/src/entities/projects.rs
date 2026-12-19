@@ -1,5 +1,6 @@
 use crate::CommandOutcome;
 use schemars::JsonSchema;
+use xboct_log_core::OpsError;
 
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
@@ -116,7 +117,7 @@ impl Op for ProjectsGet {
         crate::plain(async {
             let project_id = input.project_id.trim();
             if project_id.is_empty() {
-                return Err(AppError::validation("project_id must not be empty"));
+                return Err(OpsError::ProjectIdEmpty.into());
             }
             let scope = ctx.read_scope();
             let project = get_project(&mut *ctx, &scope, project_id)

@@ -1,4 +1,5 @@
 use super::*;
+use crate::TasksError;
 
 use crate::linkify_stable_refs;
 
@@ -10,9 +11,7 @@ pub async fn update_task_detailed(
     let mut conn = sql.conn().await?;
     let command = command.into();
     if command.is_empty() {
-        return Err(AppError::validation(
-            "nothing to update: name at least one field or link next to task_id, e.g. {task_id: 'LOG-254', status: 'in-progress'}",
-        ));
+        return Err(TasksError::NothingToUpdate.into());
     }
     let TaskUpdate { patch, links } = command;
     let target = crate::tasks::resolve::resolve_task_id(&mut *conn, id).await?;
@@ -24,11 +23,11 @@ pub async fn update_task_detailed(
     if let Some(reason) = patch.closed_reason.get().copied()
         && reason.status() != next_status
     {
-        return Err(AppError::validation(format!(
-            "closed_reason '{}' requires status '{}'",
-            reason.as_str(),
-            reason.status().as_str()
-        )));
+        return Err(TasksError::ClosedReasonRequiresStatus {
+            reason: reason.as_str().to_string(),
+            status: reason.status().as_str().to_string(),
+        }
+        .into());
     }
     let needs_blockers = patch.status.is_some_and(|status| {
         status != Status::Blocked && !status.is_closed() && !current.status.is_closed()
@@ -51,10 +50,12 @@ pub async fn update_task_detailed(
             .map(TaskKey::as_str)
             .collect::<Vec<_>>()
             .join(", ");
-        return Err(AppError::validation(format!(
-            "task {target} has open blocked_by [{ids}]; finish the blockers first with tasks_close (reason fixed) or tasks_update status 'done' before setting status to '{}'",
-            status.as_str()
-        )));
+        return Err(TasksError::OpenBlockers {
+            target: target.to_string(),
+            ids,
+            status: status.as_str().to_string(),
+        }
+        .into());
     }
 
     let now = now_iso();
@@ -175,9 +176,10 @@ pub async fn update_task_detailed(
             .fetch_one(&mut *conn)
             .await?;
             if count > 0 {
-                return Err(AppError::validation(format!(
-                    "cannot demote an epic with {count} subtask(s): detach or move them first"
-                )));
+                return Err(TasksError::CannotDemoteEpicWithSubtasks {
+                    count: usize::try_from(count).unwrap_or(usize::MAX),
+                }
+                .into());
             }
         }
         next.is_epic = is_epic;

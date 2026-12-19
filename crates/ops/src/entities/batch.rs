@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use xboct_log_core::{AppError, CommandOutcome, Result};
+use xboct_log_core::{AppError, CommandOutcome, OpsError, Result};
 
 use crate::{Call, Kind, Op, OpScope, registry};
 
@@ -83,27 +83,18 @@ impl Op for XboctLogBatch {
 }
 
 fn error_at(index: usize, tool: &str, error: AppError) -> AppError {
-    let kind = error.kind();
-    AppError::with_context(
-        kind,
-        format!("batch step {index} ({tool}): {}", error.message()),
-        vec![
-            ("index".to_string(), index.to_string()),
-            ("tool".to_string(), tool.to_string()),
-            ("kind".to_string(), kind.as_str().to_string()),
-        ],
-    )
+    AppError::batch_step(index, tool, error)
 }
 
 fn parse_ref(path: &str, current: usize) -> Result<(usize, Vec<&str>)> {
     let (step, tail) = path.split_once('.').unwrap_or((path, ""));
-    let index: usize = step
-        .parse()
-        .map_err(|_| AppError::validation(format!("$ref step is not a number: {path}")))?;
+    let index: usize = step.parse().map_err(|_| {
+        AppError::from(OpsError::RefStepNotNumber {
+            path: path.to_string(),
+        })
+    })?;
     if index >= current {
-        return Err(AppError::validation(format!(
-            "$ref step {index} is not earlier than step {current}"
-        )));
+        return Err(OpsError::RefStepNotEarlier { index, current }.into());
     }
     let segments: Vec<&str> = if tail.is_empty() {
         Vec::new()
@@ -111,9 +102,10 @@ fn parse_ref(path: &str, current: usize) -> Result<(usize, Vec<&str>)> {
         tail.split('.').collect()
     };
     if segments.iter().any(|segment| segment.is_empty()) {
-        return Err(AppError::validation(format!(
-            "$ref has an empty path: {path}"
-        )));
+        return Err(OpsError::RefEmptyPath {
+            path: path.to_string(),
+        }
+        .into());
     }
     Ok((index, segments))
 }
@@ -121,8 +113,11 @@ fn parse_ref(path: &str, current: usize) -> Result<(usize, Vec<&str>)> {
 fn validate_args(value: &Value) -> Result<()> {
     match value {
         Value::Object(item) if item.contains_key("$ref") => {
-            let argument: StepArg = serde_json::from_value(value.clone())
-                .map_err(|error| AppError::validation(format!("invalid $ref: {error}")))?;
+            let argument: StepArg = serde_json::from_value(value.clone()).map_err(|error| {
+                AppError::from(OpsError::RefInvalid {
+                    detail: error.to_string(),
+                })
+            })?;
             if let StepArg::Ref(reference) = argument {
                 parse_ref(&reference.path, usize::MAX)?;
             }
@@ -147,20 +142,30 @@ fn follow<'a>(root: &'a Value, segments: &[&str], path: &str) -> Result<&'a Valu
     for segment in segments {
         current = match current {
             Value::Object(item) => item.get(*segment).ok_or_else(|| {
-                AppError::validation(format!("$ref {path} has no field {segment}"))
+                AppError::from(OpsError::RefNoField {
+                    path: path.to_string(),
+                    segment: segment.to_string(),
+                })
             })?,
             Value::Array(items) => {
                 let index: usize = segment.parse().map_err(|_| {
-                    AppError::validation(format!("$ref {path}: {segment} is not an array index"))
+                    AppError::from(OpsError::RefNotArrayIndex {
+                        path: path.to_string(),
+                        segment: segment.to_string(),
+                    })
                 })?;
                 items.get(index).ok_or_else(|| {
-                    AppError::validation(format!("$ref {path}: index {index} is out of range"))
+                    AppError::from(OpsError::RefIndexOutOfRange {
+                        path: path.to_string(),
+                        index,
+                    })
                 })?
             }
             _ => {
-                return Err(AppError::validation(format!(
-                    "$ref {path} cannot descend into a scalar"
-                )));
+                return Err(OpsError::RefScalar {
+                    path: path.to_string(),
+                }
+                .into());
             }
         };
     }
@@ -170,8 +175,11 @@ fn follow<'a>(root: &'a Value, segments: &[&str], path: &str) -> Result<&'a Valu
 fn resolve_refs(value: &mut Value, results: &[Value], current: usize) -> Result<()> {
     match value {
         Value::Object(item) if item.contains_key("$ref") => {
-            let argument: StepArg = serde_json::from_value(value.clone())
-                .map_err(|error| AppError::validation(format!("invalid $ref: {error}")))?;
+            let argument: StepArg = serde_json::from_value(value.clone()).map_err(|error| {
+                AppError::from(OpsError::RefInvalid {
+                    detail: error.to_string(),
+                })
+            })?;
             if let StepArg::Ref(reference) = argument {
                 let (index, segments) = parse_ref(&reference.path, current)?;
                 *value = follow(&results[index], &segments, &reference.path)?.clone();
@@ -194,9 +202,7 @@ fn resolve_refs(value: &mut Value, results: &[Value], current: usize) -> Result<
 
 async fn run_batch(call: &mut Call<'_>, input: BatchInput) -> Result<BatchOutput> {
     if input.calls.is_empty() || input.calls.len() > MAX_CALLS {
-        return Err(AppError::validation(format!(
-            "calls must contain between 1 and {MAX_CALLS} steps"
-        )));
+        return Err(OpsError::BatchCallsOutOfRange { max: MAX_CALLS }.into());
     }
     let mut plans = Vec::with_capacity(input.calls.len());
     for (index, step) in input.calls.iter().enumerate() {
@@ -204,21 +210,27 @@ async fn run_batch(call: &mut Call<'_>, input: BatchInput) -> Result<BatchOutput
             return Err(error_at(
                 index,
                 &step.tool,
-                AppError::validation(format!("{} cannot run in a batch", step.tool)),
+                AppError::from(OpsError::ToolNotAllowed {
+                    tool: step.tool.clone(),
+                }),
             ));
         }
         let op = registry::operation(&step.tool).ok_or_else(|| {
             error_at(
                 index,
                 &step.tool,
-                AppError::validation(format!("no operation named {}", step.tool)),
+                AppError::from(OpsError::UnknownOperation {
+                    tool: step.tool.clone(),
+                }),
             )
         })?;
         if !op.info.mcp || op.info.scope != OpScope::State {
             return Err(error_at(
                 index,
                 &step.tool,
-                AppError::validation(format!("{} cannot run in a batch", step.tool)),
+                AppError::from(OpsError::ToolNotAllowed {
+                    tool: step.tool.clone(),
+                }),
             ));
         }
         validate_args(&step.args).map_err(|error| error_at(index, &step.tool, error))?;

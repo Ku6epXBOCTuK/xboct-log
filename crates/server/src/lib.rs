@@ -17,8 +17,8 @@ use rmcp::transport::streamable_http_server::{
     session::{SessionStore, local::LocalSessionManager},
 };
 use xboct_log_core::{
-    Access, ActivitySource, AppError, CLIENT_HEADER, Config, Db, Events,
-    MAX_ATTACHMENT_BASE64_LENGTH,
+    Access, ActivitySource, AppError, AuthError, CLIENT_HEADER, Config, Db, Events,
+    MAX_ATTACHMENT_BASE64_LENGTH, OpsError,
 };
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
@@ -123,8 +123,7 @@ pub(crate) fn parse_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> xboct_l
     } else {
         body
     };
-    serde_json::from_slice(body)
-        .map_err(|error| AppError::validation(format!("the request body is not json: {error}")))
+    serde_json::from_slice(body).map_err(|source| OpsError::RequestBodyNotJson { source }.into())
 }
 
 pub(crate) fn request_ctx(state: &AppState, headers: &HeaderMap, access: Access) -> Ctx {
@@ -174,7 +173,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         StatusCode::from_u16(error.status().as_u16()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let body = ErrorBody {
         kind: error.kind(),
-        message: error.message().to_owned(),
+        message: error.message(),
         reason: error.reason(),
     };
     (status, Json(body)).into_response()
@@ -221,13 +220,13 @@ async fn require_api_session(
         AuthMode::Local => AuthContext::Local,
         AuthMode::Required => {
             let Some(credential) = parse_credential(request.headers()) else {
-                return error_response(&AppError::unauthorized("sign in required"));
+                return error_response(&AuthError::SignInRequired.into());
             };
             match auth.resolve_credential(&credential).await {
                 Ok(Some(credential)) => AuthContext::Required {
                     credential: Some(credential),
                 },
-                Ok(None) => return error_response(&AppError::unauthorized("sign in required")),
+                Ok(None) => return error_response(&AuthError::SignInRequired.into()),
                 Err(error) => return error_response(&error),
             }
         }
@@ -257,9 +256,7 @@ async fn require_mcp_session(
                     .to_str()
                     .is_ok_and(|value| value.eq_ignore_ascii_case(oauth.origin.as_str()))
             {
-                return error_response(&AppError::forbidden(
-                    "cross-origin cookie access is not allowed",
-                ));
+                return error_response(&AuthError::CrossOriginCookieAccess.into());
             }
             let resource = oauth.origin.resource();
             match auth.resolve_mcp_credential(&credential, &resource).await {
@@ -274,7 +271,7 @@ async fn require_mcp_session(
 }
 
 fn mcp_unauthorized(origin: &oauth::PublicOrigin, invalid_token: bool) -> Response {
-    let mut response = error_response(&AppError::unauthorized("sign in required"));
+    let mut response = error_response(&AuthError::SignInRequired.into());
     response.headers_mut().insert(
         header::WWW_AUTHENTICATE,
         oauth::routes::www_authenticate_header(origin, invalid_token),

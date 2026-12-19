@@ -1,4 +1,5 @@
 use super::*;
+use xboct_log_core::AuthError;
 
 pub(crate) fn access_for_context(
     context: &RequestContext<RoleServer>,
@@ -7,7 +8,7 @@ pub(crate) fn access_for_context(
         .extensions
         .get::<axum::http::request::Parts>()
         .and_then(|parts| parts.extensions.get::<Access>().cloned())
-        .ok_or_else(|| AppError::unauthorized("sign in required"))
+        .ok_or_else(|| AppError::from(AuthError::SignInRequired))
 }
 
 pub(crate) fn request_meta(

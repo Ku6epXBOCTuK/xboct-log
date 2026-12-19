@@ -6,7 +6,7 @@ use serde_json::Value;
 
 pub use crate::common::{PlanRef, Status};
 use crate::ids::{AssigneeName, PlanId, ProjectId, ScopeId, Seq, TagName, TaskKey};
-use crate::{AppError, Attachment, Result};
+use crate::{Attachment, Result};
 
 use super::write::LinkMutation;
 
@@ -82,8 +82,13 @@ impl Priority {
     }
 
     pub fn parse_db(value: &str, entity: &str) -> Result<Self> {
-        Self::from_db(value)
-            .ok_or_else(|| AppError::unexpected(format!("{entity} has unknown priority {value}")))
+        Self::from_db(value).ok_or_else(|| {
+            crate::UnexpectedError::UnknownPriority {
+                entity: entity.to_string(),
+                value: value.to_string(),
+            }
+            .into()
+        })
     }
 }
 

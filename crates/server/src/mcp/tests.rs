@@ -3,7 +3,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use serde_json::Map;
 use tower::ServiceExt;
-use xboct_log_core::{AppErrorKind, Config, DataDir, Events};
+use xboct_log_core::{AuthError, Config, DataDir, Events, InputProblem, OpsError};
 
 async fn backlog() -> Backlog {
     let db = Db::open(":memory:").await.unwrap();
@@ -301,7 +301,9 @@ fn publishes_the_operation_filter_as_a_string() {
 
 #[test]
 fn reads_the_error_kind_and_message_from_a_failed_call() {
-    let result = failure(&AppError::validation("bad input"));
+    let result = failure(&AppError::from(OpsError::InputInvalid {
+        problem: InputProblem::new("bad input".to_string()),
+    }));
     assert_eq!(
         failure_details(&result),
         Some(("validation".to_string(), "bad input".to_string()))
@@ -311,20 +313,21 @@ fn reads_the_error_kind_and_message_from_a_failed_call() {
 
 #[test]
 fn a_contextual_error_carries_its_step_in_structured_content() {
-    let result = failure(&AppError::with_context(
-        AppErrorKind::NotFound,
-        "batch step failed",
-        vec![
-            ("index".to_string(), "1".to_string()),
-            ("tool".to_string(), "tasks_close".to_string()),
-            ("kind".to_string(), "not_found".to_string()),
-        ],
+    let result = failure(&AppError::batch_step(
+        1,
+        "tasks_close",
+        AppError::from(AuthError::UserNotFound {
+            id: "user-1".to_string(),
+        }),
     ));
     let payload = result.structured_content.unwrap();
     assert_eq!(payload["error"]["index"], "1");
     assert_eq!(payload["error"]["tool"], "tasks_close");
     assert_eq!(payload["error"]["kind"], "not_found");
-    assert_eq!(payload["error"]["message"], "batch step failed");
+    assert_eq!(
+        payload["error"]["message"],
+        "batch step 1 (tasks_close): user user-1 not found"
+    );
 }
 
 #[tokio::test]

@@ -22,18 +22,22 @@ fn normalizes_repositories_like_node() {
 
 #[test]
 fn rejects_repositories_like_node() {
-    assert_eq!(repo_error(""), None);
-    assert_eq!(repo_error("github.com/xboct/spa"), None);
+    assert_eq!(repo_error("").map(|error| error.to_string()), None);
     assert_eq!(
-        repo_error("github.com/xboct"),
+        repo_error("github.com/xboct/spa").map(|error| error.to_string()),
+        None
+    );
+    assert_eq!(
+        repo_error("github.com/xboct").map(|error| error.to_string()),
         Some("Repository must look like host/owner/name".to_string())
     );
     assert_eq!(
-        repo_error("github.com/xboct/sp a"),
+        repo_error("github.com/xboct/sp a").map(|error| error.to_string()),
         Some("Repository must look like host/owner/name".to_string())
     );
     assert_eq!(
-        repo_error(&format!("github.com/{}/spa", "a".repeat(REPO_MAX_LENGTH))),
+        repo_error(&format!("github.com/{}/spa", "a".repeat(REPO_MAX_LENGTH)))
+            .map(|error| error.to_string()),
         Some("Repository must be 200 characters or fewer".to_string())
     );
 }
@@ -143,10 +147,13 @@ async fn keeps_one_owner_per_repository_and_allows_projects_without_one() {
 
 #[test]
 fn validates_project_prefixes() {
-    assert_eq!(project_prefix_error("SPA"), None);
+    assert_eq!(
+        project_prefix_error("SPA").map(|error| error.to_string()),
+        None
+    );
     assert_eq!(normalize_prefix(" spa ").as_str(), "SPA");
     assert_eq!(
-        project_prefix_error("SPA-1"),
+        project_prefix_error("SPA-1").map(|error| error.to_string()),
         Some(
             "Project prefix must be 1-6 uppercase letters or digits, optionally followed by -ARCHn"
                 .to_string(),
@@ -157,13 +164,16 @@ fn validates_project_prefixes() {
 #[test]
 fn reserves_the_plan_prefix() {
     assert_eq!(
-        project_prefix_error("PL"),
+        project_prefix_error("PL").map(|error| error.to_string()),
         Some("Project prefix PL is reserved for plans".to_string())
     );
     assert!(project_prefix_error("pl").is_some());
-    assert_eq!(project_prefix_error("PLX"), None);
     assert_eq!(
-        project_prefix_error("SPA-ARCH1"),
+        project_prefix_error("PLX").map(|error| error.to_string()),
+        None
+    );
+    assert_eq!(
+        project_prefix_error("SPA-ARCH1").map(|error| error.to_string()),
         Some("Project prefix SPA-ARCH1 is reserved for archived projects".to_string())
     );
 }

@@ -6,7 +6,7 @@ use sqlx::{FromRow, QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 use crate::common::{SqliteWriteResult, Status, now_iso};
 use crate::fetch::fetch_by_id;
 use crate::ids::{ProjectId, TagName};
-use crate::{AppError, Result, Sql};
+use crate::{AppError, Result, Sql, WorkspaceError};
 
 pub const TAG_NAME_MAX_LENGTH: usize = 20;
 
@@ -59,15 +59,16 @@ pub fn normalize_tag_name(raw: &str) -> String {
     raw.trim().to_lowercase()
 }
 
-pub fn tag_name_error(name: &str) -> Option<String> {
+pub fn tag_name_error(name: &str) -> Option<WorkspaceError> {
     if name.is_empty() {
-        return Some("tag name is empty".to_string());
+        return Some(WorkspaceError::TagNameEmpty);
     }
     let length = name.encode_utf16().count();
     if length > TAG_NAME_MAX_LENGTH {
-        return Some(format!(
-            "tag name is too long: {length} characters, max {TAG_NAME_MAX_LENGTH}"
-        ));
+        return Some(WorkspaceError::TagNameTooLong {
+            length,
+            max: TAG_NAME_MAX_LENGTH,
+        });
     }
     let mut bytes = name.bytes();
     let starts_well = bytes
@@ -77,9 +78,9 @@ pub fn tag_name_error(name: &str) -> Option<String> {
         byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_'
     });
     if !starts_well || !body_well {
-        return Some(format!(
-            "tag name must start with a-z or 0-9 and contain only ascii a-z, 0-9, dash or underscore: \"{name}\""
-        ));
+        return Some(WorkspaceError::TagNameInvalid {
+            name: name.to_string(),
+        });
     }
     None
 }
@@ -242,8 +243,8 @@ pub async fn list_tag_inventory(
 pub async fn ensure_tag(mut sql: impl Sql, raw: &str) -> Result<TagRecord> {
     let mut conn = sql.conn().await?;
     let name = normalize_tag_name(raw);
-    if let Some(message) = tag_name_error(&name) {
-        return Err(AppError::validation(message));
+    if let Some(error) = tag_name_error(&name) {
+        return Err(error.into());
     }
     if let Some(existing) = get_tag(&mut *conn, &name).await? {
         if !existing.archived {
@@ -276,7 +277,7 @@ pub async fn ensure_tag(mut sql: impl Sql, raw: &str) -> Result<TagRecord> {
                 .is_some_and(|db| db.is_unique_violation()) =>
         {
             get_tag(&mut *conn, &name).await?.ok_or_else(|| {
-                AppError::unexpected(format!("tag {name} disappeared during insert"))
+                AppError::from(WorkspaceError::TagDisappearedDuringInsert { name: name.clone() })
             })
         }
         Err(error) => Err(AppError::from(error)),
@@ -312,15 +313,15 @@ pub async fn rename_tag(mut sql: impl Sql, raw: &str, raw_next: &str) -> Result<
     if next == name {
         return Ok(existing);
     }
-    if let Some(message) = tag_name_error(&next) {
-        return Err(AppError::validation(message));
+    if let Some(error) = tag_name_error(&next) {
+        return Err(error.into());
     }
     sqlx::query("UPDATE tags SET name = ? WHERE name = ?")
         .bind(&next)
         .bind(&name)
         .execute(&mut *conn)
         .await
-        .conflict_with(format!("tag {next} already exists"))?;
+        .conflict_with(WorkspaceError::TagExists { name: next.clone() })?;
 
     Ok(TagRecord {
         name: TagName::new(next),
@@ -336,8 +337,8 @@ pub async fn assign_tags(mut sql: impl Sql, tags: &[TagName]) -> Result<Vec<TagN
     let mut assigned: Vec<TagName> = Vec::with_capacity(tags.len());
     for tag in tags {
         let name = TagName::normalized(tag.as_str());
-        if let Some(message) = tag_name_error(name.as_str()) {
-            return Err(AppError::validation(message));
+        if let Some(error) = tag_name_error(name.as_str()) {
+            return Err(error.into());
         }
         let record = ensure_tag(&mut *conn, name.as_str()).await?;
         if !assigned.contains(&record.name) {
@@ -354,15 +355,21 @@ mod tests {
     #[test]
     fn validates_tag_names_like_node() {
         assert_eq!(normalize_tag_name("  Bug "), "bug");
-        assert_eq!(tag_name_error("bug"), None);
-        assert_eq!(tag_name_error("design-ui_2"), None);
-        assert_eq!(tag_name_error(""), Some("tag name is empty".to_string()));
+        assert_eq!(tag_name_error("bug").map(|error| error.to_string()), None);
         assert_eq!(
-            tag_name_error(&"a".repeat(21)),
+            tag_name_error("design-ui_2").map(|error| error.to_string()),
+            None
+        );
+        assert_eq!(
+            tag_name_error("").map(|error| error.to_string()),
+            Some("tag name is empty".to_string())
+        );
+        assert_eq!(
+            tag_name_error(&"a".repeat(21)).map(|error| error.to_string()),
             Some("tag name is too long: 21 characters, max 20".to_string())
         );
         assert_eq!(
-            tag_name_error("-bug"),
+            tag_name_error("-bug").map(|error| error.to_string()),
             Some(
                 "tag name must start with a-z or 0-9 and contain only ascii a-z, 0-9, dash or underscore: \"-bug\""
                     .to_string()

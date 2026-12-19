@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use crate::{AppError, Result, ids::TaskKey};
+use crate::{AppError, Result, TasksError, ids::TaskKey};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchTerm {
@@ -90,9 +90,7 @@ impl FromStr for SearchQuery {
             if let SearchTerm::Text(text) = term
                 && text.chars().count() < 3
             {
-                return Err(AppError::validation(format!(
-                    "search term '{text}' needs at least 3 characters"
-                )));
+                return Err(TasksError::SearchTermTooShort { term: text.clone() }.into());
             }
         }
         Ok(Self { terms })

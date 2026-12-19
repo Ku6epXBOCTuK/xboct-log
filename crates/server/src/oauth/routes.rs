@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use xboct_log_core::{AuthError, SourceOperation, UnexpectedError};
 
 use axum::{
     Extension, Json, Router,
@@ -92,9 +93,7 @@ fn oauth_error(status: StatusCode, code: &str, description: &str) -> Response {
 async fn oauth_unavailable(state: &AppState) -> Option<Response> {
     match state.auth.mode().await {
         Ok(AuthMode::Required) => None,
-        Ok(AuthMode::Local) => Some(error_response(&AppError::not_found(
-            "authentication is disabled",
-        ))),
+        Ok(AuthMode::Local) => Some(error_response(&AuthError::AuthenticationDisabled.into())),
         Err(error) => Some(error_response(&error)),
     }
 }
@@ -236,7 +235,7 @@ async fn resolve_client(state: &AppState, client_id: &str) -> Result<Option<Stor
     } else {
         store::find_client(&state.auth, client_id)
             .await
-            .map_err(|error| error.message().to_owned())
+            .map_err(|error| error.message())
     }
 }
 
@@ -401,7 +400,7 @@ async fn authorize(State(state): State<AppState>, headers: HeaderMap, uri: Uri) 
             .unwrap_or("/oauth/authorize");
         let location = format!("/login?next={}", encode_query_value(next));
         let Ok(location) = HeaderValue::from_str(&location) else {
-            return error_response(&AppError::unexpected("cannot build login redirect"));
+            return error_response(&AuthError::CannotBuildLoginRedirect.into());
         };
         let mut response = StatusCode::SEE_OTHER.into_response();
         response.headers_mut().insert(header::LOCATION, location);
@@ -429,7 +428,7 @@ async fn authorize(State(state): State<AppState>, headers: HeaderMap, uri: Uri) 
         encode_query_value(&request_id)
     );
     let Ok(location) = HeaderValue::from_str(&location) else {
-        return error_response(&AppError::unexpected("cannot build consent redirect"));
+        return error_response(&AuthError::CannotBuildConsentRedirect.into());
     };
     let mut response = StatusCode::SEE_OTHER.into_response();
     response.headers_mut().insert(header::LOCATION, location);
@@ -598,9 +597,9 @@ fn verify_same_origin(headers: &HeaderMap, origin: &str) -> Result<(), AppError>
     if let Some(value) = headers.get(header::ORIGIN) {
         let value = value
             .to_str()
-            .map_err(|_| AppError::forbidden("invalid Origin header"))?;
+            .map_err(|_| AppError::from(AuthError::InvalidOriginHeader))?;
         if !value.eq_ignore_ascii_case(origin) {
-            return Err(AppError::forbidden("cross-origin request is not allowed"));
+            return Err(AuthError::CrossOriginNotAllowed.into());
         }
     }
     Ok(())
@@ -609,7 +608,7 @@ fn verify_same_origin(headers: &HeaderMap, origin: &str) -> Result<(), AppError>
 fn actor_id(auth: &AuthContext) -> Result<UserId, AppError> {
     auth.principal()
         .map(|principal| principal.actor().id.clone())
-        .ok_or_else(|| AppError::unauthorized("sign in required"))
+        .ok_or_else(|| AppError::from(AuthError::SignInRequired))
 }
 
 pub(crate) async fn consent(
@@ -632,9 +631,7 @@ pub(crate) async fn consent(
     let request = match store::pending_request(&state.auth, &input.request_id, &user_id).await {
         Ok(Some(request)) => request,
         Ok(None) => {
-            return error_response(&AppError::not_found(
-                "oauth consent request expired or was not found",
-            ));
+            return error_response(&AuthError::OAuthConsentExpired.into());
         }
         Err(error) => return error_response(&error),
     };
@@ -698,7 +695,12 @@ pub(crate) async fn decision(
     };
     let mut url = match Url::parse(&redirect_uri) {
         Ok(url) => url,
-        Err(error) => return error_response(&AppError::unexpected(error.to_string())),
+        Err(error) => {
+            return error_response(&AppError::from(UnexpectedError::Source {
+                operation: SourceOperation::BuildConsentUrl,
+                source: Box::new(error),
+            }));
+        }
     };
     url.query_pairs_mut().extend_pairs(params);
     (

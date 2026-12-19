@@ -4,7 +4,7 @@ use sqlx::{QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 
 use crate::common::now_iso;
 use crate::ids::AssigneeName;
-use crate::{AppError, Result, Sql};
+use crate::{AppError, Result, Sql, WorkspaceError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct AssigneeRecord {
@@ -69,13 +69,12 @@ pub async fn resolve_assignee(mut sql: impl Sql, raw: &AssigneeName) -> Result<A
             .fetch_all(&mut *conn)
             .await?;
     let options = known.join(", ");
-    Err(AppError::validation(format!(
-        "unknown assignee '{}'. Existing assignees: {} ({} total). Add it with assignees_create {{name: \"{}\"}}, then retry the call.",
-        raw.as_str(),
+    Err(WorkspaceError::AssigneeUnknown {
+        name: raw.as_str().to_string(),
         options,
-        known.len(),
-        raw.as_str()
-    )))
+        count: known.len(),
+    }
+    .into())
 }
 
 pub async fn validate_assignee(mut sql: impl Sql, raw: &AssigneeName) -> Result<()> {
@@ -87,11 +86,11 @@ pub async fn create_assignee(mut sql: impl Sql, raw: &AssigneeName) -> Result<As
     let mut conn = sql.conn().await?;
     let name = AssigneeName::parse(raw.as_str())?;
     if let Some(existing) = find_assignee(&mut *conn, name.as_str()).await? {
-        return Err(AppError::validation(format!(
-            "assignee '{}' already exists as '{}'; use the existing name or assignees_rename",
-            name.as_str(),
-            existing.name
-        )));
+        return Err(WorkspaceError::AssigneeExistsAs {
+            name: name.as_str().to_string(),
+            existing: existing.name.to_string(),
+        }
+        .into());
     }
     let created_at = now_iso();
     sqlx::query("INSERT INTO assignees (name, created_at) VALUES (?, ?)")
@@ -104,7 +103,10 @@ pub async fn create_assignee(mut sql: impl Sql, raw: &AssigneeName) -> Result<As
                 .as_database_error()
                 .is_some_and(|db| db.is_unique_violation())
             {
-                AppError::validation(format!("assignee '{}' already exists", name.as_str()))
+                WorkspaceError::AssigneeExists {
+                    name: name.as_str().to_string(),
+                }
+                .into()
             } else {
                 AppError::from(error)
             }
@@ -130,11 +132,11 @@ pub async fn rename_assignee(
         return Ok(existing);
     }
     if let Some(other) = find_assignee(&mut *conn, next.as_str()).await? {
-        return Err(AppError::validation(format!(
-            "assignee '{}' already exists as '{}'; pick another name",
-            next.as_str(),
-            other.name
-        )));
+        return Err(WorkspaceError::AssigneeRenameExistsAs {
+            name: next.as_str().to_string(),
+            existing: other.name.to_string(),
+        }
+        .into());
     }
     sqlx::query("UPDATE assignees SET name = ? WHERE name = ?")
         .bind(next.as_str())
@@ -146,7 +148,10 @@ pub async fn rename_assignee(
                 .as_database_error()
                 .is_some_and(|db| db.is_unique_violation())
             {
-                AppError::validation(format!("assignee '{}' already exists", next.as_str()))
+                WorkspaceError::AssigneeExists {
+                    name: next.as_str().to_string(),
+                }
+                .into()
             } else {
                 AppError::from(error)
             }

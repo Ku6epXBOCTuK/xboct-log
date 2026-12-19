@@ -12,7 +12,7 @@ pub async fn run(options: User) -> Result<(), String> {
     let store = Arc::new(
         AuthStore::open(config.data.auth_db(), &config)
             .await
-            .map_err(|error| error.message().to_owned())?,
+            .map_err(|error| error.message())?,
     );
     let accounts = AccountService::new(store.clone());
 
@@ -34,7 +34,7 @@ pub async fn run(options: User) -> Result<(), String> {
                 }
                 Ok(())
             }
-            Err(error) => Err(error.message().to_owned()),
+            Err(error) => Err(error.message()),
         },
         UserCommand::Add { username, admin } => {
             let role = if admin {
@@ -48,7 +48,7 @@ pub async fn run(options: User) -> Result<(), String> {
                     println!("created {} as {role}", actor.name);
                     Ok(())
                 }
-                Err(error) => Err(error.message().to_owned()),
+                Err(error) => Err(error.message()),
             }
         }
         UserCommand::Reset { username } => {
@@ -60,7 +60,7 @@ pub async fn run(options: User) -> Result<(), String> {
                     );
                     Ok(())
                 }
-                Err(error) => Err(error.message().to_owned()),
+                Err(error) => Err(error.message()),
             }
         }
         UserCommand::Grant {
@@ -82,7 +82,7 @@ pub async fn run(options: User) -> Result<(), String> {
                                 println!("granted {username} {role} on {project_id}");
                                 Ok(())
                             }
-                            Err(error) => Err(error.message().to_owned()),
+                            Err(error) => Err(error.message()),
                         };
                         core_db.close().await;
                         result
@@ -99,7 +99,7 @@ pub async fn run(options: User) -> Result<(), String> {
                 println!("revoked {username} on {project_id}");
                 Ok(())
             }
-            Err(error) => Err(error.message().to_owned()),
+            Err(error) => Err(error.message()),
         },
         UserCommand::Promote { username } => {
             set_instance_role(&accounts, &username, InstanceRole::Admin).await
@@ -116,7 +116,7 @@ pub async fn run(options: User) -> Result<(), String> {
                         println!("store the token now; it will not be shown again");
                         Ok(())
                     }
-                    Err(error) => Err(error.message().to_owned()),
+                    Err(error) => Err(error.message()),
                 }
             }
             TokenCommand::List { username } => match accounts.list_user_tokens(&username).await {
@@ -126,7 +126,7 @@ pub async fn run(options: User) -> Result<(), String> {
                     }
                     Ok(())
                 }
-                Err(error) => Err(error.message().to_owned()),
+                Err(error) => Err(error.message()),
             },
             TokenCommand::Revoke { token_id } => {
                 match accounts.revoke_user_token(&token_id).await {
@@ -134,7 +134,7 @@ pub async fn run(options: User) -> Result<(), String> {
                         println!("revoked token {token_id}");
                         Ok(())
                     }
-                    Err(error) => Err(error.message().to_owned()),
+                    Err(error) => Err(error.message()),
                 }
             }
         },
@@ -153,7 +153,7 @@ pub async fn run(options: User) -> Result<(), String> {
                     }
                     Ok(())
                 }
-                Err(error) => Err(error.message().to_owned()),
+                Err(error) => Err(error.message()),
             },
             AppCommand::Revoke {
                 username,
@@ -163,7 +163,7 @@ pub async fn run(options: User) -> Result<(), String> {
                     println!("disconnected {client_id} from {username}");
                     Ok(())
                 }
-                Err(error) => Err(error.message().to_owned()),
+                Err(error) => Err(error.message()),
             },
         },
     };
@@ -181,7 +181,7 @@ async fn set_instance_role(
             println!("{username} is now {role}");
             Ok(())
         }
-        Err(error) => Err(error.message().to_owned()),
+        Err(error) => Err(error.message()),
     }
 }
 

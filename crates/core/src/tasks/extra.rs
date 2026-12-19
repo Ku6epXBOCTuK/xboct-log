@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::ids::{ProjectId, TaskKey};
-use crate::{AppError, ReadScope, Result, Sql, validate_limit, validate_offset};
+use crate::{ReadScope, Result, Sql, TasksError, validate_limit, validate_offset};
 
 use super::filters::TaskFilters;
 use super::model::{ChildrenCounts, EpicSummary, Status, Task, TaskList, TaskListEntry, TaskStats};
@@ -264,10 +264,10 @@ pub async fn get_tasks_by_ids(
 ) -> Result<TaskMany> {
     let mut conn = sql.conn().await?;
     if ids.is_empty() {
-        return Err(AppError::validation("task_ids needs at least one id"));
+        return Err(TasksError::TaskIdsRequired.into());
     }
     if ids.len() > 100 {
-        return Err(AppError::validation("task_ids takes at most 100 ids"));
+        return Err(TasksError::TaskIdsTooMany.into());
     }
     let mut seen: Vec<String> = Vec::new();
     let mut items = Vec::new();
@@ -295,7 +295,10 @@ pub async fn get_tasks_by_ids(
 
 async fn read_task(mut sql: impl Sql, key: &TaskKey) -> Result<super::model::Task> {
     let mut conn = sql.conn().await?;
-    task_by_key(&mut *conn, key.as_str())
-        .await?
-        .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))
+    task_by_key(&mut *conn, key.as_str()).await?.ok_or_else(|| {
+        TasksError::DisappearedWhileReading {
+            key: key.to_string(),
+        }
+        .into()
+    })
 }

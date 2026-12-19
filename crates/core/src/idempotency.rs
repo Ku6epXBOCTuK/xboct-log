@@ -2,7 +2,7 @@ use chrono::{DateTime, Local, SecondsFormat, Utc};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{AppError, Result, Sql, Tx};
+use crate::{Result, SourceOperation, Sql, Tx, UnexpectedError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdempotencyKey {
@@ -40,13 +40,15 @@ pub async fn find_fresh(
         return Ok(None);
     };
     let created_at = DateTime::parse_from_rfc3339(&created_at)
-        .map_err(|error| AppError::unexpected(error.to_string()))?
+        .map_err(|source| UnexpectedError::Source {
+            operation: SourceOperation::ParseTimestamp,
+            source: Box::new(source),
+        })?
         .with_timezone(&Local);
     if now.signed_duration_since(created_at).num_seconds() >= window_secs {
         return Ok(None);
     }
-    let response =
-        serde_json::from_str(&response).map_err(|error| AppError::unexpected(error.to_string()))?;
+    let response = serde_json::from_str(&response)?;
     Ok(Some(response))
 }
 
@@ -60,8 +62,7 @@ pub async fn store(
     let created_at = now
         .with_timezone(&Utc)
         .to_rfc3339_opts(SecondsFormat::Millis, true);
-    let response =
-        serde_json::to_string(response).map_err(|error| AppError::unexpected(error.to_string()))?;
+    let response = serde_json::to_string(response)?;
     sqlx::query(
         "INSERT INTO idempotency_receipt (op, fingerprint, created_at, response)
          VALUES (?, ?, ?, ?)

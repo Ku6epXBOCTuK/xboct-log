@@ -1,5 +1,6 @@
 use super::*;
 use crate::CommandOutcome;
+use xboct_log_core::OpsError;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -109,9 +110,7 @@ impl Op for TasksRevisionsList {
                 && field != "description"
                 && field != "comment"
             {
-                return Err(AppError::validation(
-                    "field must be 'description' or 'comment'",
-                ));
+                return Err(OpsError::SearchFieldInvalid.into());
             }
             validate_limit(input.limit, 50, 200)?;
             let scope = ctx.read_scope();

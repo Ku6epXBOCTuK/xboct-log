@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use xboct_log_core::{
-    AppError, AttachmentId, Created, Db, MediaStore, NewTask, Tx, add_attachment_from_base64,
-    copy_attachment, create_task, delete_attachment, purge_attachment,
+    AppError, AttachmentId, Created, Db, MediaStore, NewTask, Tx, UnexpectedError,
+    add_attachment_from_base64, copy_attachment, create_task, delete_attachment, purge_attachment,
 };
 
 fn new_task(value: Value) -> NewTask {
@@ -75,7 +75,7 @@ async fn create_one(
 ) -> Result<Created, AppError> {
     let created = create_task(&mut *tx, media, task_with_attachment(title)).await?;
     if index == 1 {
-        return Err(AppError::validation("fail after attachment write"));
+        return Err(UnexpectedError::InjectedWriteFailure.into());
     }
     Ok(created)
 }

@@ -4,7 +4,7 @@ use regex::Regex;
 
 use super::{ARCHIVE_SEGMENT, PROJECT_ID_MAX_LENGTH, REPO_MAX_LENGTH, RESERVED_PROJECT_PREFIXES};
 use crate::ids::Prefix;
-use crate::{AppError, Result};
+use crate::{Result, WorkspaceError};
 
 fn repo_host_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
@@ -37,24 +37,19 @@ pub fn normalize_prefix(value: &str) -> String {
     value.trim().to_uppercase()
 }
 
-pub fn project_prefix_error(prefix: &str) -> Option<String> {
+pub fn project_prefix_error(prefix: &str) -> Option<WorkspaceError> {
     if prefix.is_empty() {
-        return Some("Project prefix is required".to_string());
+        return Some(WorkspaceError::ProjectPrefixRequired);
     }
     let normalized = normalize_prefix(prefix);
     if prefix != normalized || Prefix::parse(&normalized).is_err() {
-        return Some(
-            "Project prefix must be 1-6 uppercase letters or digits, optionally followed by -ARCHn"
-                .to_string(),
-        );
+        return Some(WorkspaceError::ProjectPrefixInvalid);
     }
     if normalized.contains(&format!("-{ARCHIVE_SEGMENT}")) {
-        return Some(format!(
-            "Project prefix {normalized} is reserved for archived projects"
-        ));
+        return Some(WorkspaceError::ProjectPrefixArchived { prefix: normalized });
     }
     if RESERVED_PROJECT_PREFIXES.contains(&normalized.as_str()) {
-        return Some(format!("Project prefix {normalized} is reserved for plans"));
+        return Some(WorkspaceError::ProjectPrefixReserved { prefix: normalized });
     }
     None
 }
@@ -139,29 +134,27 @@ pub fn optional_repo(value: &str) -> Result<Option<String>> {
 }
 
 pub fn require_repo(value: &str) -> Result<String> {
-    if let Some(message) = repo_error(value) {
-        return Err(AppError::validation(message));
+    if let Some(error) = repo_error(value) {
+        return Err(error.into());
     }
-    normalize_repo(value).ok_or_else(|| {
-        AppError::validation("Repository must look like host/owner/name".to_string())
-    })
+    normalize_repo(value).ok_or_else(|| WorkspaceError::RepositoryInvalid.into())
 }
 
-pub fn repo_error(value: &str) -> Option<String> {
+pub fn repo_error(value: &str) -> Option<WorkspaceError> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return None;
     }
     if trimmed.chars().count() > REPO_MAX_LENGTH {
-        return Some(format!(
-            "Repository must be {REPO_MAX_LENGTH} characters or fewer"
-        ));
+        return Some(WorkspaceError::RepositoryTooLong {
+            max: REPO_MAX_LENGTH,
+        });
     }
     let Some((host, path)) = split_repo(value) else {
-        return Some("Repository must look like host/owner/name".to_string());
+        return Some(WorkspaceError::RepositoryInvalid);
     };
     if !repo_host_pattern().is_match(&host) {
-        return Some("Repository must look like host/owner/name".to_string());
+        return Some(WorkspaceError::RepositoryInvalid);
     }
     let segments: Vec<&str> = path.split('/').collect();
     if segments.len() < 2
@@ -169,7 +162,7 @@ pub fn repo_error(value: &str) -> Option<String> {
             .iter()
             .all(|part| repo_segment_pattern().is_match(part))
     {
-        return Some("Repository must look like host/owner/name".to_string());
+        return Some(WorkspaceError::RepositoryInvalid);
     }
     None
 }

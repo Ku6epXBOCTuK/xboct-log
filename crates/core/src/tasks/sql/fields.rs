@@ -1,5 +1,6 @@
 use super::rows::blocking_info_for;
 use super::*;
+use crate::TasksError;
 use crate::tasks::model::ChildrenCounts;
 
 pub(crate) fn fields_of(filters: &TaskFilters) -> Option<Vec<String>> {
@@ -315,7 +316,9 @@ pub async fn get_task(mut sql: impl Sql, scope: &crate::ReadScope, id: &str) -> 
     let key = super::super::resolve::resolve_task_id_str_scoped(&mut *conn, scope, id).await?;
     let task = task_by_key(&mut *conn, key.as_str())
         .await?
-        .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))?;
+        .ok_or_else(|| TasksError::DisappearedWhileReading {
+            key: key.to_string(),
+        })?;
     if !scope.allows(task.project_id.as_str()) {
         return Err(AppError::missing(&key));
     }
@@ -330,9 +333,12 @@ pub(crate) async fn get_task_unscoped(mut sql: impl Sql, id: &str) -> Result<Tas
         return Ok(task);
     }
     let key = super::super::resolve::resolve_task_id_str(&mut *conn, id).await?;
-    task_by_key(&mut *conn, key.as_str())
-        .await?
-        .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while reading")))
+    task_by_key(&mut *conn, key.as_str()).await?.ok_or_else(|| {
+        TasksError::DisappearedWhileReading {
+            key: key.to_string(),
+        }
+        .into()
+    })
 }
 
 pub(crate) fn short_description(description: &str) -> String {

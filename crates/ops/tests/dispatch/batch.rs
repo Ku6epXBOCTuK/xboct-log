@@ -5,7 +5,11 @@ use xboct_log_core::{AppError, AppErrorKind};
 
 fn details(error: &AppError) -> HashMap<String, String> {
     match error {
-        AppError::Context { context, .. } => context.iter().cloned().collect(),
+        AppError::Context { error, context } => context
+            .entries(error.kind())
+            .into_iter()
+            .map(|(key, value)| (key.as_str().to_string(), value))
+            .collect(),
         _ => panic!("a batch error carries its step: {error}"),
     }
 }

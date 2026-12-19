@@ -1,4 +1,5 @@
 use super::*;
+use crate::TasksError;
 
 pub(crate) struct TaskFieldValues<'a> {
     pub title: &'a str,
@@ -19,12 +20,10 @@ impl NormalizedTaskFields {
     pub(crate) fn from_values(values: TaskFieldValues<'_>) -> Result<Self> {
         let title = values.title.trim();
         if title.is_empty() {
-            return Err(AppError::validation("task title is required"));
+            return Err(TasksError::TitleRequired.into());
         }
         if values.is_epic && values.epic_id.is_some() {
-            return Err(AppError::validation(
-                "epics are flat: an epic cannot belong to another epic, leave epic_id unset",
-            ));
+            return Err(TasksError::EpicCannotBelongToEpic.into());
         }
 
         Ok(Self {
@@ -39,15 +38,13 @@ impl NormalizedTaskFields {
                     let reason = empty_to_null(Some(raw));
                     if let Some(reason) = &reason {
                         if reason.chars().count() > BLOCKED_REASON_MAX_LENGTH {
-                            return Err(AppError::validation(format!(
-                                "blocked_reason is too long: {} characters, max {BLOCKED_REASON_MAX_LENGTH}",
-                                reason.chars().count()
-                            )));
+                            return Err(AppError::from(TasksError::BlockedReasonTooLong {
+                                length: reason.chars().count(),
+                                max: BLOCKED_REASON_MAX_LENGTH,
+                            }));
                         }
                         if values.status != Status::Blocked {
-                            return Err(AppError::validation(
-                                "blocked_reason is only allowed on a blocked task",
-                            ));
+                            return Err(AppError::from(TasksError::BlockedReasonOnActiveTask));
                         }
                     }
                     Ok(reason)
@@ -196,8 +193,10 @@ pub(crate) fn normalize_due_date(value: Option<&str>) -> Result<Option<String>> 
     if let Ok(date) = chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
         return Ok(Some(date.format("%Y-%m-%d").to_string()));
     }
-    let parsed = chrono::DateTime::parse_from_rfc3339(trimmed)
-        .map_err(|_| AppError::validation(format!("invalid due date: {raw}")))?;
+    let parsed =
+        chrono::DateTime::parse_from_rfc3339(trimmed).map_err(|_| TasksError::InvalidDueDate {
+            raw: raw.to_string(),
+        })?;
     Ok(Some(
         parsed
             .with_timezone(&chrono::Utc)
@@ -213,16 +212,16 @@ mod tests {
 
     #[test]
     fn normalizes_blank_dates_and_timestamps() {
-        assert_eq!(normalize_due_date(None), Ok(None));
-        assert_eq!(normalize_due_date(Some("")), Ok(None));
-        assert_eq!(normalize_due_date(Some("   ")), Ok(None));
+        assert_eq!(normalize_due_date(None).unwrap(), None);
+        assert_eq!(normalize_due_date(Some("")).unwrap(), None);
+        assert_eq!(normalize_due_date(Some("   ")).unwrap(), None);
         assert_eq!(
-            normalize_due_date(Some("2026-12-01")),
-            Ok(Some("2026-12-01".to_string()))
+            normalize_due_date(Some("2026-12-01")).unwrap(),
+            Some("2026-12-01".to_string())
         );
         assert_eq!(
-            normalize_due_date(Some("2026-12-01T23:30:00+03:00")),
-            Ok(Some("2026-12-01".to_string()))
+            normalize_due_date(Some("2026-12-01T23:30:00+03:00")).unwrap(),
+            Some("2026-12-01".to_string())
         );
     }
 

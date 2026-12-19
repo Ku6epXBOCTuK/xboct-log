@@ -1,9 +1,9 @@
 use std::net::{IpAddr, SocketAddr};
+use xboct_log_core::AuthError;
 
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::{HeaderMap, request::Parts};
 use axum::response::{IntoResponse, Response};
-use xboct_log_core::AppError;
 
 use crate::oauth::PublicOrigin;
 
@@ -104,9 +104,7 @@ where
             .extensions
             .get::<RequestPolicy>()
             .copied()
-            .ok_or_else(|| {
-                crate::error_response(&AppError::unexpected("the request policy is missing"))
-            })?;
+            .ok_or_else(|| crate::error_response(&AuthError::RequestPolicyMissing.into()))?;
         let ConnectInfo(peer) = ConnectInfo::<SocketAddr>::from_request_parts(parts, state)
             .await
             .map_err(IntoResponse::into_response)?;

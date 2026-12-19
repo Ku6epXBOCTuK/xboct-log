@@ -1,8 +1,8 @@
 use schemars::JsonSchema;
 use serde::{Serialize, Serializer};
 use xboct_log_core::{
-    AppError, AppErrorKind, Attachment, Created, FieldDelta, ReleasedLink, Result, Task, Tx,
-    UpdateOutcome,
+    AppError, AppErrorKind, Attachment, Created, FieldDelta, OpsError, ReleasedLink, Result, Task,
+    Tx, UpdateOutcome,
 };
 
 use crate::Call;
@@ -109,9 +109,7 @@ pub(crate) fn validate_items(count: usize) -> Result<()> {
     if (1..=100).contains(&count) {
         Ok(())
     } else {
-        Err(AppError::validation(
-            "items must contain between 1 and 100 entries",
-        ))
+        Err(OpsError::BatchItemsOutOfRange.into())
     }
 }
 

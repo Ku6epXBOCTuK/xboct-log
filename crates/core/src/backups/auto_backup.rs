@@ -4,7 +4,10 @@ use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, Local};
 
-use crate::{AppError, BackupConfig, BackupKind, Db, Result, backup::run_backup};
+use crate::{
+    AppError, BackupConfig, BackupKind, Db, Result, SourceOperation, UnexpectedError,
+    backup::run_backup,
+};
 
 const MINUTE_MS: i64 = 60_000;
 
@@ -54,11 +57,18 @@ pub fn newest_auto_snapshot_at(dir: &Path) -> Result<i64> {
             continue;
         }
         let modified = metadata.modified()?;
-        let since_epoch = modified
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| AppError::unexpected(error.to_string()))?;
-        let millis = i64::try_from(since_epoch.as_millis())
-            .map_err(|error| AppError::unexpected(error.to_string()))?;
+        let since_epoch =
+            modified
+                .duration_since(UNIX_EPOCH)
+                .map_err(|source| UnexpectedError::Source {
+                    operation: SourceOperation::ParseTimestamp,
+                    source: Box::new(source),
+                })?;
+        let millis =
+            i64::try_from(since_epoch.as_millis()).map_err(|source| UnexpectedError::Source {
+                operation: SourceOperation::ParseTimestamp,
+                source: Box::new(source),
+            })?;
         newest = newest.max(millis);
     }
     Ok(newest)

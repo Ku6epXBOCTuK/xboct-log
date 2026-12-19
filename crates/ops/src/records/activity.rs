@@ -1,9 +1,10 @@
 use crate::CommandOutcome;
 use schemars::JsonSchema;
+use xboct_log_core::OpsError;
 
 use serde::Deserialize;
 use xboct_log_core::{
-    ActivityPage, ActivitySearch, AppError, HistoryPage, Result, TaskKey, list_activity,
+    ActivityPage, ActivitySearch, HistoryPage, Result, TaskKey, list_activity,
     resolve_task_id_scoped, search_activity, validate_activity_search,
 };
 
@@ -63,7 +64,10 @@ impl Op for ActivitiesList {
         if let Some(name) = &input.op
             && !crate::registry::has_operation(name)
         {
-            return Err(AppError::validation(format!("unknown operation {name}")));
+            return Err(OpsError::UnknownActivityOperation {
+                name: name.to_string(),
+            }
+            .into());
         }
         crate::plain(async {
             validate_activity_search(&input)?;

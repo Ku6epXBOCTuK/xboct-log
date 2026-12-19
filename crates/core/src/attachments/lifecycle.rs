@@ -1,4 +1,5 @@
 use super::*;
+use crate::AttachmentsError;
 use crate::{Tx, WriteTarget};
 
 pub async fn delete_attachment(mut sql: impl Sql, id: &AttachmentId) -> Result<Attachment> {
@@ -39,26 +40,25 @@ pub async fn restore_attachment(
     .bind(&row.task_id)
     .fetch_optional(&mut *conn)
     .await?
-    .ok_or_else(|| {
-        AppError::not_found(format!(
-            "the task {} of the attachment {id} is gone",
-            row.task_id
-        ))
+    .ok_or_else(|| AttachmentsError::TaskGone {
+        task_id: row.task_id.clone(),
+        id: id.to_string(),
     })?;
     if deleted_at.is_some() {
-        return Err(AppError::validation(format!(
-            "the task {} is deleted: restore the task first",
-            row.task_id
-        )));
+        return Err(AttachmentsError::TaskDeleted {
+            task_id: row.task_id.clone(),
+        }
+        .into());
     }
     if !MediaStore::new(media_dir)
         .exists(&row.id, &row.stored_name)
         .await
     {
-        return Err(AppError::not_found(format!(
-            "the file {} of the attachment {id} is gone from the media folder, there is nothing to restore",
-            row.file_name
-        )));
+        return Err(AttachmentsError::RestoreFileGone {
+            file_name: row.file_name.clone(),
+            id: id.to_string(),
+        }
+        .into());
     }
     sqlx::query("UPDATE task_attachments SET deleted_at = NULL WHERE id = ?")
         .bind(id.as_str())
@@ -92,17 +92,20 @@ async fn check_target(
 ) -> Result<()> {
     let mut conn = sql.conn().await?;
     if row.task_id == target.as_str() {
-        return Err(AppError::validation(format!(
-            "the attachment {id} is already on the task {target}"
-        )));
+        return Err(AttachmentsError::AlreadyOnTask {
+            id: id.to_string(),
+            target: target.to_string(),
+        }
+        .into());
     }
     let deleted_at = task_deleted_at(&mut *conn, target)
         .await?
         .ok_or_else(|| AppError::missing(target))?;
     if deleted_at.is_some() {
-        return Err(AppError::validation(format!(
-            "the task {target} is deleted: restore the task first"
-        )));
+        return Err(AttachmentsError::TaskDeleted {
+            task_id: target.to_string(),
+        }
+        .into());
     }
     Ok(())
 }
@@ -153,10 +156,11 @@ async fn copy_attachment_tx(
         .ok_or_else(|| AppError::missing(id))?;
     check_target(&mut *tx, id, &row, target_task_id).await?;
     let Some(data) = media.read(&row.id, &row.stored_name).await? else {
-        return Err(AppError::not_found(format!(
-            "the file {} of the attachment {id} is gone from the media folder, there is nothing to copy",
-            row.file_name
-        )));
+        return Err(AttachmentsError::CopyFileGone {
+            file_name: row.file_name.clone(),
+            id: id.to_string(),
+        }
+        .into());
     };
     let new_id = AttachmentId::generate();
     let extension = row

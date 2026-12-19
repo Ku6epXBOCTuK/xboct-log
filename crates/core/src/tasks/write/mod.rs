@@ -1,3 +1,4 @@
+use crate::TasksError;
 use std::collections::{HashSet, VecDeque};
 
 use schemars::JsonSchema;
@@ -408,12 +409,10 @@ pub fn normalize_code_ref(
                 .split('/')
                 .any(|part| part == ".." || part.contains('\\') || part.contains(':'))
         {
-            return Err(AppError::validation(
-                "code_path must be a relative path inside the repository",
-            ));
+            return Err(TasksError::CodePathNotRelative.into());
         }
     } else if symbol.is_some() {
-        return Err(AppError::validation("code_symbol requires code_path"));
+        return Err(TasksError::CodeSymbolRequiresCodePath.into());
     }
     Ok((path, symbol))
 }
@@ -507,9 +506,12 @@ pub async fn warnings_for(mut sql: impl Sql, task: &Task) -> Result<Vec<String>>
 
 async fn read_task(mut sql: impl Sql, key: &TaskKey) -> Result<Task> {
     let mut conn = sql.conn().await?;
-    task_by_key(&mut *conn, key.as_str())
-        .await?
-        .ok_or_else(|| AppError::unexpected(format!("task {key} disappeared while writing")))
+    task_by_key(&mut *conn, key.as_str()).await?.ok_or_else(|| {
+        TasksError::DisappearedWhileWriting {
+            key: key.to_string(),
+        }
+        .into()
+    })
 }
 
 mod create;

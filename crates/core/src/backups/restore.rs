@@ -1,3 +1,4 @@
+use crate::BackupsError;
 use schemars::JsonSchema;
 
 use std::{
@@ -46,9 +47,7 @@ pub struct RestoreOutcome {
 
 pub fn resolve_backup(dir: &Path, kind: BackupKind, name: &RelativePath) -> Result<PathBuf> {
     if dir.as_os_str().is_empty() {
-        return Err(AppError::validation(
-            "the backup directory is not configured",
-        ));
+        return Err(BackupsError::DirectoryNotConfigured.into());
     }
     let path = name.resolve_under(&dir.join(kind.directory()));
     if !path.is_file() {
@@ -68,7 +67,11 @@ fn remove_optional_file(path: &Path) -> Result<()> {
 fn with_cleanup(primary: AppError, cleanup: Result<()>) -> AppError {
     match cleanup {
         Ok(()) => primary,
-        Err(cleanup) => AppError::unexpected(format!("{primary}; cleanup failed: {cleanup}")),
+        Err(cleanup) => BackupsError::RestoreCleanupFailed {
+            primary: Box::new(primary),
+            cleanup: Box::new(cleanup),
+        }
+        .into(),
     }
 }
 
@@ -85,12 +88,8 @@ fn header_looks_like_database(path: &Path) -> Result<bool> {
 
 async fn open_read_only(path: &Path) -> Result<SqliteConnection> {
     let options = SqliteConnectOptions::new().filename(path).read_only(true);
-    let mut connection = SqliteConnection::connect_with(&options)
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
-    crate::db::register_ulower(&mut connection)
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+    crate::db::register_ulower(&mut connection).await?;
     Ok(connection)
 }
 
@@ -120,41 +119,34 @@ pub async fn inspect_snapshot(path: &Path) -> Result<SnapshotInfo> {
         return Err(AppError::missing(&BackupPath::new(path)));
     }
     if !header_looks_like_database(path)? {
-        return Err(AppError::validation(format!(
-            "not a SQLite database: {}",
-            path.display()
-        )));
+        return Err(BackupsError::NotSqlite {
+            path: path.display().to_string(),
+        }
+        .into());
     }
 
     let mut connection = open_read_only(path).await?;
 
     let verdict: String = sqlx::query("PRAGMA integrity_check")
         .fetch_one(&mut connection)
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?
+        .await?
         .get(0);
     if verdict != "ok" {
-        return Err(AppError::validation(format!(
-            "integrity check failed: {verdict}"
-        )));
+        return Err(BackupsError::IntegrityCheckFailed { verdict }.into());
     }
 
     let table: Option<String> = sqlx::query_scalar(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
     )
     .fetch_optional(&mut connection)
-    .await
-    .map_err(|error| AppError::unexpected(error.to_string()))?;
+    .await?;
     if table.is_none() {
-        return Err(AppError::validation(
-            "no migration history table, this is not a backup",
-        ));
+        return Err(BackupsError::NoMigrationHistory.into());
     }
 
     let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
         .fetch_all(&mut connection)
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+        .await?;
     let known: Vec<i64> = crate::migrations::embedded_versions().collect();
     let unknown: Vec<i64> = applied
         .into_iter()
@@ -166,24 +158,17 @@ pub async fn inspect_snapshot(path: &Path) -> Result<SnapshotInfo> {
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(", ");
-        return Err(AppError::validation(format!(
-            "the snapshot comes from a newer version, deploy it first: {versions}"
-        )));
+        return Err(BackupsError::NewerVersion { versions }.into());
     }
 
     let projects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects")
         .fetch_one(&mut connection)
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+        .await?;
     let tasks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tasks")
         .fetch_one(&mut connection)
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+        .await?;
 
-    connection
-        .close()
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+    connection.close().await?;
     drop_empty_sidecars(path)?;
 
     Ok(SnapshotInfo { projects, tasks })
@@ -218,7 +203,7 @@ async fn table_names(connection: &mut SqliteConnection) -> Result<Vec<String>> {
     )
     .fetch_all(&mut *connection)
     .await
-    .map_err(|error| AppError::unexpected(error.to_string()))?;
+    ?;
     Ok(names)
 }
 
@@ -228,8 +213,7 @@ async fn column_names(connection: &mut SqliteConnection, table: &str) -> Result<
         quote(table)
     )))
     .fetch_all(&mut *connection)
-    .await
-    .map_err(|error| AppError::unexpected(error.to_string()))?;
+    .await?;
     Ok(rows
         .iter()
         .map(|row| row.get::<String, _>("name"))
@@ -241,17 +225,12 @@ fn quote(identifier: &str) -> String {
 }
 
 async fn replace_contents(db: &Db, staged: &Path) -> Result<()> {
-    let mut connection = db
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+    let mut connection = db.pool().acquire().await?;
 
     sqlx::query("ATTACH DATABASE ? AS restore")
         .bind(staged.to_string_lossy().into_owned())
         .execute(&mut *connection)
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+        .await?;
 
     let result = copy_tables(&mut connection).await;
     let detached = sqlx::query("DETACH DATABASE restore")
@@ -260,23 +239,19 @@ async fn replace_contents(db: &Db, staged: &Path) -> Result<()> {
     drop(connection);
 
     result?;
-    detached.map_err(|error| AppError::unexpected(error.to_string()))?;
+    detached?;
     Ok(())
 }
 
 async fn copy_tables(connection: &mut SqliteConnection) -> Result<()> {
     sqlx::query("BEGIN IMMEDIATE")
         .execute(&mut *connection)
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+        .await?;
 
     let copied = copy_tables_inner(connection).await;
     match copied {
         Ok(()) => {
-            sqlx::query("COMMIT")
-                .execute(&mut *connection)
-                .await
-                .map_err(|error| AppError::unexpected(error.to_string()))?;
+            sqlx::query("COMMIT").execute(&mut *connection).await?;
             Ok(())
         }
         Err(error) => {
@@ -284,7 +259,7 @@ async fn copy_tables(connection: &mut SqliteConnection) -> Result<()> {
                 .execute(&mut *connection)
                 .await
                 .map(|_| ())
-                .map_err(|rollback| AppError::unexpected(rollback.to_string()));
+                .map_err(AppError::from);
             match rollback {
                 Ok(()) => Err(error),
                 Err(rollback) => Err(with_cleanup(error, Err(rollback))),
@@ -296,8 +271,7 @@ async fn copy_tables(connection: &mut SqliteConnection) -> Result<()> {
 async fn copy_tables_inner(connection: &mut SqliteConnection) -> Result<()> {
     sqlx::query("PRAGMA defer_foreign_keys = ON")
         .execute(&mut *connection)
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+        .await?;
 
     let tables = table_names(connection).await?;
     let mut plan: Vec<(String, String)> = Vec::with_capacity(tables.len());
@@ -314,16 +288,14 @@ async fn copy_tables_inner(connection: &mut SqliteConnection) -> Result<()> {
     for (quoted, _) in &plan {
         sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {quoted}")))
             .execute(&mut *connection)
-            .await
-            .map_err(|error| AppError::unexpected(error.to_string()))?;
+            .await?;
     }
     for (quoted, list) in &plan {
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO {quoted} ({list}) SELECT {list} FROM restore.{quoted}"
         )))
         .execute(&mut *connection)
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+        .await?;
     }
     Ok(())
 }
@@ -382,7 +354,7 @@ pub async fn restore_backup(
     let _guard = db
         .restore_lock()
         .try_lock()
-        .map_err(|_| AppError::conflict("another restore is already running"))?;
+        .map_err(|_| BackupsError::RestoreAlreadyRunning)?;
     let source = resolve_backup(backup_dir, kind, name)?;
     let snapshot = inspect_snapshot(&source).await?;
 
@@ -405,8 +377,7 @@ pub async fn restore_backup(
     crate::projects::ensure_inbox(db).await?;
     sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
         .execute(db.pool())
-        .await
-        .map_err(|error| AppError::unexpected(error.to_string()))?;
+        .await?;
 
     Ok(RestoreOutcome {
         snapshot,

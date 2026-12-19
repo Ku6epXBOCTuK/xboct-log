@@ -1,5 +1,6 @@
 use crate::CommandOutcome;
 use schemars::JsonSchema;
+use xboct_log_core::OpsError;
 
 use std::path::PathBuf;
 
@@ -13,8 +14,11 @@ use xboct_log_core::{
 use crate::{EmptyInput, Kind};
 
 fn target_name(name: &str) -> Result<RelativePath> {
-    RelativePath::file(name)
-        .ok_or_else(|| AppError::validation(format!("invalid backup name: {name}")))
+    RelativePath::file(name).ok_or_else(|| {
+        AppError::from(OpsError::InvalidBackupName {
+            name: name.to_string(),
+        })
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

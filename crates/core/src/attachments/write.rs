@@ -1,3 +1,4 @@
+use crate::AttachmentsError;
 use std::path::Path;
 
 use super::*;
@@ -109,9 +110,12 @@ pub async fn add_attachment_from_path(
     task_id: &str,
     source_path: &str,
 ) -> Result<Attachment> {
-    let data = tokio::fs::read(source_path)
-        .await
-        .map_err(|_| AppError::not_found(format!("the file {source_path} cannot be read")))?;
+    let data =
+        tokio::fs::read(source_path)
+            .await
+            .map_err(|_| AttachmentsError::SourceFileUnreadable {
+                source_path: source_path.to_string(),
+            })?;
     let name = AttachmentName::parse(source_path)?;
     let data = AttachmentData::new(data)?;
     add_attachment_upload(target, media_dir, task_id, &name, &data).await

@@ -1,3 +1,4 @@
+use crate::UnexpectedError;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, QueryBuilder};
@@ -325,15 +326,18 @@ impl TryFrom<DocumentRow> for Document {
     type Error = sqlx::Error;
 
     fn try_from(row: DocumentRow) -> sqlx::Result<Self> {
-        let id = DocumentId::parse(&row.id).map_err(|error| unexpected(error.message()))?;
+        let id = DocumentId::parse(&row.id).map_err(unexpected)?;
         let kind = DocumentKind::from_db(&row.kind).ok_or_else(|| {
-            unexpected(format!("document {} has unknown kind {}", row.id, row.kind))
+            unexpected(UnexpectedError::UnknownDocumentKind {
+                id: row.id.clone(),
+                value: row.kind.clone(),
+            })
         })?;
         let status = DocumentStatus::from_db(&row.status).ok_or_else(|| {
-            unexpected(format!(
-                "document {} has unknown status {}",
-                row.id, row.status
-            ))
+            unexpected(UnexpectedError::UnknownDocumentStatus {
+                id: row.id.clone(),
+                value: row.status.clone(),
+            })
         })?;
         Ok(Document {
             id,

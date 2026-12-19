@@ -1,4 +1,5 @@
 use std::fmt;
+use xboct_log_core::OpsError;
 
 use crate::CommandOutcome;
 use schemars::JsonSchema;
@@ -120,12 +121,14 @@ impl Op for HookClose {
                         TaskRef::Key(key) => {
                             let id = key.as_str();
                             let Some((key_prefix, _)) = id.rsplit_once('-') else {
-                                return Err(AppError::validation(format!("{id} is not a task id")));
+                                return Err(OpsError::NotTaskId { id: id.to_string() }.into());
                             };
                             if !key_prefix.eq_ignore_ascii_case(prefix) {
-                                return Err(AppError::validation(format!(
-                                    "task {id} does not belong to project {prefix}"
-                                )));
+                                return Err(OpsError::TaskProjectMismatch {
+                                    id: id.to_string(),
+                                    prefix: prefix.to_string(),
+                                }
+                                .into());
                             }
                             key
                         }

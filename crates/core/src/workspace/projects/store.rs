@@ -8,7 +8,7 @@ use super::{
 use crate::common::now_iso;
 use crate::fetch::fetch_by_id;
 use crate::ids::{ProjectId, ScopeId};
-use crate::{AppError, Result, Sql};
+use crate::{AppError, Result, Sql, WorkspaceError};
 
 pub async fn slug_taken(
     connection: &mut SqliteConnection,
@@ -119,7 +119,7 @@ pub async fn ensure_inbox(mut sql: impl Sql) -> Result<Project> {
             .await?;
         return project_by_id(&mut conn, INBOX_PROJECT_ID)
             .await?
-            .ok_or_else(|| AppError::unexpected("the inbox disappeared after unarchiving"));
+            .ok_or_else(|| WorkspaceError::InboxDisappearedAfterUnarchiving.into());
     }
 
     let clash: Option<(String, String)> =
@@ -128,9 +128,12 @@ pub async fn ensure_inbox(mut sql: impl Sql) -> Result<Project> {
             .fetch_optional(&mut *conn)
             .await?;
     if let Some((id, name)) = clash {
-        return Err(AppError::unexpected(format!(
-            "cannot create Inbox: prefix {INBOX_PROJECT_PREFIX} is taken by project \"{name}\" ({id})"
-        )));
+        return Err(WorkspaceError::InboxPrefixTaken {
+            prefix: INBOX_PROJECT_PREFIX.to_string(),
+            name,
+            id,
+        }
+        .into());
     }
 
     sqlx::query(
@@ -145,7 +148,7 @@ pub async fn ensure_inbox(mut sql: impl Sql) -> Result<Project> {
 
     project_by_id(&mut conn, INBOX_PROJECT_ID)
         .await?
-        .ok_or_else(|| AppError::unexpected("the inbox disappeared after creating it"))
+        .ok_or_else(|| WorkspaceError::InboxDisappearedAfterCreating.into())
 }
 
 pub async fn resolve_project_ref(
@@ -210,10 +213,12 @@ pub async fn repo_owner(
 }
 
 pub fn repo_conflict(repo: &str, owner: (String, String)) -> AppError {
-    AppError::conflict(format!(
-        "repository {repo} already belongs to project \"{}\" ({})",
-        owner.1, owner.0
-    ))
+    WorkspaceError::RepositoryBelongsToProject {
+        repo: repo.to_string(),
+        id: owner.0,
+        name: owner.1,
+    }
+    .into()
 }
 
 pub async fn project_by_repo(mut sql: impl Sql, repo: &str) -> Result<Option<Project>> {

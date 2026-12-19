@@ -6,8 +6,8 @@ use serde_json::Value;
 use sqlx::{FromRow, QueryBuilder, Sqlite};
 
 use crate::{
-    ActivityEntry, ActivitySource, AppError, DEFAULT_LIMIT, LoggedContext, MAX_LIMIT, ProjectId,
-    RequestMeta, Result, Sql, Tx, validate_limit, validate_offset,
+    ActivityEntry, ActivitySource, DEFAULT_LIMIT, LoggedContext, MAX_LIMIT, ProjectId, RequestMeta,
+    Result, Sql, Tx, validate_limit, validate_offset,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -138,10 +138,8 @@ impl ActivityRecord {
             fields,
             changes,
         } = self;
-        let fields = serde_json::to_string(fields)
-            .map_err(|error| AppError::unexpected(error.to_string()))?;
-        let changes = serde_json::to_string(changes)
-            .map_err(|error| AppError::unexpected(error.to_string()))?;
+        let fields = serde_json::to_string(fields)?;
+        let changes = serde_json::to_string(changes)?;
         let result = sqlx::query(
             "INSERT INTO activity (created_at, source, client, actor, instance_id, op, entity, entity_id, entity_task_id, fields, changes)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

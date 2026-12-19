@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::common::stable_refs::StableRef;
 use crate::ids::{ProjectId, ScopeId, TaskKey, fold_task_key_case, parse_reference_number};
-use crate::{AppError, MissingEntity, PatchField, Result, Sql, find_scope_by_name};
+use crate::{AppError, MissingEntity, PatchField, Result, Sql, TasksError, find_scope_by_name};
 
 struct EpicRef<'a>(&'a str);
 
@@ -175,17 +175,15 @@ pub async fn resolve_task_id_any_str(mut sql: impl Sql, id: &str) -> Result<Task
     if is_bare_number(trimmed) {
         let number: i64 = trimmed
             .parse()
-            .map_err(|error: std::num::ParseIntError| AppError::validation(error.to_string()))?;
+            .map_err(|source| TasksError::InvalidNumber { source })?;
         let candidates = ids_by_number(&mut *conn, number, true).await?;
         if candidates.is_empty() {
-            return Err(AppError::validation(format!(
-                "task id must be 'PREFIX-NUMBER' - no task {number} in the backlog"
-            )));
+            return Err(TasksError::TaskIdNotFound { number }.into());
         }
-        return Err(AppError::validation(format!(
-            "task id must be 'PREFIX-NUMBER' - use {}",
-            candidates.join(", ")
-        )));
+        return Err(TasksError::TaskIdCandidates {
+            candidates: candidates.join(", "),
+        }
+        .into());
     }
     let key = TaskKey::parse(trimmed)?;
     return resolve_task_id_any(&mut *conn, &key).await;
@@ -209,17 +207,15 @@ pub async fn resolve_task_id_str(mut sql: impl Sql, id: &str) -> Result<TaskKey>
     if is_bare_number(trimmed) {
         let number: i64 = trimmed
             .parse()
-            .map_err(|error: std::num::ParseIntError| AppError::validation(error.to_string()))?;
+            .map_err(|source| TasksError::InvalidNumber { source })?;
         let candidates = ids_by_number(&mut *conn, number, false).await?;
         if candidates.is_empty() {
-            return Err(AppError::validation(format!(
-                "task id must be 'PREFIX-NUMBER' - no task {number} in the backlog"
-            )));
+            return Err(TasksError::TaskIdNotFound { number }.into());
         }
-        return Err(AppError::validation(format!(
-            "task id must be 'PREFIX-NUMBER' - use {}",
-            candidates.join(", ")
-        )));
+        return Err(TasksError::TaskIdCandidates {
+            candidates: candidates.join(", "),
+        }
+        .into());
     }
     let key = TaskKey::parse(trimmed)?;
     resolve_task_id(&mut *conn, &key).await
@@ -235,17 +231,15 @@ pub async fn resolve_task_id_str_scoped(
     if is_bare_number(trimmed) {
         let number: i64 = trimmed
             .parse()
-            .map_err(|error: std::num::ParseIntError| AppError::validation(error.to_string()))?;
+            .map_err(|source| TasksError::InvalidNumber { source })?;
         let candidates = ids_by_number(&mut *conn, number, false).await?;
         if candidates.is_empty() {
-            return Err(AppError::validation(format!(
-                "task id must be 'PREFIX-NUMBER' - no task {number} in the backlog"
-            )));
+            return Err(TasksError::TaskIdNotFound { number }.into());
         }
-        return Err(AppError::validation(format!(
-            "task id must be 'PREFIX-NUMBER' - use {}",
-            candidates.join(", ")
-        )));
+        return Err(TasksError::TaskIdCandidates {
+            candidates: candidates.join(", "),
+        }
+        .into());
     }
     let key = TaskKey::parse(trimmed)?;
     resolve_task_id_scoped(&mut *conn, scope, &key).await
@@ -309,20 +303,22 @@ pub async fn resolve_epic_id(
     let key = if is_bare_number(trimmed) {
         let number: i64 = trimmed
             .parse()
-            .map_err(|error: std::num::ParseIntError| AppError::validation(error.to_string()))?;
+            .map_err(|source| TasksError::InvalidNumber { source })?;
         let candidates = epic_candidates(&mut *conn, number, project_id).await?;
         match candidates.len() {
             0 => {
-                return Err(AppError::validation(format!(
-                    "epic id must be 'PREFIX-NUMBER' - no epic {number} in project {project_id}"
-                )));
+                return Err(TasksError::EpicIdNotFound {
+                    number,
+                    project_id: project_id.to_string(),
+                }
+                .into());
             }
             1 => TaskKey::from(candidates[0].clone()),
             _ => {
-                return Err(AppError::validation(format!(
-                    "epic id must be 'PREFIX-NUMBER' - use {}",
-                    candidates.join(", ")
-                )));
+                return Err(TasksError::EpicIdCandidates {
+                    candidates: candidates.join(", "),
+                }
+                .into());
             }
         }
     } else {
@@ -335,7 +331,7 @@ pub async fn resolve_epic_id(
     if let Some(self_key) = self_key
         && self_key == key.as_str()
     {
-        return Err(AppError::validation("a task cannot be its own epic"));
+        return Err(TasksError::TaskIsOwnEpic.into());
     }
 
     let row: Option<(String, i64)> = sqlx::query_as(
@@ -349,13 +345,13 @@ pub async fn resolve_epic_id(
         return Err(AppError::missing(&EpicRef(key.as_str())));
     };
     if is_epic != 1 {
-        return Err(AppError::validation(format!(
-            "{} is not an epic",
-            key.as_str()
-        )));
+        return Err(TasksError::NotAnEpic {
+            key: key.to_string(),
+        }
+        .into());
     }
     if epic_project != project_id {
-        return Err(AppError::validation("epic must belong to the same project"));
+        return Err(TasksError::EpicProjectMismatch.into());
     }
 
     if let Some(self_key) = self_key {
@@ -363,9 +359,7 @@ pub async fn resolve_epic_id(
         let mut hops = 0;
         while let Some(current) = cursor {
             if current.as_str() == self_key {
-                return Err(AppError::validation(
-                    "setting this epic would create a cycle",
-                ));
+                return Err(TasksError::EpicCycle.into());
             }
             hops += 1;
             if hops > 64 {
@@ -416,9 +410,7 @@ async fn validate_scope(mut sql: impl Sql, scope_id: i64, project_id: &str) -> R
         return Err(AppError::missing(&ScopeId::new(scope_id)));
     };
     if scope_project != project_id {
-        return Err(AppError::validation(
-            "scope must belong to the same project",
-        ));
+        return Err(TasksError::ScopeProjectMismatch.into());
     }
     Ok(())
 }
@@ -433,33 +425,34 @@ pub async fn resolve_scope_ref(
     if let Some(id) = scope_id
         && matches!(scope, PatchField::Null)
     {
-        return Err(AppError::validation(format!(
-            "scope is null, scope_id is {id}"
-        )));
+        return Err(TasksError::ScopeNullWithId { id }.into());
     }
     let name = scope.get().copied().map(str::trim);
     let mut resolved = None;
     if let Some(name) = name {
         if name.is_empty() {
-            return Err(AppError::validation(
-                "scope name is empty: pass null to clear the scope, or the name of a scope of the project",
-            ));
+            return Err(TasksError::ScopeNameEmptyInstruction.into());
         }
         let found = find_scope_by_name(&mut *conn, &ProjectId::new(project_id), name)
             .await?
             .map(|scope| scope.id.get());
         let Some(id) = found else {
-            return Err(AppError::validation(format!(
-                "unknown scope \"{name}\" in project {project_id}. {}",
-                scope_choices(&mut *conn, project_id).await?
-            )));
+            return Err(TasksError::UnknownScope {
+                name: name.to_string(),
+                project_id: project_id.to_string(),
+                choices: scope_choices(&mut *conn, project_id).await?,
+            }
+            .into());
         };
         if let Some(explicit) = scope_id
             && explicit != id
         {
-            return Err(AppError::validation(format!(
-                "scope and scope_id disagree: scope \"{name}\" is scope {id}, scope_id is {explicit}"
-            )));
+            return Err(TasksError::ScopeIdDisagrees {
+                name: name.to_string(),
+                id,
+                explicit,
+            }
+            .into());
         }
         resolved = Some(id);
     }

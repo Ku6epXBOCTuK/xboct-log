@@ -1,3 +1,4 @@
+use xboct_log_core::{AuthError, OpsError, UnexpectedError};
 #[cfg(test)]
 mod tests;
 
@@ -141,7 +142,9 @@ impl AccountService {
             let grants = self.project_grants(self.auth.db().pool(), &id).await?;
             accounts.push(UserAccount {
                 username,
-                role: InstanceRole::try_from(role.as_str()).map_err(AppError::unexpected)?,
+                role: InstanceRole::try_from(role.as_str()).map_err(|value| {
+                    AppError::from(UnexpectedError::StoredRole { detail: value })
+                })?,
                 projects: grants,
             });
         }
@@ -164,7 +167,8 @@ impl AccountService {
         let apps = list_connected_apps(&self.auth, &id).await?;
         Ok(AccountDetails {
             username,
-            role: InstanceRole::try_from(role.as_str()).map_err(AppError::unexpected)?,
+            role: InstanceRole::try_from(role.as_str())
+                .map_err(|value| AppError::from(UnexpectedError::StoredRole { detail: value }))?,
             projects,
             sessions,
             tokens,
@@ -187,7 +191,9 @@ impl AccountService {
             .map(|(project_id, role)| {
                 Ok(UserProjectGrant {
                     project_id: ProjectId::new(project_id),
-                    role: ProjectRole::try_from(role.as_str()).map_err(AppError::unexpected)?,
+                    role: ProjectRole::try_from(role.as_str()).map_err(|value| {
+                        AppError::from(UnexpectedError::StoredRole { detail: value })
+                    })?,
                 })
             })
             .collect()
@@ -252,7 +258,7 @@ impl AccountService {
         .bind(now_secs())
         .execute(&mut *tx)
         .await
-        .conflict_with(format!("user already exists: {username}"))?;
+        .conflict_with(AuthError::UserAlreadyExists { username: username.to_string() })?;
         tx.commit().await?;
         Ok(Actor::new(id, username))
     }
@@ -280,7 +286,7 @@ impl AccountService {
                 .await?;
         match current {
             None => Err(AppError::missing(&UsernameRef(username))),
-            Some(_) => Err(AppError::conflict("cannot demote the last administrator")),
+            Some(_) => Err(AuthError::CannotDemoteLastAdministrator.into()),
         }
     }
 
@@ -293,7 +299,7 @@ impl AccountService {
     ) -> Result<()> {
         let project_id = project_id.trim();
         if project_id.is_empty() {
-            return Err(AppError::validation("project_id must not be empty"));
+            return Err(OpsError::ProjectIdEmpty.into());
         }
         if !project_exists(core_db, project_id).await? {
             return Err(AppError::missing(&ProjectId::new(project_id)));
@@ -355,7 +361,9 @@ impl AccountService {
         .bind(created_at)
         .execute(self.auth.db().pool())
         .await
-        .conflict_with(format!("token name already exists: {name}"))?;
+        .conflict_with(AuthError::TokenNameAlreadyExists {
+            name: name.to_string(),
+        })?;
         Ok(IssuedUserToken {
             id,
             name,
@@ -419,7 +427,7 @@ impl AccountService {
             .verify(current_password, current_hash.clone())
             .await?
         {
-            return Err(AppError::unauthorized("current password is incorrect"));
+            return Err(AuthError::CurrentPasswordIncorrect.into());
         }
         validate_password(&new_password)?;
         let new_hash = self.auth.passwords().hash(new_password).await?;
@@ -433,7 +441,7 @@ impl AccountService {
         match active {
             Some((user_id, expires_at)) if user_id == actor.id && expires_at > now => {}
             _ => {
-                return Err(AppError::unauthorized("the current session is not active"));
+                return Err(AuthError::CurrentSessionInactive.into());
             }
         }
         let stored_hash: Option<String> =
@@ -442,7 +450,7 @@ impl AccountService {
                 .fetch_optional(&mut *tx)
                 .await?;
         if stored_hash.as_deref() != Some(current_hash.as_str()) {
-            return Err(AppError::conflict("password was changed concurrently"));
+            return Err(AuthError::PasswordChangedConcurrently.into());
         }
         sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
             .bind(new_hash)
@@ -595,14 +603,13 @@ async fn clear_login_attempts(conn: &mut SqliteConnection, username: &str) -> Re
 fn validate_username(username: &str) -> Result<String> {
     let name = username.trim();
     if name.is_empty() || name.chars().count() > USERNAME_MAX_LENGTH {
-        return Err(AppError::validation(format!(
-            "username must be 1 to {USERNAME_MAX_LENGTH} characters"
-        )));
+        return Err(AuthError::UsernameLength {
+            max: USERNAME_MAX_LENGTH,
+        }
+        .into());
     }
     if name.chars().any(|character| character.is_control()) {
-        return Err(AppError::validation(
-            "username contains a control character",
-        ));
+        return Err(AuthError::UsernameControl.into());
     }
     Ok(name.to_owned())
 }
@@ -610,14 +617,13 @@ fn validate_username(username: &str) -> Result<String> {
 fn validate_token_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > TOKEN_NAME_MAX_LENGTH {
-        return Err(AppError::validation(format!(
-            "token name must be 1 to {TOKEN_NAME_MAX_LENGTH} characters"
-        )));
+        return Err(AuthError::TokenNameLength {
+            max: TOKEN_NAME_MAX_LENGTH,
+        }
+        .into());
     }
     if name.chars().any(|character| character.is_control()) {
-        return Err(AppError::validation(
-            "token name contains a control character",
-        ));
+        return Err(AuthError::TokenNameControl.into());
     }
     Ok(name.to_owned())
 }

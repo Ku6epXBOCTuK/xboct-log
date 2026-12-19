@@ -1,4 +1,4 @@
-use crate::{AppError, Result};
+use crate::{CommonError, Result};
 
 pub const DEFAULT_LIMIT: i64 = 50;
 pub const MAX_LIMIT: i64 = 200;
@@ -24,9 +24,10 @@ impl Offset {
 pub fn validate_limit(value: Option<i64>, default: i64, max: i64) -> Result<Limit> {
     let value = value.unwrap_or(default);
     if !(1..=max).contains(&value) {
-        return Err(AppError::validation(format!(
-            "limit must be between 1 and {max}"
-        )));
+        return Err(CommonError::LimitOutOfRange {
+            max: u32::try_from(max).unwrap_or(u32::MAX),
+        }
+        .into());
     }
     Ok(Limit(value))
 }
@@ -34,7 +35,7 @@ pub fn validate_limit(value: Option<i64>, default: i64, max: i64) -> Result<Limi
 pub fn validate_offset(value: Option<i64>) -> Result<Offset> {
     let value = value.unwrap_or(0);
     if value < 0 {
-        return Err(AppError::validation("offset must be zero or positive"));
+        return Err(CommonError::OffsetNegative.into());
     }
     Ok(Offset(value))
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::TasksError;
 use crate::common::{NumberSequence, allocate_number_tx};
 
 pub async fn update_task(
@@ -152,7 +153,10 @@ pub async fn restore_task(mut sql: impl Sql, id: &TaskKey) -> Result<Task> {
         .await?
         .ok_or_else(|| AppError::missing(&target))?;
     if task.deleted_at.is_none() {
-        return Err(AppError::conflict(format!("task {target} is not deleted")));
+        return Err(TasksError::TaskNotDeleted {
+            target: target.to_string(),
+        }
+        .into());
     }
     let now = now_iso();
     sqlx::query("UPDATE tasks SET deleted_at = NULL, updated_at = ? WHERE id = (SELECT task_id FROM task_keys WHERE key = ?)")

@@ -2,6 +2,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use url::Url;
 use xboct_log_core::{AppError, Result};
+use xboct_log_core::{SourceOperation, UnexpectedError};
 
 pub(crate) const MCP_SCOPE: &str = "mcp";
 pub(crate) const ACCESS_TOKEN_PREFIX: &str = "xbl_oat_";
@@ -92,7 +93,10 @@ pub(crate) fn digest(value: &str) -> String {
 pub(crate) fn random_token(prefix: &str) -> Result<String> {
     let mut buffer = [0u8; 32];
     getrandom::fill(&mut buffer).map_err(|error| {
-        AppError::unexpected(format!("cannot generate a random value: {error}"))
+        AppError::from(UnexpectedError::Source {
+            operation: SourceOperation::Random,
+            source: Box::new(error),
+        })
     })?;
     let mut token = String::with_capacity(prefix.len() + buffer.len() * 2);
     token.push_str(prefix);

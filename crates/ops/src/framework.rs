@@ -7,7 +7,7 @@ pub use xboct_log_core::CommandOutcome;
 
 use xboct_log_core::{
     Access, ActivityEntry, AppError, Config, ConnRef, Db, Entity, Events, IdempotencyKey,
-    IntoEffects, NewTask, ReadScope, RequestMeta, Result, Sql, ToolDoc, Tx, fingerprint,
+    IntoEffects, NewTask, OpsError, ReadScope, RequestMeta, Result, Sql, ToolDoc, Tx, fingerprint,
     prepare_task,
 };
 
@@ -47,8 +47,7 @@ where
     O: Op + ?Sized,
     T: Serialize,
 {
-    let canonical =
-        serde_json::to_value(input).map_err(|error| AppError::unexpected(error.to_string()))?;
+    let canonical = serde_json::to_value(input)?;
     key_for::<O>(&ctx.access, canonical, force).await
 }
 
@@ -266,14 +265,14 @@ impl<'a> Call<'a> {
     pub fn tx(&mut self) -> Result<&mut Tx> {
         self.tx
             .as_mut()
-            .ok_or_else(|| AppError::unexpected("the operation has no transaction"))
+            .ok_or_else(|| AppError::from(OpsError::OperationWithoutTransaction))
     }
 
     pub(crate) fn tx_and_meta(&mut self) -> Result<(&mut Tx, &RequestMeta)> {
         let tx = self
             .tx
             .as_mut()
-            .ok_or_else(|| AppError::unexpected("the operation has no transaction"))?;
+            .ok_or_else(|| AppError::from(OpsError::OperationWithoutTransaction))?;
         Ok((tx, &self.base.meta))
     }
 
@@ -288,7 +287,7 @@ impl<'a> Call<'a> {
     pub(crate) async fn commit(mut self) -> Result<Vec<PendingChange>> {
         self.tx
             .take()
-            .ok_or_else(|| AppError::unexpected("the operation has no transaction"))?
+            .ok_or_else(|| AppError::from(OpsError::OperationWithoutTransaction))?
             .commit()
             .await?;
         Ok(self.pending)
@@ -297,7 +296,7 @@ impl<'a> Call<'a> {
     pub(crate) async fn rollback(&mut self) -> Result<()> {
         self.tx
             .take()
-            .ok_or_else(|| AppError::unexpected("the operation has no transaction"))?
+            .ok_or_else(|| AppError::from(OpsError::OperationWithoutTransaction))?
             .rollback()
             .await
     }

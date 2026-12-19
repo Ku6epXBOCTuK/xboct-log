@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::{
-    AppError, Limit, Offset, PlanIdRef, Result,
+    Limit, Offset, PlanIdRef, Result, TasksError,
     ids::{AssigneeName, ProjectId, ScopeId, Seq, TagName, TaskKey},
     validate_limit, validate_offset,
 };
@@ -215,25 +215,19 @@ impl TaskFilters {
         if let Some(term) = &self.q {
             let query = SearchQuery::from_str(term)?;
             if query.has_exact_terms() {
-                return Err(AppError::validation(
-                    "q does not accept exact terms: use number_exact or id_exact",
-                ));
+                return Err(TasksError::QueryDoesNotAcceptExactTerms.into());
             }
         }
         if self.number_exact.as_ref().is_some_and(Vec::is_empty) {
-            return Err(AppError::validation(
-                "number_exact needs at least one number",
-            ));
+            return Err(TasksError::NumberExactRequired.into());
         }
         if self.id_exact.as_ref().is_some_and(Vec::is_empty) {
-            return Err(AppError::validation("id_exact needs at least one id"));
+            return Err(TasksError::IdExactRequired.into());
         }
         if let Some(chars) = self.description_chars
             && !(1..=2000).contains(&chars)
         {
-            return Err(AppError::validation(
-                "description_chars must be between 1 and 2000",
-            ));
+            return Err(TasksError::DescriptionCharsOutOfRange.into());
         }
         Ok(())
     }

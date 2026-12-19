@@ -18,6 +18,7 @@ use xboct_log_core::{
     APP_NAME, AppError, AttachmentId, BackupKind, attachment_format, media::AttachmentKind as Kind,
     read_attachment_file, read_deleted_attachment_file, run_backup,
 };
+use xboct_log_core::{AuthError, SourceOperation, UnexpectedError};
 use xboct_log_ops::{operation_schema, schema_of};
 
 use crate::auth::{
@@ -344,9 +345,7 @@ async fn hook_endpoint(
     hook_enabled: bool,
 ) -> Response {
     if !hook_enabled {
-        return error_response(&AppError::not_found(
-            "the hook endpoint is disabled on a non-loopback address",
-        ));
+        return error_response(&AuthError::HookEndpointDisabled.into());
     }
     let input = match parse_body(body) {
         Ok(input) => input,
@@ -387,12 +386,10 @@ async fn login(
     body: Bytes,
 ) -> Response {
     if auth.mode() == AuthMode::Local {
-        return error_response(&AppError::not_found("authentication is disabled"));
+        return error_response(&AuthError::AuthenticationDisabled.into());
     }
     let Some(secure) = request.session_channel().cookie_secure() else {
-        return error_response(&AppError::forbidden(
-            "sign in requires https outside loopback",
-        ));
+        return error_response(&AuthError::SignInRequiresHttps.into());
     };
     let input: LoginInput = match parse_body(&body) {
         Ok(input) => input,
@@ -406,7 +403,7 @@ async fn login(
     let actor = match state.auth.authenticate(attempt).await {
         Ok(AuthOutcome::Authenticated(actor)) => actor,
         Ok(AuthOutcome::Rejected) => {
-            return error_response(&AppError::unauthorized("invalid username or password"));
+            return error_response(&AuthError::InvalidCredentials.into());
         }
         Ok(AuthOutcome::Throttled { retry_after_secs }) => {
             return throttled_response(retry_after_secs);
@@ -467,12 +464,16 @@ fn session_cookie(
     if secure {
         cookie.push_str("; Secure");
     }
-    HeaderValue::from_str(&cookie)
-        .map_err(|error| AppError::unexpected(format!("invalid session cookie: {error}")))
+    HeaderValue::from_str(&cookie).map_err(|error| {
+        AppError::from(UnexpectedError::Source {
+            operation: SourceOperation::BuildSessionCookie,
+            source: Box::new(error),
+        })
+    })
 }
 
 fn throttled_response(retry_after_secs: i64) -> Response {
-    let mut response = error_response(&AppError::rate_limited("too many sign-in attempts"));
+    let mut response = error_response(&AuthError::TooManySignInAttempts.into());
     if let Ok(value) = HeaderValue::from_str(&retry_after_secs.to_string()) {
         response.headers_mut().insert(header::RETRY_AFTER, value);
     }
@@ -627,7 +628,7 @@ async fn backup(
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(BackupFailed {
                 ok: false,
-                error: error.message().to_owned(),
+                error: error.message(),
             }),
         )
             .into_response(),
@@ -688,7 +689,7 @@ fn media_response(
 fn media_error(error: &AppError) -> Response {
     let status =
         StatusCode::from_u16(error.status().as_u16()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let mut response = Response::new(Body::from(error.message().to_owned()));
+    let mut response = Response::new(Body::from(error.message()));
     *response.status_mut() = status;
     let headers = response.headers_mut();
     headers.insert(

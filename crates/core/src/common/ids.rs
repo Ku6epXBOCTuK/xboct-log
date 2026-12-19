@@ -3,7 +3,7 @@ use std::{borrow::Borrow, cmp::Ordering, fmt, num::NonZeroI64};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{AppError, MissingEntity};
+use crate::{AppError, CommonError, MissingEntity};
 
 macro_rules! text_newtype_base {
     ($name:ident) => {
@@ -134,13 +134,15 @@ impl AssigneeName {
     pub fn parse(value: &str) -> Result<Self, AppError> {
         let name = value.trim();
         if name.is_empty() {
-            return Err(AppError::validation("assignee name is empty"));
+            return Err(CommonError::AssigneeNameEmpty.into());
         }
         let length = name.chars().count();
         if length > ASSIGNEE_NAME_MAX_LENGTH {
-            return Err(AppError::validation(format!(
-                "assignee name is too long: {length} characters, max {ASSIGNEE_NAME_MAX_LENGTH}"
-            )));
+            return Err(CommonError::AssigneeNameTooLong {
+                length,
+                max: ASSIGNEE_NAME_MAX_LENGTH,
+            }
+            .into());
         }
         Ok(Self(name.to_owned()))
     }
@@ -227,7 +229,11 @@ macro_rules! uuid_newtype {
 
             pub fn parse(value: &str) -> Result<Self, AppError> {
                 parse_uuid(value).map(Self).map_err(|_| {
-                    AppError::validation(format!("the {} {value} is not a uuid", $label))
+                    CommonError::NotUuid {
+                        label: $label,
+                        value: value.to_string(),
+                    }
+                    .into()
                 })
             }
 
@@ -682,9 +688,9 @@ impl DocumentKey {
             return Ok(Self(target.document_id()));
         }
         let invalid = || {
-            AppError::validation(format!(
-                "Use the document id 'PREFIX-DOC-NUMBER' (e.g. 'BRUL-DOC-1'); '{trimmed}' is not a document id."
-            ))
+            AppError::from(CommonError::DocumentIdInvalid {
+                value: trimmed.to_string(),
+            })
         };
         let reference = match HumanRef::parse(trimmed) {
             Some(reference) if reference.kind() == RefKind::Document => reference,
@@ -701,9 +707,7 @@ impl PlanKey {
         let reference = HumanRef::parse(value).ok_or_else(bare_key)?;
         if reference.kind() != RefKind::Task || reference.prefix().as_str() != Self::PREFIX {
             let key = reference.into_key();
-            return Err(AppError::validation(format!(
-                "Use the plan id 'PL-NUMBER' (e.g. 'PL-1'); '{key}' is not a plan id."
-            )));
+            return Err(CommonError::PlanIdInvalid { key }.into());
         }
         Ok(Self(reference.into_key()))
     }
@@ -712,19 +716,15 @@ impl PlanKey {
         let (_, number) = self
             .0
             .split_once('-')
-            .ok_or_else(|| AppError::validation("a plan id must have a number"))?;
+            .ok_or_else(|| AppError::from(CommonError::PlanIdWithoutNumber))?;
         parse_reference_number(number)
             .map(NonZeroI64::get)
-            .ok_or_else(|| {
-                AppError::validation(format!("the plan number in '{}' is too large", self.0))
-            })
+            .ok_or_else(|| CommonError::PlanNumberTooLarge { id: self.0.clone() }.into())
     }
 }
 
 fn bare_key() -> AppError {
-    AppError::validation(
-        "Use the full 'PREFIX-NUMBER' id (e.g. 'LOG-82'): a bare number is unique only inside a project.",
-    )
+    CommonError::BareNumberNeedsFullId.into()
 }
 
 impl Prefix {
@@ -743,9 +743,7 @@ impl Prefix {
                 && suffix.bytes().all(|byte| byte.is_ascii_digit())
         });
         if !valid_base || !valid_suffix {
-            return Err(AppError::validation(
-                "prefix must be 1-6 uppercase letters or digits, optionally followed by -ARCHn",
-            ));
+            return Err(CommonError::PrefixInvalid.into());
         }
         Ok(Self(normalized))
     }

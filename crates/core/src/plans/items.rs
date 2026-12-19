@@ -6,7 +6,8 @@ use sqlx::FromRow;
 
 use super::require_plan_unscoped;
 use crate::{
-    AppError, PlanId, PlanNoteId, PlanOrder, Result, Sql, TaskKey, TaskUuid, TextRevision,
+    AppError, PlanId, PlanNoteId, PlanOrder, PlansError, Result, Sql, TaskKey, TaskUuid,
+    TextRevision, VersionedEntity,
     common::{monotonic_now_iso, now_iso},
     error::stale_version,
     fetch::fetch_by_id,
@@ -192,24 +193,28 @@ pub async fn reorder_plan_items(
     require_plan_unscoped(&mut *conn, plan_id).await?;
     let members = list_plan_items_unscoped(&mut *conn, plan_id).await?;
     if members.len() != keys.len() {
-        return Err(AppError::validation(format!(
-            "plan {plan_id} has {} members, reorder lists {}",
-            members.len(),
-            keys.len()
-        )));
+        return Err(PlansError::ReorderCountMismatch {
+            plan_id: plan_id.to_string(),
+            members: members.len(),
+            keys: keys.len(),
+        }
+        .into());
     }
     let member_keys: BTreeSet<&TaskKey> = members.iter().map(|item| &item.key).collect();
     let mut seen = BTreeSet::new();
     for key in keys {
         if !member_keys.contains(key) {
-            return Err(AppError::validation(format!(
-                "key {key} is not a member of plan {plan_id}"
-            )));
+            return Err(PlansError::KeyNotMember {
+                key: key.to_string(),
+                plan_id: plan_id.to_string(),
+            }
+            .into());
         }
         if !seen.insert(key) {
-            return Err(AppError::validation(format!(
-                "duplicate key {key} in reorder"
-            )));
+            return Err(PlansError::DuplicateReorderKey {
+                key: key.to_string(),
+            }
+            .into());
         }
     }
     let order = PlanOrder::load(&mut *conn, plan_id).await?;
@@ -317,9 +322,11 @@ async fn require_plan_item(
             .fetch_optional(&mut *conn)
             .await?;
     if member.is_none() {
-        return Err(AppError::validation(format!(
-            "task {key} is not an item of plan {plan_id}; add it to the plan with plans_items_add, then retry plans_notes_add"
-        )));
+        return Err(PlansError::TaskNotPlanItem {
+            key: key.to_string(),
+            plan_id: plan_id.to_string(),
+        }
+        .into());
     }
     Ok(uuid)
 }
@@ -334,7 +341,7 @@ pub async fn add_plan_note(
     require_plan_unscoped(&mut *conn, plan_id).await?;
     let body = body.trim();
     if body.is_empty() {
-        return Err(AppError::validation("note body is required"));
+        return Err(PlansError::NoteBodyRequired.into());
     }
     let body = linkify_stable_refs(&mut *conn, body).await?;
     let uuid = require_plan_item(&mut *conn, plan_id, task_id).await?;
@@ -380,7 +387,7 @@ pub async fn edit_plan_note(
     let mut conn = sql.conn().await?;
     let body = body.trim();
     if body.is_empty() {
-        return Err(AppError::validation("note body is required"));
+        return Err(PlansError::NoteBodyRequired.into());
     }
     let body = linkify_stable_refs(&mut *conn, body).await?;
     let current = fetch_by_id::<PlanNote, _>(
@@ -403,7 +410,11 @@ pub async fn edit_plan_note(
         .edited_at
         .as_deref()
         .unwrap_or(current.created_at.as_str());
-    require_version(&format!("plan note {id}"), version, expected_edited_at)?;
+    require_version(
+        VersionedEntity::plan_note(id.to_string()),
+        version,
+        expected_edited_at,
+    )?;
     if current.body != body {
         let now = monotonic_now_iso(version);
         let written = sqlx::query(
@@ -420,7 +431,10 @@ pub async fn edit_plan_note(
         if let Some(expected) = expected_edited_at
             && written.rows_affected() == 0
         {
-            return Err(stale_version(&format!("plan note {id}"), expected));
+            return Err(stale_version(
+                VersionedEntity::plan_note(id.to_string()),
+                expected,
+            ));
         }
         sqlx::query(
             "INSERT INTO text_revisions (entity, entity_id, field, body, created_at)

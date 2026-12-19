@@ -1,3 +1,4 @@
+use crate::ActivityError;
 use std::collections::HashMap;
 
 use chrono::{DateTime, Local};
@@ -5,8 +6,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    ActivityEntity, ActivityRecord, AppError, Db, DocumentIdRef, PlanIdRef, ProjectId, RequestMeta,
-    Result, ScopeId, TagName, TaskKey, TaskUuid, Tx,
+    ActivityEntity, ActivityRecord, Db, DocumentIdRef, PlanIdRef, ProjectId, RequestMeta, Result,
+    ScopeId, TagName, TaskKey, TaskUuid, Tx,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,9 +28,12 @@ impl EntityId {
             ActivityEntity::Document => Self::Document(DocumentIdRef::try_from(raw)?),
             ActivityEntity::Project => Self::Project(ProjectId::new(raw)),
             ActivityEntity::Scope => {
-                let number = raw.trim().parse::<i64>().map_err(|_| {
-                    AppError::validation(format!("the scope id {raw} is not a number"))
-                })?;
+                let number =
+                    raw.trim()
+                        .parse::<i64>()
+                        .map_err(|_| ActivityError::ScopeIdNotNumber {
+                            raw: raw.to_string(),
+                        })?;
                 Self::Scope(ScopeId::new(number))
             }
             ActivityEntity::Tag => Self::Tag(TagName::normalized(raw)),

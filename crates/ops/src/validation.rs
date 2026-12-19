@@ -1,6 +1,6 @@
 use serde_json::Value;
 use serde_path_to_error::{Error, Path, Segment};
-use xboct_log_core::AppError;
+use xboct_log_core::{AppError, InputProblem, OpsError};
 
 use crate::{Op, schema};
 
@@ -18,34 +18,33 @@ const LINK_HINTS: &[(&str, &str)] = &[
 ];
 
 pub fn parse_input<O: Op>(name: &str, value: Value) -> Result<O::Input, AppError> {
-    serde_path_to_error::deserialize(value)
-        .map_err(|error: Error<serde_json::Error>| AppError::validation(explain(name, &error)))
+    serde_path_to_error::deserialize(value).map_err(|error: Error<serde_json::Error>| {
+        AppError::from(OpsError::InputInvalid {
+            problem: explain(name, &error),
+        })
+    })
 }
 
-fn explain(name: &str, error: &Error<serde_json::Error>) -> String {
+fn explain(name: &str, error: &Error<serde_json::Error>) -> InputProblem {
     let message = error.to_string();
     let inner = error.inner().to_string();
     if !inner.starts_with("unknown field") {
-        return message;
+        return InputProblem::new(message);
     }
     let key = path_key(error.path()).or_else(|| message_key(&inner).map(str::to_string));
     let Some(key) = key else {
-        return message;
+        return InputProblem::new(message);
     };
-    enrich(message, &key, &allowed_fields(name, error.path()))
-}
-
-fn enrich(mut message: String, key: &str, allowed: &[String]) -> String {
-    if let Some((_, hint)) = LINK_HINTS.iter().find(|(field, _)| *field == key) {
-        message.push_str(&format!(": {hint}"));
-    }
-    if let Some(guess) = suggestion(key, allowed) {
-        message.push_str(&format!(" Did you mean `{guess}`?"));
-    }
-    if !allowed.is_empty() {
-        message.push_str(&format!("; allowed fields: {}", allowed.join(", ")));
-    }
-    message
+    let allowed = allowed_fields(name, error.path());
+    let hint = LINK_HINTS
+        .iter()
+        .find(|(field, _)| *field == key)
+        .map(|(_, hint)| *hint);
+    let guess = suggestion(&key, &allowed).map(str::to_string);
+    InputProblem::new(message)
+        .with_hint(hint)
+        .with_suggestion(guess)
+        .with_allowed(allowed)
 }
 
 fn path_key(path: &Path) -> Option<String> {

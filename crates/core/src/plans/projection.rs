@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{AppError, PlanId, Result, Sql, TaskKey, TaskOrd};
+use crate::{PlanId, Result, Sql, TaskKey, TaskOrd};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanOrder {
@@ -148,9 +148,11 @@ impl PlanOrder {
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
-            return Err(AppError::validation(format!(
-                "plan {plan_id} has a blocking cycle: {cycle}"
-            )));
+            return Err(crate::PlansError::BlockingCycle {
+                plan_id: plan_id.to_string(),
+                cycle,
+            }
+            .into());
         }
 
         Ok(Self {
@@ -174,9 +176,11 @@ impl PlanOrder {
             if let (Some(first), Some(second)) = (positions.get(before), positions.get(after))
                 && first >= second
             {
-                return Err(AppError::validation(format!(
-                    "order of {before} and {after} conflicts with epic or blocking links"
-                )));
+                return Err(crate::PlansError::OrderConflict {
+                    before: before.to_string(),
+                    after: after.to_string(),
+                }
+                .into());
             }
         }
         Ok(())

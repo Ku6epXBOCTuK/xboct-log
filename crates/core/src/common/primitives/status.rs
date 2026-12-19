@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{AppError, Result, Sql};
+use crate::{Result, Sql};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -64,8 +64,13 @@ impl Status {
     }
 
     pub fn parse_db(value: &str, entity: &str) -> Result<Self> {
-        Self::from_db(value)
-            .ok_or_else(|| AppError::unexpected(format!("{entity} has unknown status {value}")))
+        Self::from_db(value).ok_or_else(|| {
+            crate::UnexpectedError::UnknownStatus {
+                entity: entity.to_string(),
+                value: value.to_string(),
+            }
+            .into()
+        })
     }
 }
 

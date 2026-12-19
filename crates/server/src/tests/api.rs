@@ -1,7 +1,8 @@
 use super::*;
 use crate::routes::{SESSION_EXPIRED_BODY, normalize_mcp_response};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use xboct_log_core::{AppError, ConflictReason};
+use xboct_log_core::AppError;
+use xboct_log_core::{CommonError, VersionedEntity};
 
 async fn json_post(
     app: &TestApp,
@@ -145,10 +146,10 @@ async fn reports_operation_errors_as_json() {
 
 #[tokio::test]
 async fn reports_a_stale_conflict_reason_as_json() {
-    let response = error_response(&AppError::conflict_reason(
-        ConflictReason::StaleVersion,
-        "plan note changed",
-    ));
+    let response = error_response(&AppError::from(CommonError::StaleVersion {
+        entity: VersionedEntity::plan_note("1"),
+        expected: "before".to_string(),
+    }));
     assert_eq!(response.status(), StatusCode::CONFLICT);
     let body = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
@@ -156,7 +157,7 @@ async fn reports_a_stale_conflict_reason_as_json() {
     let error: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(error["kind"], "conflict");
     assert_eq!(error["reason"], "stale_version");
-    assert_eq!(error["message"], "plan note changed");
+    assert_eq!(error["message"], "plan note 1 changed since before");
 }
 
 #[tokio::test]

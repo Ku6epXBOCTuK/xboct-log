@@ -1,5 +1,6 @@
 use super::*;
 use crate::common::{NumberSequence, allocate_number_tx};
+use crate::{DocumentsError, VersionedEntity};
 use crate::{error::stale_version, linkify_stable_refs, require_version};
 
 fn add_field(parsed: &mut Vec<String>, field: &str) {
@@ -251,7 +252,7 @@ pub async fn create_document(
         .ok_or_else(|| AppError::missing(&crate::ProjectId::new(project_id)))?;
     let title = title.trim();
     if title.is_empty() {
-        return Err(AppError::validation("document title is required"));
+        return Err(DocumentsError::TitleRequired.into());
     }
     let id = DocumentId::generate();
     let now = crate::common::now_iso();
@@ -299,7 +300,7 @@ pub async fn update_document(
         return Err(AppError::missing(id));
     }
     require_version(
-        &format!("document {id}"),
+        VersionedEntity::document(id.to_string()),
         &current.updated_at,
         expected_updated_at,
     )?;
@@ -308,7 +309,7 @@ pub async fn update_document(
         Some(raw) => {
             let title = raw.trim();
             if title.is_empty() {
-                return Err(AppError::validation("document title is required"));
+                return Err(DocumentsError::TitleRequired.into());
             }
             title.to_string()
         }
@@ -354,7 +355,10 @@ pub async fn update_document(
     if let Some(expected) = expected_updated_at
         && written.rows_affected() == 0
     {
-        return Err(stale_version(&format!("document {id}"), expected));
+        return Err(stale_version(
+            VersionedEntity::document(id.to_string()),
+            expected,
+        ));
     }
     if body != current.body {
         sqlx::query(

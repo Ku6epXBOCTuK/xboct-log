@@ -1,5 +1,6 @@
 use crate::CommandOutcome;
 use schemars::JsonSchema;
+use xboct_log_core::OpsError;
 
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
@@ -13,7 +14,7 @@ use crate::{Ctx, EmptyInput, Items, Kind, Op};
 fn required_project(value: &str) -> Result<ProjectId> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(AppError::validation("project_id must not be empty"));
+        return Err(OpsError::ProjectIdEmpty.into());
     }
     Ok(ProjectId::new(trimmed))
 }
@@ -163,7 +164,7 @@ impl Op for ScopesCreate {
         let project = input.project_id.trim().to_owned();
         async move {
             if project.is_empty() {
-                return Err(AppError::validation("project_id must not be empty"));
+                return Err(OpsError::ProjectIdEmpty.into());
             }
             call.authorize_project_write(&project)
         }

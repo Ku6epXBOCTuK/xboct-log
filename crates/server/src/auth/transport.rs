@@ -1,6 +1,7 @@
 use axum::http::{HeaderMap, header};
+use xboct_log_core::AuthError;
 
-use xboct_log_core::{Access, AppError, Principal, Result};
+use xboct_log_core::{Access, Principal, Result};
 
 use super::AuthMode;
 use super::store::ApiCredential;
@@ -96,7 +97,7 @@ impl AuthContext {
             Self::Required {
                 credential: Some(credential),
             } => Ok(Access::user(credential.principal().clone())),
-            Self::Required { credential: None } => Err(AppError::unauthorized("sign in required")),
+            Self::Required { credential: None } => Err(AuthError::SignInRequired.into()),
         }
     }
 }

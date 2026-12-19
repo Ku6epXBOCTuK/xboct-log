@@ -5,7 +5,7 @@ use serde_json::json;
 use sqlx::SqliteConnection;
 
 use crate::ids::{TaskKey, TaskUuid};
-use crate::{AppError, Result, Sql};
+use crate::{AppError, Result, Sql, TasksError};
 
 use super::model::{FieldDelta, Linked, ReleasedLink, Task, TaskField};
 use super::resolve::resolve_task_id;
@@ -260,21 +260,20 @@ pub async fn add_link_in_tx(
         return Err(AppError::missing(target_key));
     };
     if source_uuid == target_uuid {
-        return Err(AppError::validation(format!(
-            "a task cannot {} itself",
-            link.verb()
-        )));
+        return Err(TasksError::SelfLink {
+            verb: link.verb().to_string(),
+        }
+        .into());
     }
     if !link.symmetric()
         && has_directed_path(conn, link, target_uuid.as_str(), source_uuid.as_str()).await?
     {
-        return Err(AppError::conflict(format!(
-            "{} cycle: {} already {} {}",
-            link.as_str(),
-            target_key,
-            link.as_str(),
-            source_key
-        )));
+        return Err(TasksError::LinkCycle {
+            link: link.as_str().to_string(),
+            target: target_key.to_string(),
+            source_key: source_key.to_string(),
+        }
+        .into());
     }
     if has_link(conn, link, source_uuid.as_str(), target_uuid.as_str()).await? {
         return Ok(LinkOutcome::default());
@@ -363,12 +362,11 @@ pub async fn remove_link_in_tx(
     report: &TaskKey,
 ) -> Result<LinkOutcome> {
     let message = || {
-        AppError::not_found(format!(
-            "no {} link between {} and {}",
-            link.as_str(),
-            source,
-            target
-        ))
+        AppError::from(TasksError::LinkNotFound {
+            link: link.as_str().to_string(),
+            source_key: source.to_string(),
+            target: target.to_string(),
+        })
     };
     let Some(source_uuid) = task_uuid(conn, source).await? else {
         return Err(message());

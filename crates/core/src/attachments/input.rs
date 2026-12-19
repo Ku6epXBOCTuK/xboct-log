@@ -3,7 +3,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::media::{AttachmentFormat, attachment_format};
-use crate::{AppError, Result};
+use crate::{AttachmentsError, Result};
 
 use super::MAX_ATTACHMENT_SIZE;
 
@@ -15,8 +15,8 @@ pub(crate) struct AttachmentName {
 
 impl AttachmentName {
     pub(crate) fn parse(value: &str) -> Result<Self> {
-        let format = attachment_format(value).ok_or_else(|| {
-            AppError::validation(format!("the file type of {value} is not supported"))
+        let format = attachment_format(value).ok_or_else(|| AttachmentsError::UnsupportedType {
+            value: value.to_string(),
         })?;
         Ok(Self {
             value: value.to_owned(),
@@ -52,13 +52,11 @@ pub(crate) struct AttachmentData(Vec<u8>);
 impl AttachmentData {
     pub(crate) fn new(value: Vec<u8>) -> Result<Self> {
         if value.is_empty() {
-            return Err(AppError::validation("the file is empty"));
+            return Err(AttachmentsError::FileEmpty.into());
         }
         if value.len() as u64 > MAX_ATTACHMENT_SIZE {
             let megabytes = (value.len() as f64 / 1024.0 / 1024.0).round() as i64;
-            return Err(AppError::validation(format!(
-                "the file is too large: {megabytes} MB, the limit is 20 MB"
-            )));
+            return Err(AttachmentsError::FileTooLarge { megabytes }.into());
         }
         Ok(Self(value))
     }
@@ -66,7 +64,7 @@ impl AttachmentData {
     pub(crate) fn from_base64(value: &str) -> Result<Self> {
         let data = STANDARD
             .decode(value)
-            .map_err(|_| AppError::validation("the content is not valid base64"))?;
+            .map_err(|_| AttachmentsError::InvalidBase64)?;
         Self::new(data)
     }
 

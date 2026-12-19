@@ -1,4 +1,5 @@
 use std::path::Path;
+use xboct_log_core::{AuthError, SourceOperation, UnexpectedError};
 
 use xboct_log_core::{
     Actor, AppError, Config, Db, InstanceRole, Principal, ProjectId, ProjectRole, Result, UserId,
@@ -104,10 +105,12 @@ impl AuthStore {
     pub async fn open(path: impl AsRef<Path>, config: &Config) -> Result<Self> {
         let db = Db::open(path).await?;
         let legacy_users = db.table_exists("users").await? && !users_have_role_column(&db).await?;
-        AUTH_MIGRATOR
-            .run(db.pool())
-            .await
-            .map_err(|error| AppError::unexpected(format!("auth migration failed: {error}")))?;
+        AUTH_MIGRATOR.run(db.pool()).await.map_err(|error| {
+            AppError::from(UnexpectedError::Source {
+                operation: SourceOperation::AuthMigration,
+                source: Box::new(error),
+            })
+        })?;
         if legacy_users {
             sqlx::query("UPDATE users SET role = 'admin'")
                 .execute(db.pool())
@@ -156,7 +159,10 @@ impl AuthStore {
             .fetch_optional(self.db.pool())
             .await?;
         let Some(role) = role else {
-            return Err(AppError::not_found(format!("user {} not found", actor.id)));
+            return Err(AuthError::UserNotFound {
+                id: actor.id.to_string(),
+            }
+            .into());
         };
         let grants: Vec<(String, String)> =
             sqlx::query_as("SELECT project_id, role FROM project_grants WHERE user_id = ?")
@@ -168,13 +174,16 @@ impl AuthStore {
             .map(|(project_id, role)| {
                 Ok((
                     ProjectId::new(project_id),
-                    ProjectRole::try_from(role.as_str()).map_err(AppError::unexpected)?,
+                    ProjectRole::try_from(role.as_str()).map_err(|value| {
+                        AppError::from(UnexpectedError::StoredRole { detail: value })
+                    })?,
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Principal::new(
             actor,
-            InstanceRole::try_from(role.as_str()).map_err(AppError::unexpected)?,
+            InstanceRole::try_from(role.as_str())
+                .map_err(|value| AppError::from(UnexpectedError::StoredRole { detail: value }))?,
             projects,
         ))
     }

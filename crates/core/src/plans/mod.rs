@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 
 use crate::{
-    AppError, Overlay, PlanId, PlanIdRef, PlanKey, Result, Sql,
+    AppError, Overlay, PlanId, PlanIdRef, PlanKey, PlansError, Result, Sql, UnexpectedError,
+    VersionedEntity,
     common::{NumberSequence, allocate_number_tx, bump_number_tx},
     error::stale_version,
     fetch::{fetch_by_id, unexpected},
@@ -114,16 +115,16 @@ impl<'r> FromRow<'r, SqliteRow> for Plan {
         let status: String = row.get("status");
         let id: String = row.get("id");
         Ok(Plan {
-            id: PlanId::parse(&id).map_err(|error| unexpected(error.message()))?,
+            id: PlanId::parse(&id).map_err(unexpected)?,
             key: row.get("key"),
             number: row.get("number"),
             name: row.get("name"),
             description: row.get("description"),
             status: PlanStatus::from_db(&status).ok_or_else(|| {
-                unexpected(format!(
-                    "plan {} has unknown status {status}",
-                    row.get::<String, _>("id")
-                ))
+                unexpected(UnexpectedError::UnknownPlanStatus {
+                    id: id.clone(),
+                    status,
+                })
             })?,
             created_at: row.get("created_at"),
             updated_at: row.get("updated_at"),
@@ -273,7 +274,7 @@ pub async fn create_plan(
     let mut conn = sql.conn().await?;
     let name = name.trim();
     if name.is_empty() {
-        return Err(AppError::validation("plan name is required"));
+        return Err(PlansError::NameRequired.into());
     }
     let id = PlanId::generate();
     let now = crate::common::now_iso();
@@ -321,7 +322,7 @@ pub async fn update_plan(
         return Err(AppError::missing(id));
     }
     require_version(
-        &format!("plan {id}"),
+        VersionedEntity::plan(id.to_string()),
         &current.updated_at,
         expected_updated_at,
     )?;
@@ -330,7 +331,7 @@ pub async fn update_plan(
         Some(raw) => {
             let name = raw.trim();
             if name.is_empty() {
-                return Err(AppError::validation("plan name is required"));
+                return Err(PlansError::NameRequired.into());
             }
             name.to_string()
         }
@@ -360,10 +361,10 @@ pub async fn update_plan(
                 .fetch_optional(&mut *conn)
                 .await?;
                 if taken.is_some() {
-                    return Err(AppError::conflict(format!(
-                        "plan key {} already in use",
-                        parsed.as_str()
-                    )));
+                    return Err(PlansError::KeyInUse {
+                        key: parsed.as_str().to_string(),
+                    }
+                    .into());
                 }
             }
             let number = parsed.number()?;
@@ -388,7 +389,10 @@ pub async fn update_plan(
     if let Some(expected) = expected_updated_at
         && written.rows_affected() == 0
     {
-        return Err(stale_version(&format!("plan {id}"), expected));
+        return Err(stale_version(
+            VersionedEntity::plan(id.to_string()),
+            expected,
+        ));
     }
     bump_number_tx(&mut *conn, NumberSequence::Plan, number).await?;
     sqlx::query("UPDATE plan_keys SET key = ?, number = ? WHERE plan_id = ?")

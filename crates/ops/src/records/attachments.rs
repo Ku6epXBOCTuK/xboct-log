@@ -188,9 +188,7 @@ impl Op for AttachmentsAdd {
                         .await?
                     }
                     (None, None) => {
-                        return Err(xboct_log_core::AppError::validation(
-                            "give either path or content_base64",
-                        ));
+                        return Err(xboct_log_core::OpsError::AttachmentSourceAmbiguous.into());
                     }
                 };
                 Ok(Created { item })

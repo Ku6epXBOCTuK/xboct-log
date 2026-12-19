@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 
 use super::{now_iso, record_revision, resolve_task_id, resolve_task_id_scoped};
-use crate::{AppError, CommentId, Result, Sql, TaskKey, fetch::fetch_by_id, linkify_stable_refs};
+use crate::{
+    AppError, CommentId, Result, Sql, TaskKey, TasksError, fetch::fetch_by_id, linkify_stable_refs,
+};
 
 pub const MAX_COMMENT_BODY_LENGTH: usize = 20_000;
 
@@ -23,7 +25,7 @@ impl<'r> FromRow<'r, SqliteRow> for Comment {
     fn from_row(row: &'r SqliteRow) -> sqlx::Result<Self> {
         let id: String = row.try_get("id")?;
         Ok(Comment {
-            id: CommentId::parse(&id).map_err(|error| crate::fetch::unexpected(error.message()))?,
+            id: CommentId::parse(&id).map_err(crate::fetch::unexpected)?,
             task_id: TaskKey::new(row.try_get::<String, _>("task_id")?),
             body: row.try_get("body")?,
             created_at: row.try_get("created_at")?,
@@ -97,12 +99,13 @@ pub async fn list_comments(
 fn normalize_body(body: &str) -> Result<String> {
     let trimmed = body.trim();
     if trimmed.is_empty() {
-        return Err(AppError::validation("comment body is required"));
+        return Err(TasksError::CommentBodyRequired.into());
     }
     if trimmed.encode_utf16().count() > MAX_COMMENT_BODY_LENGTH {
-        return Err(AppError::validation(format!(
-            "comment body is longer than {MAX_COMMENT_BODY_LENGTH} characters"
-        )));
+        return Err(TasksError::CommentBodyTooLong {
+            max: MAX_COMMENT_BODY_LENGTH,
+        }
+        .into());
     }
     Ok(trimmed.to_owned())
 }

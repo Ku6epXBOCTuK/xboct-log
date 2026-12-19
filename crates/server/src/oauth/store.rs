@@ -2,6 +2,7 @@ use chrono::Utc;
 use serde::Serialize;
 use sqlx::{Row, SqliteConnection};
 use xboct_log_core::{Actor, AppError, Result, UserId};
+use xboct_log_core::{AuthError, SourceOperation, UnexpectedError};
 
 use crate::auth::{AuthStore, McpCredential};
 
@@ -83,8 +84,12 @@ pub(crate) async fn insert_client(
     redirect_uris: &[String],
 ) -> Result<StoredClient> {
     let client_id = random_token(CLIENT_TOKEN_PREFIX)?;
-    let redirects = serde_json::to_string(redirect_uris)
-        .map_err(|error| AppError::unexpected(format!("cannot encode redirect_uris: {error}")))?;
+    let redirects = serde_json::to_string(redirect_uris).map_err(|error| {
+        AppError::from(UnexpectedError::Source {
+            operation: SourceOperation::EncodeRedirectUris,
+            source: Box::new(error),
+        })
+    })?;
     sqlx::query(
         "INSERT INTO oauth_clients (client_id, client_name, redirect_uris, created_at)
          VALUES (?, ?, ?, ?)",
@@ -111,7 +116,10 @@ pub(crate) async fn find_client(auth: &AuthStore, client_id: &str) -> Result<Opt
     .await?;
     row.map(|(client_id, client_name, redirects)| {
         let redirect_uris: Vec<String> = serde_json::from_str(&redirects).map_err(|error| {
-            AppError::unexpected(format!("invalid stored redirect_uris: {error}"))
+            AppError::from(UnexpectedError::Source {
+                operation: SourceOperation::DecodeRedirectUris,
+                source: Box::new(error),
+            })
         })?;
         Ok(StoredClient {
             client_id,
@@ -213,14 +221,12 @@ pub(crate) async fn decide_request(
     .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else {
-        return Err(AppError::not_found("oauth consent request was not found"));
+        return Err(AuthError::OAuthConsentNotFound.into());
     };
     let request = pending_from_row(&row)?;
     let decided_at: Option<i64> = row.try_get("decided_at")?;
     if decided_at.is_some() || request.expires_at <= now {
-        return Err(AppError::conflict(
-            "oauth consent request expired or was already handled",
-        ));
+        return Err(AuthError::OAuthConsentHandled.into());
     }
     let decision = if allow { "allow" } else { "deny" };
     sqlx::query("UPDATE oauth_requests SET decided_at = ?, decision = ? WHERE id = ?")

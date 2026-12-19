@@ -1,3 +1,4 @@
+use crate::UnexpectedError;
 use schemars::JsonSchema;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -62,9 +63,7 @@ impl TryFrom<String> for ActivitySource {
             "ui" => Ok(ActivitySource::Ui),
             "mcp" => Ok(ActivitySource::Mcp),
             "cli" => Ok(ActivitySource::Cli),
-            _ => Err(AppError::unexpected(format!(
-                "unknown activity source: {raw}"
-            ))),
+            _ => Err(UnexpectedError::UnknownActivitySource { raw }.into()),
         }
     }
 }

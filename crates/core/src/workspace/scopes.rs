@@ -8,7 +8,7 @@ use sqlx::{FromRow, Row, sqlite::SqliteRow};
 use crate::common::{SqliteWriteResult, Status, now_iso};
 use crate::fetch::fetch_by_id;
 use crate::ids::{ProjectId, ScopeId, TaskKey};
-use crate::{AppError, Result, Sql};
+use crate::{AppError, Result, Sql, WorkspaceError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Scope {
@@ -216,7 +216,7 @@ pub async fn create_scope(mut sql: impl Sql, project_id: &ProjectId, name: &str)
     let mut conn = sql.conn().await?;
     let name = name.trim().to_string();
     if name.is_empty() {
-        return Err(AppError::validation("scope name is required"));
+        return Err(WorkspaceError::ScopeNameRequired.into());
     }
     let Some(project_id) = canonical_project_id(&mut *conn, project_id).await? else {
         return Err(AppError::missing(project_id));
@@ -227,11 +227,13 @@ pub async fn create_scope(mut sql: impl Sql, project_id: &ProjectId, name: &str)
         .bind(now_iso())
         .execute(&mut *conn)
         .await
-        .conflict_with(format!("scope \"{name}\" already exists"))?;
+        .conflict_with(WorkspaceError::ScopeExists { name: name.clone() })?;
 
     get_scope_unscoped(&mut *conn, ScopeId::new(result.last_insert_rowid()))
         .await?
-        .ok_or_else(|| AppError::unexpected(format!("scope {name} disappeared after insert")))
+        .ok_or_else(|| {
+            AppError::from(WorkspaceError::ScopeDisappearedAfterInsert { name: name.clone() })
+        })
 }
 
 pub async fn update_scope(mut sql: impl Sql, id: ScopeId, name: Option<&str>) -> Result<Scope> {
@@ -245,18 +247,18 @@ pub async fn update_scope(mut sql: impl Sql, id: ScopeId, name: Option<&str>) ->
 
     let name = raw_name.trim().to_string();
     if name.is_empty() {
-        return Err(AppError::validation("scope name is required"));
+        return Err(WorkspaceError::ScopeNameRequired.into());
     }
     sqlx::query("UPDATE scopes SET name = ? WHERE id = ?")
         .bind(&name)
         .bind(id.get())
         .execute(&mut *conn)
         .await
-        .conflict_with(format!("scope \"{name}\" already exists"))?;
+        .conflict_with(WorkspaceError::ScopeExists { name: name.clone() })?;
 
-    get_scope_unscoped(&mut *conn, id)
-        .await?
-        .ok_or_else(|| AppError::unexpected(format!("scope {id} disappeared after update")))
+    get_scope_unscoped(&mut *conn, id).await?.ok_or_else(|| {
+        AppError::from(WorkspaceError::ScopeDisappearedAfterUpdate { id: id.to_string() })
+    })
 }
 
 async fn scope_members(

@@ -158,7 +158,7 @@ impl Access {
         if self.is_admin() {
             Ok(())
         } else {
-            Err(AppError::forbidden("administrator access required"))
+            Err(crate::AccessError::AdministratorRequired.into())
         }
     }
 
@@ -182,9 +182,10 @@ impl Access {
     pub fn check_write(&self, project: &str, hidden: impl FnOnce() -> AppError) -> Result<()> {
         match self.project_role(project) {
             Some(role) if role.allows(ProjectRole::Write) => Ok(()),
-            Some(_) => Err(AppError::forbidden(format!(
-                "write access to project {project} is required"
-            ))),
+            Some(_) => Err(crate::AccessError::ProjectWriteRequired {
+                project: project.to_string(),
+            }
+            .into()),
             None => Err(hidden()),
         }
     }
@@ -201,9 +202,7 @@ impl Access {
         if allowed {
             Ok(())
         } else {
-            Err(AppError::forbidden(
-                "write access to at least one project is required",
-            ))
+            Err(crate::AccessError::AnyProjectWriteRequired.into())
         }
     }
 

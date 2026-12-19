@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::{AppError, AttachmentId, Db, ReadScope, Result, Tx};
+use crate::{AttachmentId, Db, ReadScope, Result, Tx};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttachmentKind {
@@ -383,9 +383,11 @@ async fn read_stored(
 
     let media = MediaStore::new(media_dir);
     let Some(data) = media.read(id.as_str(), &stored_name).await? else {
-        return Err(AppError::not_found(format!(
-            "the file {file_name} of the attachment {id} is gone from the media folder"
-        )));
+        return Err(crate::AttachmentsError::FileGone {
+            file_name,
+            id: id.to_string(),
+        }
+        .into());
     };
 
     Ok(AttachmentContents { file_name, data })

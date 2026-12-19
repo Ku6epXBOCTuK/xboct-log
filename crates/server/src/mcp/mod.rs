@@ -389,13 +389,16 @@ fn success(payload: Value) -> CallToolResult {
 }
 
 fn failure(error: &AppError) -> CallToolResult {
-    let message = error.message().to_string();
+    let message = error.message();
     let mut payload = json!({ "error": { "kind": error.kind(), "message": message } });
-    if let AppError::Context { context, .. } = error
+    if let AppError::Context {
+        error: inner,
+        context,
+    } = error
         && let Some(object) = payload["error"].as_object_mut()
     {
-        for (key, value) in context {
-            object.insert(key.clone(), json!(value));
+        for (key, value) in context.entries(inner.kind()) {
+            object.insert(key.as_str().to_string(), json!(value));
         }
     }
     let mut result = CallToolResult::error(vec![ContentBlock::text(message)]);
