@@ -1,11 +1,10 @@
-use std::path::Path;
-use xboct_log_core::{AuthError, SourceOperation, UnexpectedError};
+use std::sync::Arc;
 
 use xboct_log_core::{
-    Actor, AppError, Config, Db, InstanceRole, Principal, ProjectId, ProjectRole, Result, UserId,
+    Actor, AppError, AuthError, InstanceRole, Principal, ProjectId, ProjectRole, Result, UserId,
 };
 
-use super::password::{PasswordHasher, dummy_password};
+use super::repository::{AuthRepository, delete_session};
 use super::transport::Credential;
 use super::{
     AuthMode, AuthOutcome, IssuedSession, LoginAttempt, SessionId, SessionSummary, TOKEN_BYTES,
@@ -59,104 +58,46 @@ impl McpCredential {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct LoginLimits {
-    max_per_source: i64,
-    max_per_user: i64,
-    window_secs: i64,
-}
-
-impl From<&Config> for LoginLimits {
-    fn from(config: &Config) -> Self {
-        Self {
-            max_per_source: config.login_max_per_source,
-            max_per_user: config.login_max_per_user,
-            window_secs: config.login_window_secs,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
 struct AttemptWindow {
     failures: i64,
     started_at: i64,
 }
 
-pub struct AuthStore {
-    db: Db,
-    ttl_secs: i64,
-    dummy_hash: String,
-    login: LoginLimits,
-    passwords: PasswordHasher,
+pub struct AuthService {
+    repo: Arc<AuthRepository>,
 }
 
-static AUTH_MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+impl AuthService {
+    pub(super) fn new(repo: Arc<AuthRepository>) -> Self {
+        Self { repo }
+    }
 
-async fn users_have_role_column(db: &Db) -> Result<bool> {
-    use sqlx::Row;
-    let rows = sqlx::query("PRAGMA table_info(users)")
-        .fetch_all(db.pool())
-        .await?;
-    Ok(rows
-        .iter()
-        .any(|row| row.get::<String, _>("name") == "role"))
-}
-
-impl AuthStore {
-    pub async fn open(path: impl AsRef<Path>, config: &Config) -> Result<Self> {
-        let db = Db::open(path).await?;
-        let legacy_users = db.table_exists("users").await? && !users_have_role_column(&db).await?;
-        AUTH_MIGRATOR.run(db.pool()).await.map_err(|error| {
-            AppError::from(UnexpectedError::Source {
-                operation: SourceOperation::AuthMigration,
-                source: Box::new(error),
-            })
-        })?;
-        if legacy_users {
-            sqlx::query("UPDATE users SET role = 'admin'")
-                .execute(db.pool())
-                .await?;
-        }
-        let passwords = PasswordHasher::new();
-        let dummy_hash = passwords.hash(dummy_password()).await?;
-        Ok(Self {
-            db,
-            ttl_secs: config.session_ttl_secs,
-            dummy_hash,
-            login: LoginLimits::from(config),
-            passwords,
-        })
+    pub(super) fn repo(&self) -> &AuthRepository {
+        &self.repo
     }
 
     pub async fn close(&self) {
-        self.db.pool().close().await;
+        self.repo.close().await;
     }
 
     pub async fn mode(&self) -> Result<AuthMode> {
         let has_users: i64 = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users)")
-            .fetch_one(self.db.pool())
+            .fetch_one(self.repo.db.pool())
             .await?;
         Ok(AuthMode::from_has_users(has_users != 0))
     }
 
     pub async fn admin_count(&self) -> Result<i64> {
         sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
-            .fetch_one(self.db.pool())
+            .fetch_one(self.repo.db.pool())
             .await
             .map_err(Into::into)
     }
 
-    pub(crate) fn db(&self) -> &Db {
-        &self.db
-    }
-
-    pub(crate) fn passwords(&self) -> &PasswordHasher {
-        &self.passwords
-    }
-
-    pub(crate) async fn principal_for_actor(&self, actor: Actor) -> Result<Principal> {
+    pub(super) async fn principal_for_actor(&self, actor: Actor) -> Result<Principal> {
         let role: Option<String> = sqlx::query_scalar("SELECT role FROM users WHERE id = ?")
             .bind(&actor.id)
-            .fetch_optional(self.db.pool())
+            .fetch_optional(self.repo.db.pool())
             .await?;
         let Some(role) = role else {
             return Err(AuthError::UserNotFound {
@@ -167,7 +108,7 @@ impl AuthStore {
         let grants: Vec<(String, String)> =
             sqlx::query_as("SELECT project_id, role FROM project_grants WHERE user_id = ?")
                 .bind(&actor.id)
-                .fetch_all(self.db.pool())
+                .fetch_all(self.repo.db.pool())
                 .await?;
         let projects = grants
             .into_iter()
@@ -175,15 +116,18 @@ impl AuthStore {
                 Ok((
                     ProjectId::new(project_id),
                     ProjectRole::try_from(role.as_str()).map_err(|value| {
-                        AppError::from(UnexpectedError::StoredRole { detail: value })
+                        AppError::from(xboct_log_core::UnexpectedError::StoredRole {
+                            detail: value,
+                        })
                     })?,
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Principal::new(
             actor,
-            InstanceRole::try_from(role.as_str())
-                .map_err(|value| AppError::from(UnexpectedError::StoredRole { detail: value }))?,
+            InstanceRole::try_from(role.as_str()).map_err(|value| {
+                AppError::from(xboct_log_core::UnexpectedError::StoredRole { detail: value })
+            })?,
             projects,
         ))
     }
@@ -229,7 +173,7 @@ impl AuthStore {
                 .map(McpCredential::Api)),
             Credential::Bearer(token) => {
                 if let Some(oauth) =
-                    crate::oauth::store::resolve_access_token(self, token, resource).await?
+                    super::oauth::resolve_access_token(self, token, resource).await?
                 {
                     return Ok(Some(oauth));
                 }
@@ -247,7 +191,7 @@ impl AuthStore {
             return Ok(None);
         };
         if expires_at <= now_secs() {
-            self.delete_session(&id).await?;
+            delete_session(&self.repo.db, &id).await?;
             return Ok(None);
         }
         let Some(principal) = self.principal_if_present(actor).await? else {
@@ -264,7 +208,7 @@ impl AuthStore {
              WHERE user_tokens.token_hash = ?",
         )
         .bind(&token_hash)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(self.repo.db.pool())
         .await?;
         let Some((id, name)) = row else {
             return Ok(None);
@@ -295,27 +239,28 @@ impl AuthStore {
             "SELECT id, username, password_hash FROM users WHERE username = ? COLLATE NOCASE",
         )
         .bind(&username)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(self.repo.db.pool())
         .await?;
         let Some((id, name, hash)) = row else {
-            self.passwords
-                .verify(attempt.password, self.dummy_hash.clone())
+            self.repo
+                .passwords
+                .verify(attempt.password, self.repo.dummy_hash.clone())
                 .await?;
             return Ok(AuthOutcome::Rejected);
         };
-        if !self.passwords.verify(attempt.password, hash).await? {
+        if !self.repo.passwords.verify(attempt.password, hash).await? {
             return Ok(AuthOutcome::Rejected);
         }
         sqlx::query("DELETE FROM auth_login_user_attempts WHERE source = ? AND username = ?")
             .bind(&source)
             .bind(&username)
-            .execute(self.db.pool())
+            .execute(self.repo.db.pool())
             .await?;
         Ok(AuthOutcome::Authenticated(Actor::new(id, name)))
     }
 
     async fn record_source_attempt(&self, source: &str, now: i64) -> Result<AttemptWindow> {
-        let cutoff = now.saturating_sub(self.login.window_secs);
+        let cutoff = now.saturating_sub(self.repo.login.window_secs);
         let (failures, started_at): (i64, i64) = sqlx::query_as(
             "INSERT INTO auth_login_source_attempts (source, failures, window_started_at)
              VALUES (?, 1, ?)
@@ -331,7 +276,7 @@ impl AuthStore {
         .bind(cutoff)
         .bind(cutoff)
         .bind(now)
-        .fetch_one(self.db.pool())
+        .fetch_one(self.repo.db.pool())
         .await?;
         Ok(AttemptWindow {
             failures,
@@ -345,7 +290,7 @@ impl AuthStore {
         username: &str,
         now: i64,
     ) -> Result<AttemptWindow> {
-        let cutoff = now.saturating_sub(self.login.window_secs);
+        let cutoff = now.saturating_sub(self.repo.login.window_secs);
         let (failures, started_at): (i64, i64) = sqlx::query_as(
             "INSERT INTO auth_login_user_attempts (source, username, failures, window_started_at)
              VALUES (?, ?, 1, ?)
@@ -362,7 +307,7 @@ impl AuthStore {
         .bind(cutoff)
         .bind(cutoff)
         .bind(now)
-        .fetch_one(self.db.pool())
+        .fetch_one(self.repo.db.pool())
         .await?;
         Ok(AttemptWindow {
             failures,
@@ -371,21 +316,21 @@ impl AuthStore {
     }
 
     async fn prune_attempts(&self, now: i64) -> Result<()> {
-        let cutoff = now.saturating_sub(self.login.window_secs);
+        let cutoff = now.saturating_sub(self.repo.login.window_secs);
         sqlx::query("DELETE FROM auth_login_source_attempts WHERE window_started_at < ?")
             .bind(cutoff)
-            .execute(self.db.pool())
+            .execute(self.repo.db.pool())
             .await?;
         sqlx::query("DELETE FROM auth_login_user_attempts WHERE window_started_at < ?")
             .bind(cutoff)
-            .execute(self.db.pool())
+            .execute(self.repo.db.pool())
             .await?;
         Ok(())
     }
 
     fn throttled_for(&self, source: &AttemptWindow, user: &AttemptWindow, now: i64) -> Option<i64> {
-        let source_over = source.failures > self.login.max_per_source;
-        let user_over = user.failures > self.login.max_per_user;
+        let source_over = source.failures > self.repo.login.max_per_source;
+        let user_over = user.failures > self.repo.login.max_per_user;
         if !source_over && !user_over {
             return None;
         }
@@ -394,7 +339,7 @@ impl AuthStore {
         } else {
             user.started_at
         };
-        Some((started_at + self.login.window_secs - now).max(1))
+        Some((started_at + self.repo.login.window_secs - now).max(1))
     }
 
     pub(crate) async fn create_session(&self, actor: &Actor) -> Result<IssuedSession> {
@@ -402,7 +347,7 @@ impl AuthStore {
         let token = random_hex(TOKEN_BYTES)?;
         let token_hash = hex_digest(token.as_bytes());
         let now = now_secs();
-        let expires_at = now + self.ttl_secs;
+        let expires_at = now + self.repo.ttl_secs;
         sqlx::query(
             "INSERT INTO auth_sessions (id, token_hash, user_id, created_at, expires_at)
              VALUES (?, ?, ?, ?, ?)",
@@ -412,7 +357,7 @@ impl AuthStore {
         .bind(&actor.id)
         .bind(now)
         .bind(expires_at)
-        .execute(self.db.pool())
+        .execute(self.repo.db.pool())
         .await?;
         Ok(IssuedSession {
             session: SessionSummary {
@@ -426,16 +371,8 @@ impl AuthStore {
 
     pub(crate) async fn revoke_credential_session(&self, credential: &Credential) -> Result<()> {
         if let Some(ApiCredential::Session(session)) = self.resolve_credential(credential).await? {
-            self.delete_session(session.id()).await?;
+            delete_session(&self.repo.db, session.id()).await?;
         }
-        Ok(())
-    }
-
-    async fn delete_session(&self, id: &SessionId) -> Result<()> {
-        sqlx::query("DELETE FROM auth_sessions WHERE id = ?")
-            .bind(id.as_str())
-            .execute(self.db.pool())
-            .await?;
         Ok(())
     }
 
@@ -447,7 +384,7 @@ impl AuthStore {
              WHERE sessions.token_hash = ?",
         )
         .bind(token_hash)
-        .fetch_optional(self.db.pool())
+        .fetch_optional(self.repo.db.pool())
         .await?;
         Ok(row.map(|(id, user_id, username, expires_at)| {
             (

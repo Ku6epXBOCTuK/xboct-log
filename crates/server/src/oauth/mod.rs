@@ -1,8 +1,8 @@
 mod client;
 mod origin;
-mod protocol;
+pub(crate) mod protocol;
 pub(crate) mod routes;
-pub(crate) mod store;
+pub(crate) use crate::auth::oauth as store;
 
 use std::sync::Arc;
 

@@ -30,8 +30,10 @@ use xboct_log_core::{
     start_scheduler,
 };
 use xboct_log_server::{
-    AppState, SqliteSessionStore, WebDir, app,
-    auth::{AuthMode, AuthStore},
+    AppState, SqliteSessionStore, WebDir,
+    accounts::DatabaseProjects,
+    app,
+    auth::{AuthMode, AuthRuntime},
     oauth::{OAuthRuntime, PublicOrigin},
 };
 
@@ -135,11 +137,30 @@ async fn run(options: Options) -> Result<(), String> {
         ));
     }
 
-    let auth = Arc::new(
-        AuthStore::open(config.data.auth_db(), &config)
+    let db = Arc::new(
+        Db::open(&config.data.db())
             .await
             .map_err(|error| error.to_string())?,
     );
+    db.migrate().await.map_err(|error| error.to_string())?;
+    MediaStore::new(config.data.media())
+        .recover_at_startup(&db)
+        .await
+        .map_err(|error| error.to_string())?;
+    prune_activity(&db, config.activity_keep_days, Local::now())
+        .await
+        .map_err(|error| error.to_string())?;
+    prune_request_log(&db, config.request_log_keep_days, Local::now())
+        .await
+        .map_err(|error| error.to_string())?;
+    ensure_inbox(&db).await.map_err(|error| error.to_string())?;
+
+    let projects = Arc::new(DatabaseProjects::new(db.clone()));
+    let runtime = AuthRuntime::open(&config, projects)
+        .await
+        .map_err(|error| error.to_string())?;
+    let auth = runtime.auth();
+    let accounts = runtime.accounts();
     let auth_mode = auth.mode().await.map_err(|error| error.to_string())?;
     let admin_count = auth
         .admin_count()
@@ -178,35 +199,15 @@ async fn run(options: Options) -> Result<(), String> {
     };
     let oauth = OAuthRuntime::production(origin);
 
-    let db = Db::open(&config.data.db())
-        .await
-        .map_err(|error| error.to_string())?;
-    db.migrate().await.map_err(|error| error.to_string())?;
-    MediaStore::new(config.data.media())
-        .recover_at_startup(&db)
-        .await
-        .map_err(|error| error.to_string())?;
-    prune_activity(&db, config.activity_keep_days, Local::now())
-        .await
-        .map_err(|error| error.to_string())?;
-    prune_request_log(&db, config.request_log_keep_days, Local::now())
-        .await
-        .map_err(|error| error.to_string())?;
-    ensure_inbox(&db).await.map_err(|error| error.to_string())?;
-
     let sessions = Arc::new(
         SqliteSessionStore::open(config.data.sessions_db())
             .await
             .map_err(|error| error.to_string())?,
     );
 
-    let db = Arc::new(db);
     start_scheduler(db.clone(), config.data.backups(), config.backup.clone());
 
     let hook_enabled = hook_enabled(&options.host);
-    let accounts = Arc::new(xboct_log_server::accounts::AccountService::new(
-        auth.clone(),
-    ));
     let state = AppState {
         db: db.clone(),
         config: Arc::new(config),
@@ -256,7 +257,7 @@ async fn run(options: Options) -> Result<(), String> {
 
     instance::Instance::remove(&instance_file);
     sessions.close().await;
-    auth.close().await;
+    runtime.close().await;
     db.pool().close().await;
     Ok(())
 }

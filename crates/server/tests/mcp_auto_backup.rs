@@ -21,14 +21,16 @@ async fn router(dir: &Path) -> (Router, AppState) {
             .await
             .unwrap(),
     );
-    let auth = Arc::new(
-        xboct_log_server::auth::AuthStore::open(config.data.auth_db(), &config)
-            .await
-            .unwrap(),
-    );
-    let accounts = Arc::new(xboct_log_server::accounts::AccountService::new(
-        auth.clone(),
-    ));
+    let runtime = xboct_log_server::auth::AuthRuntime::open(
+        &config,
+        Arc::new(xboct_log_server::accounts::DatabaseProjects::new(
+            db.clone(),
+        )),
+    )
+    .await
+    .unwrap();
+    let auth = runtime.auth();
+    let accounts = runtime.accounts();
     xboct_log_test_support::write_web(&dir.join("web"));
     let web = Arc::new(WebDir::open(dir.join("web")).unwrap());
     let state = AppState {

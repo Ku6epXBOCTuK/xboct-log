@@ -1,205 +1,200 @@
-use std::{io::IsTerminal, sync::Arc};
+use std::fmt;
+use std::io::{self, IsTerminal, stdin};
+use std::sync::Arc;
 
-use xboct_log_core::{Config, DataDir, InstanceRole, Missing, ProjectId};
-use xboct_log_server::accounts::AccountService;
-use xboct_log_server::auth::{AuthStore, Password};
+use xboct_log_core::{AppError, Config, DataDir, InstanceRole, ProjectId};
+use xboct_log_server::accounts::{AccountService, ExistingDatabaseProjects};
+use xboct_log_server::auth::{AuthRuntime, Password, Username};
 
 use crate::args::{AppCommand, TokenCommand, User, UserCommand};
+
+#[derive(Debug)]
+enum UserError {
+    App(AppError),
+    ReadPassword(io::Error),
+    PasswordMismatch,
+}
+
+impl fmt::Display for UserError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::App(error) => error.fmt(formatter),
+            Self::ReadPassword(error) => write!(formatter, "cannot read the password: {error}"),
+            Self::PasswordMismatch => formatter.write_str("the passwords do not match"),
+        }
+    }
+}
+
+impl From<AppError> for UserError {
+    fn from(error: AppError) -> Self {
+        Self::App(error)
+    }
+}
 
 pub async fn run(options: User) -> Result<(), String> {
     let data = DataDir::new(options.data)?;
     let config = Config::from_env(data).map_err(|error| error.to_string())?;
-    let store = Arc::new(
-        AuthStore::open(config.data.auth_db(), &config)
-            .await
-            .map_err(|error| error.message())?,
-    );
-    let accounts = AccountService::new(store.clone());
+    let projects = Arc::new(ExistingDatabaseProjects::new(&config.data));
+    let runtime = AuthRuntime::open(&config, projects)
+        .await
+        .map_err(|error| error.to_string())?;
+    let accounts = runtime.accounts();
+    let result = execute(options.action, &accounts)
+        .await
+        .map_err(|error| error.to_string());
+    runtime.close().await;
+    result
+}
 
-    let result = match options.action {
-        UserCommand::List => match accounts.list_accounts().await {
-            Ok(accounts) => {
-                for account in accounts {
-                    let grants = account
-                        .projects
-                        .iter()
-                        .map(|grant| format!("{}:{}", grant.project_id, grant.role))
-                        .collect::<Vec<_>>()
-                        .join(",");
-                    if grants.is_empty() {
-                        println!("{} {}", account.username, account.role);
-                    } else {
-                        println!("{} {} {grants}", account.username, account.role);
-                    }
+async fn execute(action: UserCommand, accounts: &AccountService) -> Result<(), UserError> {
+    match action {
+        UserCommand::List => {
+            for account in accounts.list_accounts().await? {
+                let grants = account
+                    .projects
+                    .iter()
+                    .map(|grant| format!("{}:{}", grant.project_id, grant.role))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                if grants.is_empty() {
+                    println!("{} {}", account.username, account.role);
+                } else {
+                    println!("{} {} {grants}", account.username, account.role);
                 }
-                Ok(())
             }
-            Err(error) => Err(error.message()),
-        },
+            Ok(())
+        }
         UserCommand::Add { username, admin } => {
+            let username = Username::parse(&username)?;
             let role = if admin {
                 InstanceRole::Admin
             } else {
                 InstanceRole::Member
             };
             let password = Password::new(read_password()?);
-            match accounts.create_user(&username, password, role).await {
-                Ok(actor) => {
-                    println!("created {} as {role}", actor.name);
-                    Ok(())
-                }
-                Err(error) => Err(error.message()),
-            }
+            let actor = accounts.create_user(&username, password, role).await?;
+            println!("created {} as {role}", actor.name);
+            Ok(())
         }
         UserCommand::Reset { username } => {
+            let username = Username::parse(&username)?;
             let password = Password::new(read_password()?);
-            match accounts.reset_password(&username, password).await {
-                Ok(()) => {
-                    println!(
-                        "password reset for {username}; sessions and sign-in attempts cleared"
-                    );
-                    Ok(())
-                }
-                Err(error) => Err(error.message()),
-            }
+            accounts.reset_password(&username, password).await?;
+            println!("password reset for {username}; sessions and sign-in attempts cleared");
+            Ok(())
         }
         UserCommand::Grant {
             username,
             project_id,
             role,
         } => {
-            let db_path = config.data.db();
-            if !db_path.is_file() {
-                Err(Missing::new(&ProjectId::new(project_id.as_str())).to_string())
-            } else {
-                match xboct_log_core::Db::open(&db_path).await {
-                    Ok(core_db) => {
-                        let result = match accounts
-                            .grant_project_role(&core_db, &username, &project_id, role)
-                            .await
-                        {
-                            Ok(()) => {
-                                println!("granted {username} {role} on {project_id}");
-                                Ok(())
-                            }
-                            Err(error) => Err(error.message()),
-                        };
-                        core_db.close().await;
-                        result
-                    }
-                    Err(error) => Err(error.to_string()),
-                }
-            }
+            let username = Username::parse(&username)?;
+            let project_id = ProjectId::new(project_id);
+            accounts
+                .grant_project_role(&username, &project_id, role)
+                .await?;
+            println!("granted {username} {role} on {project_id}");
+            Ok(())
         }
         UserCommand::Revoke {
             username,
             project_id,
-        } => match accounts.remove_project_grant(&username, &project_id).await {
-            Ok(()) => {
-                println!("revoked {username} on {project_id}");
-                Ok(())
-            }
-            Err(error) => Err(error.message()),
-        },
+        } => {
+            let username = Username::parse(&username)?;
+            let project_id = ProjectId::new(project_id);
+            accounts
+                .remove_project_grant(&username, &project_id)
+                .await?;
+            println!("revoked {username} on {project_id}");
+            Ok(())
+        }
         UserCommand::Promote { username } => {
-            set_instance_role(&accounts, &username, InstanceRole::Admin).await
+            let username = Username::parse(&username)?;
+            set_instance_role(accounts, &username, InstanceRole::Admin).await?;
+            Ok(())
         }
         UserCommand::Demote { username } => {
-            set_instance_role(&accounts, &username, InstanceRole::Member).await
+            let username = Username::parse(&username)?;
+            set_instance_role(accounts, &username, InstanceRole::Member).await?;
+            Ok(())
         }
         UserCommand::Token { action } => match action {
             TokenCommand::Create { username, name } => {
-                match accounts.create_user_token(&username, &name).await {
-                    Ok(issued) => {
-                        println!("created token {} named {}", issued.id, issued.name);
-                        println!("{}", issued.token.expose());
-                        println!("store the token now; it will not be shown again");
-                        Ok(())
-                    }
-                    Err(error) => Err(error.message()),
-                }
+                let username = Username::parse(&username)?;
+                let issued = accounts.create_user_token(&username, &name).await?;
+                println!("created token {} named {}", issued.id, issued.name);
+                println!("{}", issued.token.expose());
+                println!("store the token now; it will not be shown again");
+                Ok(())
             }
-            TokenCommand::List { username } => match accounts.list_user_tokens(&username).await {
-                Ok(tokens) => {
-                    for token in tokens {
-                        println!("{} {} {}", token.id, token.name, token.created_at);
-                    }
-                    Ok(())
+            TokenCommand::List { username } => {
+                let username = Username::parse(&username)?;
+                for token in accounts.list_user_tokens(&username).await? {
+                    println!("{} {} {}", token.id, token.name, token.created_at);
                 }
-                Err(error) => Err(error.message()),
-            },
+                Ok(())
+            }
             TokenCommand::Revoke { token_id } => {
-                match accounts.revoke_user_token(&token_id).await {
-                    Ok(()) => {
-                        println!("revoked token {token_id}");
-                        Ok(())
-                    }
-                    Err(error) => Err(error.message()),
-                }
+                accounts.revoke_user_token(&token_id).await?;
+                println!("revoked token {token_id}");
+                Ok(())
             }
         },
         UserCommand::App { action } => match action {
-            AppCommand::List { username } => match accounts.list_connected_apps(&username).await {
-                Ok(apps) => {
-                    for app in apps {
-                        println!(
-                            "{} {} {} {} {}",
-                            app.client_id,
-                            app.client_name,
-                            app.authorizations,
-                            app.connected_at,
-                            app.last_used_at
-                        );
-                    }
-                    Ok(())
+            AppCommand::List { username } => {
+                let username = Username::parse(&username)?;
+                for app in accounts.list_connected_apps(&username).await? {
+                    println!(
+                        "{} {} {} {} {}",
+                        app.client_id,
+                        app.client_name,
+                        app.authorizations,
+                        app.connected_at,
+                        app.last_used_at
+                    );
                 }
-                Err(error) => Err(error.message()),
-            },
+                Ok(())
+            }
             AppCommand::Revoke {
                 username,
                 client_id,
-            } => match accounts.revoke_connected_app(&username, &client_id).await {
-                Ok(()) => {
-                    println!("disconnected {client_id} from {username}");
-                    Ok(())
-                }
-                Err(error) => Err(error.message()),
-            },
+            } => {
+                let username = Username::parse(&username)?;
+                accounts.revoke_connected_app(&username, &client_id).await?;
+                println!("disconnected {client_id} from {username}");
+                Ok(())
+            }
         },
-    };
-    store.close().await;
-    result
+    }
 }
 
 async fn set_instance_role(
     accounts: &AccountService,
-    username: &str,
+    username: &Username,
     role: InstanceRole,
-) -> Result<(), String> {
-    match accounts.set_instance_role(username, role).await {
-        Ok(()) => {
-            println!("{username} is now {role}");
-            Ok(())
-        }
-        Err(error) => Err(error.message()),
-    }
+) -> Result<(), AppError> {
+    accounts.set_instance_role(username, role).await?;
+    println!("{username} is now {role}");
+    Ok(())
 }
 
-fn read_password() -> Result<String, String> {
-    let password = if std::io::stdin().is_terminal() {
+fn read_password() -> Result<String, UserError> {
+    let password = if stdin().is_terminal() {
         rpassword::prompt_password("Password: ")
     } else {
-        rpassword::read_password()
+        let mut line = String::new();
+        stdin()
+            .read_line(&mut line)
+            .map(|_| line.trim_end_matches(['\r', '\n']).to_owned())
     }
-    .map_err(|error| format!("cannot read the password: {error}"))?;
-    let confirmation = if std::io::stdin().is_terminal() {
-        rpassword::prompt_password("Repeat password: ")
-            .map_err(|error| format!("cannot read the password: {error}"))?
+    .map_err(UserError::ReadPassword)?;
+    let confirmation = if stdin().is_terminal() {
+        rpassword::prompt_password("Repeat password: ").map_err(UserError::ReadPassword)?
     } else {
         password.clone()
     };
     if password != confirmation {
-        return Err("the passwords do not match".to_string());
+        return Err(UserError::PasswordMismatch);
     }
     Ok(password)
 }

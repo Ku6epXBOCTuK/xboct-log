@@ -1,12 +1,81 @@
+use std::ops::Deref;
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::auth::{
-    ApiCredential, AuthOutcome, AuthStore, Credential, LoginAttempt, Password, hex_digest, now_secs,
+    ApiCredential, AuthOutcome, AuthRuntime, AuthService, Credential, LoginAttempt, Password,
+    Username, hex_digest, now_secs,
 };
-use xboct_log_core::{AppErrorKind, Config, DataDir, InstanceRole, ProjectRole};
+use async_trait::async_trait;
+use xboct_log_core::{AppErrorKind, Config, DataDir, Db, InstanceRole, ProjectId, ProjectRole};
 use xboct_log_test_support::scratch_dir;
 
 use super::*;
+
+struct AnyProjects;
+
+#[async_trait]
+impl ProjectCatalog for AnyProjects {
+    async fn contains(&self, _project_id: &ProjectId) -> Result<bool> {
+        Ok(true)
+    }
+}
+
+struct TestStore {
+    auth: Arc<AuthService>,
+    accounts: Arc<AccountService>,
+    db: Db,
+}
+
+impl TestStore {
+    async fn open(path: impl AsRef<Path>, config: &Config) -> Self {
+        let path = path.as_ref();
+        let mut runtime_config = config.clone();
+        runtime_config.data = DataDir::new(path.parent().unwrap()).unwrap();
+        let runtime = AuthRuntime::open(&runtime_config, Arc::new(AnyProjects))
+            .await
+            .unwrap();
+        let db = Db::open(path).await.unwrap();
+        Self {
+            auth: runtime.auth(),
+            accounts: runtime.accounts(),
+            db,
+        }
+    }
+
+    async fn open_named(name: &str, config: &Config) -> Self {
+        Self::open(scratch_dir(name).join("auth.db"), config).await
+    }
+
+    fn accounts(&self) -> Arc<AccountService> {
+        self.accounts.clone()
+    }
+
+    fn db(&self) -> &Db {
+        &self.db
+    }
+
+    async fn close(&self) {
+        self.db.pool().close().await;
+        self.auth.close().await;
+    }
+}
+
+impl Deref for TestStore {
+    type Target = AuthService;
+
+    fn deref(&self) -> &Self::Target {
+        &self.auth
+    }
+}
+
+fn user(name: &str) -> Username {
+    Username::parse(name).unwrap()
+}
+
+fn project(name: &str) -> ProjectId {
+    ProjectId::new(name)
+}
 
 fn test_config(ttl_secs: i64) -> Config {
     let mut config = Config::from_lookup(DataDir::new(".").unwrap(), |_| None).unwrap();
@@ -14,20 +83,16 @@ fn test_config(ttl_secs: i64) -> Config {
     config
 }
 
-async fn store_with_config(name: &str, config: &Config) -> Arc<AuthStore> {
-    Arc::new(
-        AuthStore::open(scratch_dir(name).join("auth.db"), config)
-            .await
-            .unwrap(),
-    )
+async fn store_with_config(name: &str, config: &Config) -> TestStore {
+    TestStore::open_named(name, config).await
 }
 
-async fn store() -> Arc<AuthStore> {
+async fn store() -> TestStore {
     store_with_config("accounts", &test_config(3600)).await
 }
 
-fn service(auth: &Arc<AuthStore>) -> AccountService {
-    AccountService::new(auth.clone())
+fn service(store: &TestStore) -> Arc<AccountService> {
+    store.accounts()
 }
 
 fn attempt(username: &str, password: &str) -> LoginAttempt {
@@ -46,7 +111,7 @@ fn machine_credential(token: &str) -> Credential {
     Credential::Bearer(token.to_owned())
 }
 
-async fn session_for(auth: &AuthStore, token: &str) -> AuthenticatedSession {
+async fn session_for(auth: &AuthService, token: &str) -> AuthenticatedSession {
     match auth
         .resolve_credential(&session_credential(token))
         .await
@@ -58,7 +123,7 @@ async fn session_for(auth: &AuthStore, token: &str) -> AuthenticatedSession {
     }
 }
 
-async fn insert_oauth_state(auth: &AuthStore, user_id: &UserId) {
+async fn insert_oauth_state(auth: &TestStore, user_id: &UserId) {
     let now = now_secs();
     let hash = format!("oauth-hash-{user_id}");
     sqlx::query("DELETE FROM oauth_grants WHERE id = ?")
@@ -121,7 +186,7 @@ async fn insert_oauth_state(auth: &AuthStore, user_id: &UserId) {
     .unwrap();
 }
 
-async fn oauth_state_is_revoked(auth: &AuthStore, user_id: &UserId) -> bool {
+async fn oauth_state_is_revoked(auth: &TestStore, user_id: &UserId) -> bool {
     let revoked: Option<i64> =
         sqlx::query_scalar("SELECT revoked_at FROM oauth_grants WHERE id = ?")
             .bind(format!("grant-{user_id}"))
@@ -153,7 +218,7 @@ async fn create_user_stores_an_explicit_role_and_hashes_the_password() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
-            "Alice",
+            &user("Alice"),
             Password::new("correct horse battery"),
             InstanceRole::Member,
         )
@@ -190,7 +255,7 @@ async fn create_user_stores_an_explicit_role_and_hashes_the_password() {
     );
     let error = accounts
         .create_user(
-            "ALICE",
+            &user("ALICE"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
@@ -207,7 +272,7 @@ async fn sessions_expose_public_ids_without_secrets() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
-            "alice",
+            &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
@@ -234,7 +299,7 @@ async fn sessions_expose_public_ids_without_secrets() {
     assert_eq!(stored[0].1, hex_digest(issued.token.as_bytes()));
     assert_ne!(stored[0].1, issued.token);
 
-    let listed = accounts.list_sessions("ALICE").await.unwrap();
+    let listed = accounts.list_sessions(&user("ALICE")).await.unwrap();
     assert_eq!(listed, vec![issued.session.clone()]);
     let value = serde_json::to_value(&listed[0]).unwrap();
     let map = value.as_object().unwrap();
@@ -259,13 +324,19 @@ async fn sessions_expose_public_ids_without_secrets() {
     }
 
     accounts.revoke_session(&issued.session.id).await.unwrap();
-    assert!(accounts.list_sessions("alice").await.unwrap().is_empty());
+    assert!(
+        accounts
+            .list_sessions(&user("alice"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let error = accounts
         .revoke_session(&issued.session.id)
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
-    let error = accounts.list_sessions("missing").await.unwrap_err();
+    let error = accounts.list_sessions(&user("missing")).await.unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
     store.close().await;
 }
@@ -275,10 +346,10 @@ async fn migration_assigns_public_ids_to_existing_sessions() {
     let dir = scratch_dir("accounts-session-migration");
     let path = dir.join("auth.db");
     let config = test_config(3600);
-    let store = Arc::new(AuthStore::open(&path, &config).await.unwrap());
+    let store = TestStore::open(&path, &config).await;
     let actor = service(&store)
         .create_user(
-            "alice",
+            &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
@@ -334,7 +405,7 @@ async fn migration_assigns_public_ids_to_existing_sessions() {
         .unwrap();
     store.close().await;
 
-    let reopened = Arc::new(AuthStore::open(&path, &config).await.unwrap());
+    let reopened = TestStore::open(&path, &config).await;
     let reopened_accounts = service(&reopened);
     let columns: Vec<String> =
         sqlx::query_scalar("SELECT name FROM pragma_table_info('auth_sessions')")
@@ -371,7 +442,10 @@ async fn migration_assigns_public_ids_to_existing_sessions() {
     assert_eq!(ids.len(), 2);
     assert_ne!(ids[0], ids[1]);
     assert!(ids.iter().all(|id| id.as_str().len() == TOKEN_BYTES * 2));
-    let listed = reopened_accounts.list_sessions("Alicia").await.unwrap();
+    let listed = reopened_accounts
+        .list_sessions(&user("Alicia"))
+        .await
+        .unwrap();
     assert_eq!(listed.len(), 2);
     reopened.close().await;
 }
@@ -405,13 +479,16 @@ async fn account_views_never_expose_password_hashes_or_token_secrets() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
-            "alice",
+            &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
         .await
         .unwrap();
-    let issued = accounts.create_user_token("alice", "agent").await.unwrap();
+    let issued = accounts
+        .create_user_token(&user("alice"), "agent")
+        .await
+        .unwrap();
     let secret = issued.token.expose().to_owned();
     let session = store.create_session(&actor).await.unwrap();
     insert_oauth_state(&store, &actor.id).await;
@@ -425,7 +502,7 @@ async fn account_views_never_expose_password_hashes_or_token_secrets() {
         .await
         .unwrap();
 
-    let details = accounts.account("alice").await.unwrap();
+    let details = accounts.account(&user("alice")).await.unwrap();
     assert_eq!(details.sessions, vec![session.session.clone()]);
     assert_eq!(details.tokens.len(), 1);
     assert_eq!(details.apps.len(), 1);
@@ -459,11 +536,18 @@ async fn reset_password_revokes_every_credential_and_clears_attempts() {
     let store = store().await;
     let accounts = service(&store);
     let actor = accounts
-        .create_user("Bob", Password::new("first password"), InstanceRole::Admin)
+        .create_user(
+            &user("Bob"),
+            Password::new("first password"),
+            InstanceRole::Admin,
+        )
         .await
         .unwrap();
     let session = store.create_session(&actor).await.unwrap().token;
-    let issued = accounts.create_user_token("bob", "agent").await.unwrap();
+    let issued = accounts
+        .create_user_token(&user("bob"), "agent")
+        .await
+        .unwrap();
     insert_oauth_state(&store, &actor.id).await;
     let now = now_secs();
     sqlx::query(
@@ -476,7 +560,7 @@ async fn reset_password_revokes_every_credential_and_clears_attempts() {
     .unwrap();
 
     accounts
-        .reset_password("bob", Password::new("second password"))
+        .reset_password(&user("bob"), Password::new("second password"))
         .await
         .unwrap();
 
@@ -494,7 +578,13 @@ async fn reset_password_revokes_every_credential_and_clears_attempts() {
             .unwrap()
             .is_none()
     );
-    assert!(accounts.list_user_tokens("bob").await.unwrap().is_empty());
+    assert!(
+        accounts
+            .list_user_tokens(&user("bob"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(oauth_state_is_revoked(&store, &actor.id).await);
     let attempts: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM auth_login_user_attempts WHERE username = 'bob'")
@@ -518,7 +608,7 @@ async fn reset_password_revokes_every_credential_and_clears_attempts() {
     );
 
     let error = accounts
-        .reset_password("missing", Password::new("another password"))
+        .reset_password(&user("missing"), Password::new("another password"))
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
@@ -531,17 +621,20 @@ async fn revoke_credentials_revokes_everything_and_rolls_back_on_failure() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
-            "alice",
+            &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
         .await
         .unwrap();
     let session = store.create_session(&actor).await.unwrap().token;
-    let issued = accounts.create_user_token("alice", "agent").await.unwrap();
+    let issued = accounts
+        .create_user_token(&user("alice"), "agent")
+        .await
+        .unwrap();
     insert_oauth_state(&store, &actor.id).await;
 
-    accounts.revoke_credentials("alice").await.unwrap();
+    accounts.revoke_credentials(&user("alice")).await.unwrap();
     assert!(
         store
             .resolve_credential(&session_credential(&session))
@@ -566,7 +659,10 @@ async fn revoke_credentials_revokes_everything_and_rolls_back_on_failure() {
     );
 
     let second = store.create_session(&actor).await.unwrap();
-    let second_token = accounts.create_user_token("alice", "second").await.unwrap();
+    let second_token = accounts
+        .create_user_token(&user("alice"), "second")
+        .await
+        .unwrap();
     insert_oauth_state(&store, &actor.id).await;
     sqlx::query(
         "CREATE TRIGGER fail_oauth_delete BEFORE DELETE ON oauth_requests
@@ -575,7 +671,7 @@ async fn revoke_credentials_revokes_everything_and_rolls_back_on_failure() {
     .execute(store.db().pool())
     .await
     .unwrap();
-    assert!(accounts.revoke_credentials("alice").await.is_err());
+    assert!(accounts.revoke_credentials(&user("alice")).await.is_err());
     assert!(
         store
             .resolve_credential(&session_credential(&second.token))
@@ -583,7 +679,14 @@ async fn revoke_credentials_revokes_everything_and_rolls_back_on_failure() {
             .unwrap()
             .is_some()
     );
-    assert_eq!(accounts.list_user_tokens("alice").await.unwrap().len(), 1);
+    assert_eq!(
+        accounts
+            .list_user_tokens(&user("alice"))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     let revoked: Option<i64> =
         sqlx::query_scalar("SELECT revoked_at FROM oauth_grants WHERE id = ?")
             .bind(format!("grant-{}", actor.id))
@@ -605,16 +708,19 @@ async fn sessions_and_tokens_can_be_revoked_by_category() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
-            "alice",
+            &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
         .await
         .unwrap();
     let session = store.create_session(&actor).await.unwrap().token;
-    let issued = accounts.create_user_token("alice", "agent").await.unwrap();
+    let issued = accounts
+        .create_user_token(&user("alice"), "agent")
+        .await
+        .unwrap();
 
-    accounts.revoke_sessions("alice").await.unwrap();
+    accounts.revoke_sessions(&user("alice")).await.unwrap();
     assert!(
         store
             .resolve_credential(&session_credential(&session))
@@ -631,7 +737,10 @@ async fn sessions_and_tokens_can_be_revoked_by_category() {
     );
 
     let session = store.create_session(&actor).await.unwrap().token;
-    accounts.revoke_tokens_and_oauth("alice").await.unwrap();
+    accounts
+        .revoke_tokens_and_oauth(&user("alice"))
+        .await
+        .unwrap();
     assert!(
         store
             .resolve_credential(&machine_credential(issued.token.expose()))
@@ -655,7 +764,7 @@ async fn change_own_password_checks_current_password_and_keeps_only_current_sess
     let accounts = service(&store);
     let actor = accounts
         .create_user(
-            "alice",
+            &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
@@ -663,7 +772,10 @@ async fn change_own_password_checks_current_password_and_keeps_only_current_sess
         .unwrap();
     let current = store.create_session(&actor).await.unwrap();
     let other = store.create_session(&actor).await.unwrap();
-    let issued = accounts.create_user_token("alice", "agent").await.unwrap();
+    let issued = accounts
+        .create_user_token(&user("alice"), "agent")
+        .await
+        .unwrap();
     insert_oauth_state(&store, &actor.id).await;
     let now = now_secs();
     sqlx::query(
@@ -692,7 +804,14 @@ async fn change_own_password_checks_current_password_and_keeps_only_current_sess
             .unwrap(),
         AuthOutcome::Authenticated(actor.clone())
     );
-    assert_eq!(accounts.list_user_tokens("alice").await.unwrap().len(), 1);
+    assert_eq!(
+        accounts
+            .list_user_tokens(&user("alice"))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 
     accounts
         .change_own_password(
@@ -755,7 +874,7 @@ async fn change_own_password_rejects_an_inactive_session_without_changing_the_pa
     let accounts = service(&store);
     let actor = accounts
         .create_user(
-            "alice",
+            &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
@@ -790,20 +909,20 @@ async fn machine_tokens_are_hashed_named_listed_and_revoked() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
-            "alice",
+            &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
         .await
         .unwrap();
     let issued = accounts
-        .create_user_token("ALICE", "  CI agent  ")
+        .create_user_token(&user("ALICE"), "  CI agent  ")
         .await
         .unwrap();
     assert!(issued.token.expose().starts_with("xbl_pat_"));
     assert_eq!(issued.name, "CI agent");
     assert_eq!(
-        accounts.list_user_tokens("alice").await.unwrap(),
+        accounts.list_user_tokens(&user("alice")).await.unwrap(),
         vec![UserToken {
             id: issued.id.clone(),
             name: "CI agent".to_owned(),
@@ -826,13 +945,23 @@ async fn machine_tokens_are_hashed_named_listed_and_revoked() {
     assert_eq!(resolved.principal().actor(), &actor);
 
     let conflict = accounts
-        .create_user_token("alice", "CI agent")
+        .create_user_token(&user("alice"), "CI agent")
         .await
         .unwrap_err();
     assert_eq!(conflict.kind(), AppErrorKind::Conflict);
 
-    let second = accounts.create_user_token("alice", "laptop").await.unwrap();
-    assert_eq!(accounts.list_user_tokens("alice").await.unwrap().len(), 2);
+    let second = accounts
+        .create_user_token(&user("alice"), "laptop")
+        .await
+        .unwrap();
+    assert_eq!(
+        accounts
+            .list_user_tokens(&user("alice"))
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
     accounts.revoke_user_token(&second.id).await.unwrap();
     assert!(
         store
@@ -851,7 +980,7 @@ async fn machine_tokens_are_hashed_named_listed_and_revoked() {
     let error = accounts.revoke_user_token(&second.id).await.unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
     let error = accounts
-        .create_user_token("missing", "CI")
+        .create_user_token(&user("missing"), "CI")
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
@@ -864,45 +993,45 @@ async fn roles_and_grants_are_managed_through_the_account_service() {
     let accounts = service(&store);
     let root = accounts
         .create_user(
-            "root",
+            &user("root"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
         .await
         .unwrap();
     let error = accounts
-        .set_instance_role("root", InstanceRole::Member)
+        .set_instance_role(&user("root"), InstanceRole::Member)
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::Conflict);
     accounts
         .create_user(
-            "second",
+            &user("second"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
         .await
         .unwrap();
     accounts
-        .set_instance_role("root", InstanceRole::Member)
+        .set_instance_role(&user("root"), InstanceRole::Member)
         .await
         .unwrap();
     assert_eq!(store.admin_count().await.unwrap(), 1);
     let error = accounts
-        .set_instance_role("missing", InstanceRole::Member)
+        .set_instance_role(&user("missing"), InstanceRole::Member)
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
 
     accounts
-        .put_project_grant("root", "PROJ", ProjectRole::Read)
+        .put_project_grant(&user("root"), &project("PROJ"), ProjectRole::Read)
         .await
         .unwrap();
     accounts
-        .put_project_grant("root", "PROJ", ProjectRole::Write)
+        .put_project_grant(&user("root"), &project("PROJ"), ProjectRole::Write)
         .await
         .unwrap();
-    let account = accounts.account("root").await.unwrap();
+    let account = accounts.account(&user("root")).await.unwrap();
     assert_eq!(
         account.projects,
         vec![UserProjectGrant {
@@ -911,14 +1040,28 @@ async fn roles_and_grants_are_managed_through_the_account_service() {
         }]
     );
     let error = accounts
-        .remove_project_grant("root", "missing")
+        .remove_project_grant(&user("root"), &project("missing"))
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
-    accounts.remove_project_grant("root", "PROJ").await.unwrap();
-    assert!(accounts.account("root").await.unwrap().projects.is_empty());
+    accounts
+        .remove_project_grant(&user("root"), &project("PROJ"))
+        .await
+        .unwrap();
+    assert!(
+        accounts
+            .account(&user("root"))
+            .await
+            .unwrap()
+            .projects
+            .is_empty()
+    );
     assert_eq!(
-        accounts.account(root.id.as_str()).await.unwrap_err().kind(),
+        accounts
+            .account(&user(root.id.as_str()))
+            .await
+            .unwrap_err()
+            .kind(),
         AppErrorKind::NotFound
     );
     store.close().await;
@@ -929,15 +1072,15 @@ async fn changes_made_by_another_store_are_visible_immediately() {
     let dir = scratch_dir("accounts-two-stores");
     let path = dir.join("auth.db");
     let config = test_config(3600);
-    let primary = Arc::new(AuthStore::open(&path, &config).await.unwrap());
-    let external = Arc::new(AuthStore::open(&path, &config).await.unwrap());
+    let primary = TestStore::open(&path, &config).await;
+    let external = TestStore::open(&path, &config).await;
     let primary_accounts = service(&primary);
     let external_accounts = service(&external);
     assert_eq!(primary.mode().await.unwrap(), crate::auth::AuthMode::Local);
 
     let actor = external_accounts
         .create_user(
-            "alice",
+            &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
         )
@@ -956,7 +1099,7 @@ async fn changes_made_by_another_store_are_visible_immediately() {
     assert!(credential.principal().projects().is_empty());
 
     external_accounts
-        .put_project_grant("alice", "PROJ", ProjectRole::Write)
+        .put_project_grant(&user("alice"), &project("PROJ"), ProjectRole::Write)
         .await
         .unwrap();
     let credential = primary
@@ -973,7 +1116,7 @@ async fn changes_made_by_another_store_are_visible_immediately() {
     );
 
     external_accounts
-        .remove_project_grant("alice", "PROJ")
+        .remove_project_grant(&user("alice"), &project("PROJ"))
         .await
         .unwrap();
     let credential = primary
@@ -984,7 +1127,7 @@ async fn changes_made_by_another_store_are_visible_immediately() {
     assert!(credential.principal().projects().is_empty());
 
     external_accounts
-        .reset_password("alice", Password::new("another correct horse"))
+        .reset_password(&user("alice"), Password::new("another correct horse"))
         .await
         .unwrap();
     assert!(
@@ -996,7 +1139,7 @@ async fn changes_made_by_another_store_are_visible_immediately() {
     );
     assert_eq!(
         primary_accounts
-            .account("alice")
+            .account(&user("alice"))
             .await
             .unwrap()
             .sessions

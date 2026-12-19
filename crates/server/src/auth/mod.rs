@@ -1,6 +1,12 @@
 mod password;
+mod repository;
+mod runtime;
 mod store;
 mod transport;
+mod username;
+
+pub(crate) mod accounts;
+pub(crate) mod oauth;
 
 #[cfg(test)]
 mod tests;
@@ -15,16 +21,25 @@ use xboct_log_core::{ActivitySource, Actor, MissingEntity, RequestMeta, Result};
 
 pub use password::Password;
 pub(crate) use password::validate_password;
+pub use runtime::AuthRuntime;
 #[cfg(test)]
 pub(crate) use store::ApiCredential;
-pub(crate) use store::McpCredential;
-pub use store::{AuthStore, AuthenticatedSession};
+pub use store::{AuthService, AuthenticatedSession};
 #[cfg(test)]
 pub(crate) use transport::Credential;
 pub(crate) use transport::{AuthContext, parse_credential};
 pub use transport::{COOKIE_NAME, TOKEN_HEADER};
+pub use username::Username;
 
 const TOKEN_BYTES: usize = 32;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum RevocationPlan {
+    Everything,
+    ExceptSession(SessionId),
+    Sessions,
+    TokensAndOauth,
+}
 
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,

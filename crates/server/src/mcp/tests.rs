@@ -453,17 +453,19 @@ async fn call_named_reports_open_blockers_when_setting_a_status() {
 #[tokio::test]
 async fn rest_and_mcp_validate_arguments_identically() {
     let backlog = backlog().await;
-    let auth = Arc::new(
-        crate::auth::AuthStore::open(
-            xboct_log_test_support::scratch_dir("mcp-rest").join("auth.db"),
-            &backlog.config,
-        )
-        .await
-        .unwrap(),
-    );
+    let auth_dir = xboct_log_test_support::scratch_dir("mcp-rest-auth");
+    let mut auth_config = (*backlog.config).clone();
+    auth_config.data = DataDir::new(&auth_dir).unwrap();
+    let runtime = crate::auth::AuthRuntime::open(
+        &auth_config,
+        Arc::new(crate::accounts::DatabaseProjects::new(backlog.db.clone())),
+    )
+    .await
+    .unwrap();
+    let auth = runtime.auth();
     let web_dir = xboct_log_test_support::scratch_dir("mcp-rest-web");
     xboct_log_test_support::write_web(&web_dir);
-    let accounts = Arc::new(crate::accounts::AccountService::new(auth.clone()));
+    let accounts = runtime.accounts();
     let state = crate::AppState {
         db: backlog.db.clone(),
         config: backlog.config.clone(),

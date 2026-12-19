@@ -10,7 +10,7 @@ use tower::ServiceExt;
 use xboct_log_core::{BackupConfig, DataDir};
 
 use super::*;
-use crate::auth::AuthStore;
+use crate::auth::AuthRuntime;
 
 pub const TEST_INSTANCE_ID: &str = "019b5f6a-7c8d-7e12-8abc-9def01234567";
 pub const PEER: &str = "127.0.0.1:41000";
@@ -92,16 +92,19 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
         login_window_secs: 900,
         public_url: None,
     };
-    let auth = Arc::new(
-        AuthStore::open(config.data.auth_db(), &config)
-            .await
-            .unwrap(),
-    );
-    let accounts = Arc::new(crate::accounts::AccountService::new(auth.clone()));
+    let db = Arc::new(db);
+    let runtime = AuthRuntime::open(
+        &config,
+        Arc::new(crate::accounts::DatabaseProjects::new(db.clone())),
+    )
+    .await
+    .unwrap();
+    let auth = runtime.auth();
+    let accounts = runtime.accounts();
     xboct_log_test_support::write_web(&dir.join("web"));
     let web = Arc::new(WebDir::open(dir.join("web")).unwrap());
     let state = AppState {
-        db: Arc::new(db),
+        db,
         config: Arc::new(config),
         events: Arc::new(events),
         sessions: Arc::new(SqliteSessionStore::open(":memory:").await.unwrap()),

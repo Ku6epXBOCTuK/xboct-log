@@ -1,11 +1,67 @@
+use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Duration;
 
-use xboct_log_core::{Config, DataDir, InstanceRole};
+use async_trait::async_trait;
+use xboct_log_core::{Config, DataDir, Db, InstanceRole, ProjectId};
 use xboct_log_test_support::scratch_dir;
 
 use super::*;
-use crate::accounts::AccountService;
+use crate::accounts::{AccountService, ProjectCatalog};
+
+struct TestStore {
+    auth: Arc<AuthService>,
+    accounts: Arc<AccountService>,
+    db: Db,
+}
+
+struct NoProjects;
+
+#[async_trait]
+impl ProjectCatalog for NoProjects {
+    async fn contains(&self, _project_id: &ProjectId) -> Result<bool> {
+        Ok(false)
+    }
+}
+
+impl TestStore {
+    async fn open(name: &str, config: &Config) -> Self {
+        let dir = scratch_dir(name);
+        let path = dir.join("auth.db");
+        let mut runtime_config = config.clone();
+        runtime_config.data = DataDir::new(&dir).unwrap();
+        let runtime = AuthRuntime::open(&runtime_config, Arc::new(NoProjects))
+            .await
+            .unwrap();
+        let db = Db::open(&path).await.unwrap();
+        Self {
+            auth: runtime.auth(),
+            accounts: runtime.accounts(),
+            db,
+        }
+    }
+
+    fn accounts(&self) -> Arc<AccountService> {
+        self.accounts.clone()
+    }
+
+    fn db(&self) -> &Db {
+        &self.db
+    }
+
+    async fn close(&self) {
+        self.db.pool().close().await;
+        self.auth.close().await;
+    }
+}
+
+impl Deref for TestStore {
+    type Target = AuthService;
+
+    fn deref(&self) -> &Self::Target {
+        &self.auth
+    }
+}
 
 fn test_config(ttl_secs: i64) -> Config {
     let mut config = Config::from_lookup(DataDir::new(".").unwrap(), |_| None).unwrap();
@@ -25,26 +81,24 @@ fn session_credential(token: &str) -> Credential {
     Credential::TokenHeader(token.to_owned())
 }
 
-async fn store_with_config(name: &str, config: &Config) -> Arc<AuthStore> {
-    Arc::new(
-        AuthStore::open(scratch_dir(name).join("auth.db"), config)
-            .await
-            .unwrap(),
-    )
+async fn store_with_config(name: &str, config: &Config) -> TestStore {
+    TestStore::open(name, config).await
 }
 
-async fn store() -> Arc<AuthStore> {
+async fn store() -> TestStore {
     store_with_config("auth-store", &test_config(3600)).await
 }
 
 async fn create_user(
-    store: &Arc<AuthStore>,
+    store: &TestStore,
     username: &str,
     password: &str,
     role: InstanceRole,
 ) -> Actor {
-    AccountService::new(store.clone())
-        .create_user(username, Password::new(password), role)
+    let username = Username::parse(username).unwrap();
+    store
+        .accounts()
+        .create_user(&username, Password::new(password), role)
         .await
         .unwrap()
 }
@@ -80,7 +134,7 @@ async fn throttles_a_user_and_clears_attempts_on_reset() {
     let mut config = test_config(3600);
     config.login_max_per_user = 2;
     let store = store_with_config("auth-limits", &config).await;
-    let accounts = AccountService::new(store.clone());
+    let accounts = store.accounts();
     let actor = create_user(&store, "carol", "long enough password", InstanceRole::Admin).await;
 
     assert_eq!(
@@ -106,7 +160,10 @@ async fn throttles_a_user_and_clears_attempts_on_reset() {
     ));
 
     accounts
-        .reset_password("carol", Password::new("another long password"))
+        .reset_password(
+            &Username::parse("carol").unwrap(),
+            Password::new("another long password"),
+        )
         .await
         .unwrap();
     assert_eq!(

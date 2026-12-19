@@ -23,7 +23,7 @@ use xboct_log_core::{
 use xboct_log_ops::{Ctx, dispatch, metadata};
 
 use crate::accounts::AccountService;
-use crate::auth::{AuthContext, AuthMode, AuthStore, parse_credential};
+use crate::auth::{AuthContext, AuthMode, AuthService, parse_credential};
 use crate::contract::ErrorBody;
 use crate::oauth::OAuthRuntime;
 
@@ -51,7 +51,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub events: Arc<Events>,
     pub sessions: Arc<dyn SessionStore>,
-    pub auth: Arc<AuthStore>,
+    pub auth: Arc<AuthService>,
     pub accounts: Arc<AccountService>,
     pub oauth: Arc<OAuthRuntime>,
     pub web: Arc<WebDir>,
@@ -180,7 +180,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
 }
 
 async fn load_auth_context(
-    State(auth): State<Arc<AuthStore>>,
+    State(auth): State<Arc<AuthService>>,
     mut request: Request<Body>,
     next: Next,
 ) -> Response {
@@ -208,7 +208,7 @@ async fn load_auth_context(
 }
 
 async fn require_api_session(
-    State(auth): State<Arc<AuthStore>>,
+    State(auth): State<Arc<AuthService>>,
     mut request: Request<Body>,
     next: Next,
 ) -> Response {
@@ -236,7 +236,7 @@ async fn require_api_session(
 }
 
 async fn require_mcp_session(
-    State((auth, oauth)): State<(Arc<AuthStore>, Arc<OAuthRuntime>)>,
+    State((auth, oauth)): State<(Arc<AuthService>, Arc<OAuthRuntime>)>,
     mut request: Request<Body>,
     next: Next,
 ) -> Response {

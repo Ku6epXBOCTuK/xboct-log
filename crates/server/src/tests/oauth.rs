@@ -26,7 +26,11 @@ async fn app_with_user(name: &str) -> TestApp {
     let app = test_migrated_app().await;
     app.state
         .accounts
-        .create_user(name, Password::new(PASSWORD), InstanceRole::Admin)
+        .create_user(
+            &crate::auth::Username::parse(name).unwrap(),
+            Password::new(PASSWORD),
+            InstanceRole::Admin,
+        )
         .await
         .unwrap();
     app
@@ -495,7 +499,10 @@ async fn refresh_rotation_detects_reuse_and_password_reset_revokes_tokens() {
     let refresh = second_tokens["refresh_token"].as_str().unwrap().to_owned();
     app.state
         .accounts
-        .reset_password("alice", Password::new("a new password"))
+        .reset_password(
+            &crate::auth::Username::parse("alice").unwrap(),
+            Password::new("a new password"),
+        )
         .await
         .unwrap();
     let (status, _) = mcp_initialize(&app.router, Some(&access), &[]).await;
