@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use xboct_log_core::{AuthError, SourceOperation, UnexpectedError};
 
 use axum::{
-    Extension, Json, Router,
+    Json, Router,
     body::Bytes,
     extract::State,
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
@@ -17,7 +17,7 @@ use xboct_log_core::{AppError, UserId};
 
 use crate::{
     AppState,
-    auth::{AuthContext, AuthMode, parse_credential},
+    auth::{AuthMode, SessionCaller, parse_credential},
     contract::{
         OAuthConnectedApp, OAuthConsent, OAuthConsentDecisionInput, OAuthConsentInput,
         OAuthConsentResult, OAuthGrantRevokeInput, OAuthGrants, OAuthRevokeGrantResult,
@@ -593,41 +593,20 @@ async fn revoke(State(state): State<AppState>, body: Bytes) -> Response {
     json_no_store(StatusCode::OK, json!({}))
 }
 
-fn verify_same_origin(headers: &HeaderMap, origin: &str) -> Result<(), AppError> {
-    if let Some(value) = headers.get(header::ORIGIN) {
-        let value = value
-            .to_str()
-            .map_err(|_| AppError::from(AuthError::InvalidOriginHeader))?;
-        if !value.eq_ignore_ascii_case(origin) {
-            return Err(AuthError::CrossOriginNotAllowed.into());
-        }
-    }
-    Ok(())
-}
-
-fn actor_id(auth: &AuthContext) -> Result<UserId, AppError> {
-    auth.principal()
-        .map(|principal| principal.actor().id.clone())
-        .ok_or_else(|| AppError::from(AuthError::SignInRequired))
+fn caller_id(caller: &SessionCaller) -> UserId {
+    caller.session().principal().actor().id.clone()
 }
 
 pub(crate) async fn consent(
     State(state): State<AppState>,
-    Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    caller: SessionCaller,
     body: Bytes,
 ) -> Response {
-    if let Err(error) = verify_same_origin(&headers, state.oauth.origin.as_str()) {
-        return error_response(&error);
-    }
     let input: OAuthConsentInput = match crate::parse_body(&body) {
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let user_id = match actor_id(&auth) {
-        Ok(user_id) => user_id,
-        Err(error) => return error_response(&error),
-    };
+    let user_id = caller_id(&caller);
     let request = match store::pending_request(&state.auth, &input.request_id, &user_id).await {
         Ok(Some(request)) => request,
         Ok(None) => {
@@ -655,21 +634,14 @@ pub(crate) async fn consent(
 
 pub(crate) async fn decision(
     State(state): State<AppState>,
-    Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    caller: SessionCaller,
     body: Bytes,
 ) -> Response {
-    if let Err(error) = verify_same_origin(&headers, state.oauth.origin.as_str()) {
-        return error_response(&error);
-    }
     let input: OAuthConsentDecisionInput = match crate::parse_body(&body) {
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let user_id = match actor_id(&auth) {
-        Ok(user_id) => user_id,
-        Err(error) => return error_response(&error),
-    };
+    let user_id = caller_id(&caller);
     let outcome =
         match store::decide_request(&state.auth, &input.request_id, &user_id, input.allow).await {
             Ok(outcome) => outcome,
@@ -712,14 +684,8 @@ pub(crate) async fn decision(
         .into_response()
 }
 
-pub(crate) async fn grants(
-    State(state): State<AppState>,
-    Extension(auth): Extension<AuthContext>,
-) -> Response {
-    let user_id = match actor_id(&auth) {
-        Ok(user_id) => user_id,
-        Err(error) => return error_response(&error),
-    };
+pub(crate) async fn grants(State(state): State<AppState>, caller: SessionCaller) -> Response {
+    let user_id = caller_id(&caller);
     match store::list_connected_apps(&state.auth, &user_id).await {
         Ok(apps) => (
             no_store_headers(),
@@ -743,21 +709,14 @@ pub(crate) async fn grants(
 
 pub(crate) async fn revoke_grants(
     State(state): State<AppState>,
-    Extension(auth): Extension<AuthContext>,
-    headers: HeaderMap,
+    caller: SessionCaller,
     body: Bytes,
 ) -> Response {
-    if let Err(error) = verify_same_origin(&headers, state.oauth.origin.as_str()) {
-        return error_response(&error);
-    }
     let input: OAuthGrantRevokeInput = match crate::parse_body(&body) {
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let user_id = match actor_id(&auth) {
-        Ok(user_id) => user_id,
-        Err(error) => return error_response(&error),
-    };
+    let user_id = caller_id(&caller);
     match store::revoke_user_app_by_id(&state.auth, &user_id, &input.client_id).await {
         Ok(()) => (
             no_store_headers(),

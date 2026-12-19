@@ -85,20 +85,24 @@ for (const [path, item] of Object.entries(document.paths)) {
 	const methods = Object.entries(item).filter(([method]) =>
 		["get", "post", "put", "patch", "delete"].includes(method),
 	);
-	if (methods.length !== 1) {
-		throw new Error(`openapi.json: ${path} must describe exactly one method`);
+	if (methods.length === 0) {
+		throw new Error(`openapi.json: ${path} must describe at least one method`);
 	}
-	const [method, operation] = methods[0];
-	const kind = operation?.["x-xboct-kind"];
-	if (kind !== "query" && kind !== "command") {
-		throw new Error(
-			`openapi.json: ${method.toUpperCase()} ${path} has no valid x-xboct-kind`,
+	for (const [method, operation] of methods) {
+		const kind = operation?.["x-xboct-kind"];
+		if (kind !== "query" && kind !== "command") {
+			throw new Error(
+				`openapi.json: ${method.toUpperCase()} ${path} has no valid x-xboct-kind`,
+			);
+		}
+		const requiresAuth = !(
+			Array.isArray(operation.security) && operation.security.length === 0
 		);
+		routePolicy[`${method.toUpperCase()} ${path}`] = {
+			kind,
+			requiresAuth,
+		};
 	}
-	const requiresAuth = !(
-		Array.isArray(operation.security) && operation.security.length === 0
-	);
-	routePolicy[path] = { kind, requiresAuth };
 }
 for (const [name, kind] of Object.entries(registry)) {
 	if (kind !== "query" && kind !== "command") {
@@ -110,7 +114,7 @@ for (const [name, kind] of Object.entries(registry)) {
 	if (!document.paths[path]?.post) {
 		throw new Error(`openapi.json: operation ${name} has no POST path ${path}`);
 	}
-	if (routePolicy[path]?.kind !== kind) {
+	if (routePolicy[`POST ${path}`]?.kind !== kind) {
 		throw new Error(
 			`openapi.json: operation ${name} kind disagrees with its route`,
 		);

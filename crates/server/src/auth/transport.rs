@@ -1,7 +1,7 @@
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, Method, header};
 use xboct_log_core::AuthError;
 
-use xboct_log_core::{Access, Principal, Result};
+use xboct_log_core::{Access, AppError, Principal, Result};
 
 use super::AuthMode;
 use super::store::ApiCredential;
@@ -30,6 +30,28 @@ impl std::fmt::Debug for Credential {
             Self::CookieSession(_) => formatter.write_str("CookieSession([redacted])"),
         }
     }
+}
+
+pub(crate) fn require_same_origin(
+    headers: &HeaderMap,
+    origin: &str,
+    cookie: bool,
+    method: &Method,
+) -> Result<()> {
+    let unsafe_cookie = cookie && !matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+    match headers.get(header::ORIGIN) {
+        Some(value) => {
+            let value = value
+                .to_str()
+                .map_err(|_| AppError::from(AuthError::InvalidOriginHeader))?;
+            if !value.eq_ignore_ascii_case(origin) {
+                return Err(AuthError::CrossOriginNotAllowed.into());
+            }
+        }
+        None if unsafe_cookie => return Err(AuthError::CrossOriginNotAllowed.into()),
+        None => {}
+    }
+    Ok(())
 }
 
 pub(crate) fn parse_credential(headers: &HeaderMap) -> Option<Credential> {

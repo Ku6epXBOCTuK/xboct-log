@@ -240,17 +240,29 @@ async fn serves_the_openapi_document_of_the_registry() {
     assert_eq!(value["openapi"], "3.1.0");
     let paths = value["paths"].as_object().unwrap();
     let operation_paths = metadata().iter().filter(|info| !info.webhook).count();
-    let json_routes = crate::routes::ROUTES
+    let json_routes: std::collections::BTreeSet<&str> = crate::routes::ROUTES
         .iter()
         .filter(|route| matches!(route.transport, crate::routes::Transport::Json(_)))
-        .count();
-    assert_eq!(paths.len(), operation_paths + json_routes);
+        .map(|route| route.path)
+        .collect();
+    assert_eq!(paths.len(), operation_paths + json_routes.len());
+    assert!(paths.contains_key("/api/accounts"));
+    assert_eq!(paths["/api/accounts"]["get"]["operationId"], "account_list");
+    assert_eq!(
+        paths["/api/accounts"]["post"]["operationId"],
+        "account_create"
+    );
+    assert_eq!(
+        paths["/api/accounts/{username}"]["get"]["parameters"][0]["name"],
+        "username"
+    );
     assert!(paths.contains_key("/api/tasks_list"));
     assert!(paths.contains_key("/api/backups_restore"));
     assert!(paths.contains_key("/api/auth/login"));
     assert!(paths.contains_key("/api/health"));
 }
 
+mod accounts;
 mod api;
 mod auth;
 mod media;

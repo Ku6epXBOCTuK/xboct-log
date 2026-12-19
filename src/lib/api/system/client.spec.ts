@@ -11,7 +11,7 @@ import {
 } from "#lib/api/system/client.ts";
 import { watchReachability } from "#lib/client/reachability.ts";
 
-const URL = "http://localhost/api/tasks_list";
+const URL = "http://localhost/api/health";
 const options = { timeoutMs: 20, retryDelaysMs: [1], retryWhen: () => true };
 
 function hanging(signal?: AbortSignal | null): Promise<Response> {
@@ -101,19 +101,42 @@ describe("createTimedFetch", () => {
 
 	it("allows retries only for query operations", () => {
 		expect(canRetry(new Request(URL))).toBe(true);
-		expect(canRetry(new Request("http://localhost/api/tasks_create"))).toBe(
-			false,
-		);
+		expect(
+			canRetry(
+				new Request("http://localhost/api/tasks_create", { method: "POST" }),
+			),
+		).toBe(false);
 		expect(
 			canRetry(new Request(`http://localhost${apiPath("auth/state")}`)),
 		).toBe(true);
 		expect(
-			canRetry(new Request(`http://localhost${apiPath("auth/login")}`)),
+			canRetry(
+				new Request(`http://localhost${apiPath("auth/login")}`, {
+					method: "POST",
+				}),
+			),
 		).toBe(false);
 		expect(
-			canRetry(new Request(`http://localhost${apiPath("auth/logout")}`)),
+			canRetry(
+				new Request(`http://localhost${apiPath("auth/logout")}`, {
+					method: "POST",
+				}),
+			),
 		).toBe(false);
 		expect(canRetry(new Request("http://localhost/api/unknown"))).toBe(false);
+		expect(
+			canRetry(new Request("http://localhost/api/accounts", { method: "GET" })),
+		).toBe(true);
+		expect(
+			canRetry(
+				new Request("http://localhost/api/accounts", { method: "POST" }),
+			),
+		).toBe(false);
+		expect(
+			canRetry(
+				new Request("http://localhost/api/accounts/alice", { method: "GET" }),
+			),
+		).toBe(true);
 	});
 
 	it("does not retry without a policy", async () => {
@@ -144,7 +167,9 @@ describe("createTimedFetch", () => {
 		const events = watch();
 
 		await expect(
-			fetchImpl(new Request("http://localhost/api/tasks_create")),
+			fetchImpl(
+				new Request("http://localhost/api/tasks_create", { method: "POST" }),
+			),
 		).rejects.toMatchObject({ name: "TimeoutError" });
 		expect(base).toHaveBeenCalledTimes(1);
 		expect(events).toEqual([false]);

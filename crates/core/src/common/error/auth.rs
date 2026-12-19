@@ -28,6 +28,8 @@ pub enum AuthError {
     InvalidCredentials,
     #[error("sign in required")]
     SignInRequired,
+    #[error("an interactive session is required")]
+    SessionRequired,
     #[error("current password is incorrect")]
     CurrentPasswordIncorrect,
     #[error("the current session is not active")]
@@ -74,7 +76,8 @@ impl AppErrorDomain for AuthError {
             | Self::HookEndpointDisabled
             | Self::OAuthConsentNotFound
             | Self::OAuthConsentExpired => AppErrorKind::NotFound,
-            Self::SignInRequiresHttps
+            Self::SessionRequired
+            | Self::SignInRequiresHttps
             | Self::CrossOriginCookieAccess
             | Self::InvalidOriginHeader
             | Self::CrossOriginNotAllowed => AppErrorKind::Forbidden,

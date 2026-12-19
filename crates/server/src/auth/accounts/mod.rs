@@ -147,6 +147,31 @@ impl ProjectCatalog for ExistingDatabaseProjects {
     }
 }
 
+mod sealed {
+    pub trait Sealed {}
+}
+
+pub trait AdminAuthority: sealed::Sealed {}
+
+#[derive(Clone, Copy)]
+pub struct OfflineAuthority(());
+
+impl OfflineAuthority {
+    pub(super) fn new() -> Self {
+        Self(())
+    }
+}
+
+impl sealed::Sealed for OfflineAuthority {}
+impl AdminAuthority for OfflineAuthority {}
+impl sealed::Sealed for crate::auth::AdminSession {}
+impl AdminAuthority for crate::auth::AdminSession {}
+
+#[cfg(test)]
+pub(crate) fn test_authority() -> OfflineAuthority {
+    OfflineAuthority::new()
+}
+
 #[derive(Clone)]
 pub struct AccountService {
     auth: Arc<AuthService>,
@@ -158,7 +183,7 @@ impl AccountService {
         Self { auth, projects }
     }
 
-    pub async fn list_accounts(&self) -> Result<Vec<UserAccount>> {
+    pub async fn list_accounts<A: AdminAuthority>(&self, _: &A) -> Result<Vec<UserAccount>> {
         let users: Vec<(UserId, String, String)> =
             sqlx::query_as("SELECT id, username, role FROM users ORDER BY username COLLATE NOCASE")
                 .fetch_all(self.auth.repo().db.pool())
@@ -177,7 +202,11 @@ impl AccountService {
         Ok(accounts)
     }
 
-    pub async fn account(&self, username: &Username) -> Result<AccountDetails> {
+    pub async fn account<A: AdminAuthority>(
+        &self,
+        _: &A,
+        username: &Username,
+    ) -> Result<AccountDetails> {
         let row: Option<(UserId, String, String)> = sqlx::query_as(
             "SELECT id, username, role FROM users WHERE username = ? COLLATE NOCASE",
         )
@@ -259,8 +288,9 @@ impl AccountService {
             .collect())
     }
 
-    pub async fn create_user(
+    pub async fn create_user<A: AdminAuthority>(
         &self,
+        _: &A,
         username: &Username,
         password: Password,
         role: InstanceRole,
@@ -286,7 +316,12 @@ impl AccountService {
         Ok(Actor::new(id, username.to_string()))
     }
 
-    pub async fn set_instance_role(&self, username: &Username, role: InstanceRole) -> Result<()> {
+    pub async fn set_instance_role<A: AdminAuthority>(
+        &self,
+        _: &A,
+        username: &Username,
+        role: InstanceRole,
+    ) -> Result<()> {
         let updated = sqlx::query(
             "UPDATE users SET role = ?
              WHERE username = ? COLLATE NOCASE
@@ -312,8 +347,9 @@ impl AccountService {
         }
     }
 
-    pub async fn grant_project_role(
+    pub async fn grant_project_role<A: AdminAuthority>(
         &self,
+        _: &A,
         username: &Username,
         project_id: &ProjectId,
         role: ProjectRole,
@@ -347,8 +383,9 @@ impl AccountService {
         Ok(())
     }
 
-    pub async fn remove_project_grant(
+    pub async fn remove_project_grant<A: AdminAuthority>(
         &self,
+        _: &A,
         username: &Username,
         project_id: &ProjectId,
     ) -> Result<()> {
@@ -369,8 +406,9 @@ impl AccountService {
         Ok(())
     }
 
-    pub async fn create_user_token(
+    pub async fn create_user_token<A: AdminAuthority>(
         &self,
+        _: &A,
         username: &Username,
         name: &str,
     ) -> Result<IssuedUserToken> {
@@ -402,12 +440,16 @@ impl AccountService {
         })
     }
 
-    pub async fn list_user_tokens(&self, username: &Username) -> Result<Vec<UserToken>> {
+    pub async fn list_user_tokens<A: AdminAuthority>(
+        &self,
+        _: &A,
+        username: &Username,
+    ) -> Result<Vec<UserToken>> {
         let user_id = self.user_id(username).await?;
         self.tokens_for(&user_id).await
     }
 
-    pub async fn revoke_user_token(&self, token_id: &str) -> Result<()> {
+    pub async fn revoke_user_token<A: AdminAuthority>(&self, _: &A, token_id: &str) -> Result<()> {
         let token_id = token_id.trim();
         let result = sqlx::query("DELETE FROM user_tokens WHERE id = ?")
             .bind(token_id)
@@ -419,7 +461,12 @@ impl AccountService {
         Ok(())
     }
 
-    pub async fn reset_password(&self, username: &Username, password: Password) -> Result<()> {
+    pub async fn reset_password<A: AdminAuthority>(
+        &self,
+        _: &A,
+        username: &Username,
+        password: Password,
+    ) -> Result<()> {
         validate_password(&password)?;
         let hash = self.auth.repo().passwords.hash(password).await?;
         let now = now_secs();
@@ -500,15 +547,27 @@ impl AccountService {
         Ok(())
     }
 
-    pub async fn revoke_credentials(&self, username: &Username) -> Result<()> {
+    pub async fn revoke_credentials<A: AdminAuthority>(
+        &self,
+        _: &A,
+        username: &Username,
+    ) -> Result<()> {
         self.revoke_for(username, RevocationPlan::Everything).await
     }
 
-    pub async fn revoke_sessions(&self, username: &Username) -> Result<()> {
+    pub async fn revoke_sessions<A: AdminAuthority>(
+        &self,
+        _: &A,
+        username: &Username,
+    ) -> Result<()> {
         self.revoke_for(username, RevocationPlan::Sessions).await
     }
 
-    pub async fn revoke_tokens_and_oauth(&self, username: &Username) -> Result<()> {
+    pub async fn revoke_tokens_and_oauth<A: AdminAuthority>(
+        &self,
+        _: &A,
+        username: &Username,
+    ) -> Result<()> {
         self.revoke_for(username, RevocationPlan::TokensAndOauth)
             .await
     }
@@ -522,24 +581,37 @@ impl AccountService {
         Ok(())
     }
 
-    pub async fn list_sessions(&self, username: &Username) -> Result<Vec<SessionSummary>> {
+    pub async fn list_sessions<A: AdminAuthority>(
+        &self,
+        _: &A,
+        username: &Username,
+    ) -> Result<Vec<SessionSummary>> {
         let user_id = self.user_id(username).await?;
         self.sessions_for(&user_id).await
     }
 
-    pub async fn revoke_session(&self, id: &SessionId) -> Result<()> {
+    pub async fn revoke_session<A: AdminAuthority>(&self, _: &A, id: &SessionId) -> Result<()> {
         if !delete_session(&self.auth.repo().db, id).await? {
             return Err(AppError::missing(id));
         }
         Ok(())
     }
 
-    pub async fn list_connected_apps(&self, username: &Username) -> Result<Vec<ConnectedApp>> {
+    pub async fn list_connected_apps<A: AdminAuthority>(
+        &self,
+        _: &A,
+        username: &Username,
+    ) -> Result<Vec<ConnectedApp>> {
         let user_id = self.user_id(username).await?;
         crate::oauth::store::list_connected_apps(&self.auth, &user_id).await
     }
 
-    pub async fn revoke_connected_app(&self, username: &Username, client_id: &str) -> Result<()> {
+    pub async fn revoke_connected_app<A: AdminAuthority>(
+        &self,
+        _: &A,
+        username: &Username,
+        client_id: &str,
+    ) -> Result<()> {
         let user_id = self.user_id(username).await?;
         crate::oauth::store::revoke_user_app_by_id(&self.auth, &user_id, client_id).await
     }

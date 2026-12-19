@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use xboct_log_core::{Config, Result};
 
-use super::accounts::{AccountService, ProjectCatalog};
+use super::accounts::{AccountService, OfflineAuthority, ProjectCatalog};
 use super::repository::AuthRepository;
 use super::store::AuthService;
 
@@ -25,6 +25,10 @@ impl AuthRuntime {
 
     pub fn accounts(&self) -> Arc<AccountService> {
         self.accounts.clone()
+    }
+
+    pub fn offline_authority(&self) -> OfflineAuthority {
+        OfflineAuthority::new()
     }
 
     pub async fn close(&self) {

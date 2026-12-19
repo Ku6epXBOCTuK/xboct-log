@@ -1,6 +1,8 @@
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
-use xboct_log_core::{AppErrorKind, ConflictReason};
+use xboct_log_core::{AppErrorKind, ConflictReason, InstanceRole, ProjectId, ProjectRole};
+
+use crate::auth::SessionId;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +49,83 @@ pub struct LoginOutput {
 
 #[derive(Serialize, JsonSchema)]
 pub struct LogoutOutput {
+    pub ok: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateAccountInput {
+    pub username: String,
+    #[schemars(extend("format" = "password"))]
+    pub password: String,
+    pub role: InstanceRole,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct AccountPasswordResetInput {
+    #[schemars(extend("format" = "password"))]
+    pub password: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangePasswordInput {
+    #[schemars(extend("format" = "password"))]
+    pub current_password: String,
+    #[schemars(extend("format" = "password"))]
+    pub new_password: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGrantView {
+    pub project_id: ProjectId,
+    pub role: ProjectRole,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountView {
+    pub username: String,
+    pub role: InstanceRole,
+    pub projects: Vec<ProjectGrantView>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountList {
+    pub accounts: Vec<AccountView>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionView {
+    pub id: SessionId,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserTokenView {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountDetailsView {
+    pub username: String,
+    pub role: InstanceRole,
+    pub projects: Vec<ProjectGrantView>,
+    pub sessions: Vec<SessionView>,
+    pub tokens: Vec<UserTokenView>,
+    pub apps: Vec<OAuthConnectedApp>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct AccountOperationResult {
     pub ok: bool,
 }
 

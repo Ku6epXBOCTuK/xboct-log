@@ -39,11 +39,36 @@ export function isStaleWrite(error: unknown): boolean {
 	);
 }
 
+function matchesRouteTemplate(template: string, pathname: string): boolean {
+	const routeParts = template.split("/");
+	const pathParts = pathname.split("/");
+	return (
+		routeParts.length === pathParts.length &&
+		routeParts.every((part, index) => {
+			const actual = pathParts[index];
+			if (part.startsWith("{") && part.endsWith("}")) {
+				return actual.length > 0;
+			}
+			return part === actual;
+		})
+	);
+}
+
 function routePolicy(request: Request): RoutePolicy | undefined {
 	const pathname = new URL(request.url).pathname;
-	return (ROUTE_POLICY as Readonly<Record<string, RoutePolicy | undefined>>)[
-		pathname
-	];
+	const method = request.method.toUpperCase();
+	const policies = ROUTE_POLICY as Readonly<
+		Record<string, RoutePolicy | undefined>
+	>;
+	const exact = policies[`${method} ${pathname}`];
+	if (exact) return exact;
+	for (const [key, policy] of Object.entries(policies)) {
+		if (!policy) continue;
+		const separator = key.indexOf(" ");
+		if (key.slice(0, separator) !== method) continue;
+		if (matchesRouteTemplate(key.slice(separator + 1), pathname)) return policy;
+	}
+	return undefined;
 }
 
 export function canRetry(request: Request): boolean {

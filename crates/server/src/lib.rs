@@ -7,7 +7,7 @@ use axum::{
     Extension, Json, Router,
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, State},
-    http::{HeaderMap, Request, StatusCode, header},
+    http::{HeaderMap, HeaderValue, Request, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::post,
@@ -71,19 +71,29 @@ pub fn app(state: AppState, hook_enabled: bool) -> Router {
                 auth.clone(),
                 require_api_session,
             ));
+    let sensitive = routes::sensitive_router()
+        .layer(middleware::from_fn_with_state(
+            auth.clone(),
+            require_api_session,
+        ))
+        .layer(middleware::map_response(no_store_response));
     let mcp = routes::mcp_router()
         .layer(Extension(service))
         .layer(middleware::from_fn_with_state(
             mcp_auth,
             require_mcp_session,
         ));
-    let auth_context = routes::auth_context_router(hook_enabled)
-        .layer(middleware::from_fn_with_state(auth, load_auth_context));
+    let public = routes::stateless_router()
+        .merge(
+            routes::auth_context_router(hook_enabled)
+                .layer(middleware::from_fn_with_state(auth, load_auth_context)),
+        )
+        .layer(middleware::map_response(no_store_response));
     Router::new()
-        .merge(routes::stateless_router())
-        .merge(auth_context)
+        .merge(public)
         .merge(oauth::routes::router())
         .merge(protected)
+        .merge(sensitive)
         .merge(mcp)
         .with_state(state)
         .fallback(move |method: axum::http::Method, uri: axum::http::Uri| {
@@ -166,6 +176,13 @@ async fn op_endpoint(
 
 pub(crate) fn ok_response(value: serde_json::Value) -> Response {
     Json(value).into_response()
+}
+
+pub(crate) async fn no_store_response(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+    response
 }
 
 pub(crate) fn error_response(error: &AppError) -> Response {

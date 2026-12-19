@@ -1,3 +1,4 @@
+mod extract;
 mod password;
 mod repository;
 mod runtime;
@@ -19,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use xboct_log_core::{ActivitySource, Actor, MissingEntity, RequestMeta, Result};
 
+pub(crate) use extract::{AdminApi, AdminSession, SessionCaller};
 pub use password::Password;
 pub(crate) use password::validate_password;
 pub use runtime::AuthRuntime;

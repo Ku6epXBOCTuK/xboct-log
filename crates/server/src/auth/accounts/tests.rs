@@ -218,6 +218,7 @@ async fn create_user_stores_an_explicit_role_and_hashes_the_password() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
+            &test_authority(),
             &user("Alice"),
             Password::new("correct horse battery"),
             InstanceRole::Member,
@@ -226,7 +227,7 @@ async fn create_user_stores_an_explicit_role_and_hashes_the_password() {
         .unwrap();
     assert_eq!(actor.name, "Alice");
 
-    let listed = accounts.list_accounts().await.unwrap();
+    let listed = accounts.list_accounts(&test_authority()).await.unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].username, "Alice");
     assert_eq!(listed[0].role, InstanceRole::Member);
@@ -255,6 +256,7 @@ async fn create_user_stores_an_explicit_role_and_hashes_the_password() {
     );
     let error = accounts
         .create_user(
+            &test_authority(),
             &user("ALICE"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -272,6 +274,7 @@ async fn sessions_expose_public_ids_without_secrets() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
+            &test_authority(),
             &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -299,7 +302,10 @@ async fn sessions_expose_public_ids_without_secrets() {
     assert_eq!(stored[0].1, hex_digest(issued.token.as_bytes()));
     assert_ne!(stored[0].1, issued.token);
 
-    let listed = accounts.list_sessions(&user("ALICE")).await.unwrap();
+    let listed = accounts
+        .list_sessions(&test_authority(), &user("ALICE"))
+        .await
+        .unwrap();
     assert_eq!(listed, vec![issued.session.clone()]);
     let value = serde_json::to_value(&listed[0]).unwrap();
     let map = value.as_object().unwrap();
@@ -323,20 +329,26 @@ async fn sessions_expose_public_ids_without_secrets() {
         ApiCredential::MachineToken(_) => panic!("session token resolved as a machine token"),
     }
 
-    accounts.revoke_session(&issued.session.id).await.unwrap();
+    accounts
+        .revoke_session(&test_authority(), &issued.session.id)
+        .await
+        .unwrap();
     assert!(
         accounts
-            .list_sessions(&user("alice"))
+            .list_sessions(&test_authority(), &user("alice"))
             .await
             .unwrap()
             .is_empty()
     );
     let error = accounts
-        .revoke_session(&issued.session.id)
+        .revoke_session(&test_authority(), &issued.session.id)
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
-    let error = accounts.list_sessions(&user("missing")).await.unwrap_err();
+    let error = accounts
+        .list_sessions(&test_authority(), &user("missing"))
+        .await
+        .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
     store.close().await;
 }
@@ -349,6 +361,7 @@ async fn migration_assigns_public_ids_to_existing_sessions() {
     let store = TestStore::open(&path, &config).await;
     let actor = service(&store)
         .create_user(
+            &test_authority(),
             &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -443,7 +456,7 @@ async fn migration_assigns_public_ids_to_existing_sessions() {
     assert_ne!(ids[0], ids[1]);
     assert!(ids.iter().all(|id| id.as_str().len() == TOKEN_BYTES * 2));
     let listed = reopened_accounts
-        .list_sessions(&user("Alicia"))
+        .list_sessions(&test_authority(), &user("Alicia"))
         .await
         .unwrap();
     assert_eq!(listed.len(), 2);
@@ -479,6 +492,7 @@ async fn account_views_never_expose_password_hashes_or_token_secrets() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
+            &test_authority(),
             &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -486,7 +500,7 @@ async fn account_views_never_expose_password_hashes_or_token_secrets() {
         .await
         .unwrap();
     let issued = accounts
-        .create_user_token(&user("alice"), "agent")
+        .create_user_token(&test_authority(), &user("alice"), "agent")
         .await
         .unwrap();
     let secret = issued.token.expose().to_owned();
@@ -502,7 +516,10 @@ async fn account_views_never_expose_password_hashes_or_token_secrets() {
         .await
         .unwrap();
 
-    let details = accounts.account(&user("alice")).await.unwrap();
+    let details = accounts
+        .account(&test_authority(), &user("alice"))
+        .await
+        .unwrap();
     assert_eq!(details.sessions, vec![session.session.clone()]);
     assert_eq!(details.tokens.len(), 1);
     assert_eq!(details.apps.len(), 1);
@@ -524,7 +541,7 @@ async fn account_views_never_expose_password_hashes_or_token_secrets() {
     let debug_session = format!("{session:?}");
     assert!(!debug_session.contains(&session.token));
 
-    let listed = accounts.list_accounts().await.unwrap();
+    let listed = accounts.list_accounts(&test_authority()).await.unwrap();
     let serialized = serde_json::to_string(&listed).unwrap();
     assert!(!serialized.contains("password"));
     assert!(!serialized.contains(&secret));
@@ -537,6 +554,7 @@ async fn reset_password_revokes_every_credential_and_clears_attempts() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
+            &test_authority(),
             &user("Bob"),
             Password::new("first password"),
             InstanceRole::Admin,
@@ -545,7 +563,7 @@ async fn reset_password_revokes_every_credential_and_clears_attempts() {
         .unwrap();
     let session = store.create_session(&actor).await.unwrap().token;
     let issued = accounts
-        .create_user_token(&user("bob"), "agent")
+        .create_user_token(&test_authority(), &user("bob"), "agent")
         .await
         .unwrap();
     insert_oauth_state(&store, &actor.id).await;
@@ -560,7 +578,11 @@ async fn reset_password_revokes_every_credential_and_clears_attempts() {
     .unwrap();
 
     accounts
-        .reset_password(&user("bob"), Password::new("second password"))
+        .reset_password(
+            &test_authority(),
+            &user("bob"),
+            Password::new("second password"),
+        )
         .await
         .unwrap();
 
@@ -580,7 +602,7 @@ async fn reset_password_revokes_every_credential_and_clears_attempts() {
     );
     assert!(
         accounts
-            .list_user_tokens(&user("bob"))
+            .list_user_tokens(&test_authority(), &user("bob"))
             .await
             .unwrap()
             .is_empty()
@@ -608,7 +630,11 @@ async fn reset_password_revokes_every_credential_and_clears_attempts() {
     );
 
     let error = accounts
-        .reset_password(&user("missing"), Password::new("another password"))
+        .reset_password(
+            &test_authority(),
+            &user("missing"),
+            Password::new("another password"),
+        )
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
@@ -621,6 +647,7 @@ async fn revoke_credentials_revokes_everything_and_rolls_back_on_failure() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
+            &test_authority(),
             &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -629,12 +656,15 @@ async fn revoke_credentials_revokes_everything_and_rolls_back_on_failure() {
         .unwrap();
     let session = store.create_session(&actor).await.unwrap().token;
     let issued = accounts
-        .create_user_token(&user("alice"), "agent")
+        .create_user_token(&test_authority(), &user("alice"), "agent")
         .await
         .unwrap();
     insert_oauth_state(&store, &actor.id).await;
 
-    accounts.revoke_credentials(&user("alice")).await.unwrap();
+    accounts
+        .revoke_credentials(&test_authority(), &user("alice"))
+        .await
+        .unwrap();
     assert!(
         store
             .resolve_credential(&session_credential(&session))
@@ -660,7 +690,7 @@ async fn revoke_credentials_revokes_everything_and_rolls_back_on_failure() {
 
     let second = store.create_session(&actor).await.unwrap();
     let second_token = accounts
-        .create_user_token(&user("alice"), "second")
+        .create_user_token(&test_authority(), &user("alice"), "second")
         .await
         .unwrap();
     insert_oauth_state(&store, &actor.id).await;
@@ -671,7 +701,12 @@ async fn revoke_credentials_revokes_everything_and_rolls_back_on_failure() {
     .execute(store.db().pool())
     .await
     .unwrap();
-    assert!(accounts.revoke_credentials(&user("alice")).await.is_err());
+    assert!(
+        accounts
+            .revoke_credentials(&test_authority(), &user("alice"))
+            .await
+            .is_err()
+    );
     assert!(
         store
             .resolve_credential(&session_credential(&second.token))
@@ -681,7 +716,7 @@ async fn revoke_credentials_revokes_everything_and_rolls_back_on_failure() {
     );
     assert_eq!(
         accounts
-            .list_user_tokens(&user("alice"))
+            .list_user_tokens(&test_authority(), &user("alice"))
             .await
             .unwrap()
             .len(),
@@ -708,6 +743,7 @@ async fn sessions_and_tokens_can_be_revoked_by_category() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
+            &test_authority(),
             &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -716,11 +752,14 @@ async fn sessions_and_tokens_can_be_revoked_by_category() {
         .unwrap();
     let session = store.create_session(&actor).await.unwrap().token;
     let issued = accounts
-        .create_user_token(&user("alice"), "agent")
+        .create_user_token(&test_authority(), &user("alice"), "agent")
         .await
         .unwrap();
 
-    accounts.revoke_sessions(&user("alice")).await.unwrap();
+    accounts
+        .revoke_sessions(&test_authority(), &user("alice"))
+        .await
+        .unwrap();
     assert!(
         store
             .resolve_credential(&session_credential(&session))
@@ -738,7 +777,7 @@ async fn sessions_and_tokens_can_be_revoked_by_category() {
 
     let session = store.create_session(&actor).await.unwrap().token;
     accounts
-        .revoke_tokens_and_oauth(&user("alice"))
+        .revoke_tokens_and_oauth(&test_authority(), &user("alice"))
         .await
         .unwrap();
     assert!(
@@ -764,6 +803,7 @@ async fn change_own_password_checks_current_password_and_keeps_only_current_sess
     let accounts = service(&store);
     let actor = accounts
         .create_user(
+            &test_authority(),
             &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -773,7 +813,7 @@ async fn change_own_password_checks_current_password_and_keeps_only_current_sess
     let current = store.create_session(&actor).await.unwrap();
     let other = store.create_session(&actor).await.unwrap();
     let issued = accounts
-        .create_user_token(&user("alice"), "agent")
+        .create_user_token(&test_authority(), &user("alice"), "agent")
         .await
         .unwrap();
     insert_oauth_state(&store, &actor.id).await;
@@ -806,7 +846,7 @@ async fn change_own_password_checks_current_password_and_keeps_only_current_sess
     );
     assert_eq!(
         accounts
-            .list_user_tokens(&user("alice"))
+            .list_user_tokens(&test_authority(), &user("alice"))
             .await
             .unwrap()
             .len(),
@@ -874,6 +914,7 @@ async fn change_own_password_rejects_an_inactive_session_without_changing_the_pa
     let accounts = service(&store);
     let actor = accounts
         .create_user(
+            &test_authority(),
             &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -882,7 +923,10 @@ async fn change_own_password_rejects_an_inactive_session_without_changing_the_pa
         .unwrap();
     let issued = store.create_session(&actor).await.unwrap();
     let active = session_for(&store, &issued.token).await;
-    accounts.revoke_session(&issued.session.id).await.unwrap();
+    accounts
+        .revoke_session(&test_authority(), &issued.session.id)
+        .await
+        .unwrap();
 
     let error = accounts
         .change_own_password(
@@ -909,6 +953,7 @@ async fn machine_tokens_are_hashed_named_listed_and_revoked() {
     let accounts = service(&store);
     let actor = accounts
         .create_user(
+            &test_authority(),
             &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -916,13 +961,16 @@ async fn machine_tokens_are_hashed_named_listed_and_revoked() {
         .await
         .unwrap();
     let issued = accounts
-        .create_user_token(&user("ALICE"), "  CI agent  ")
+        .create_user_token(&test_authority(), &user("ALICE"), "  CI agent  ")
         .await
         .unwrap();
     assert!(issued.token.expose().starts_with("xbl_pat_"));
     assert_eq!(issued.name, "CI agent");
     assert_eq!(
-        accounts.list_user_tokens(&user("alice")).await.unwrap(),
+        accounts
+            .list_user_tokens(&test_authority(), &user("alice"))
+            .await
+            .unwrap(),
         vec![UserToken {
             id: issued.id.clone(),
             name: "CI agent".to_owned(),
@@ -945,24 +993,27 @@ async fn machine_tokens_are_hashed_named_listed_and_revoked() {
     assert_eq!(resolved.principal().actor(), &actor);
 
     let conflict = accounts
-        .create_user_token(&user("alice"), "CI agent")
+        .create_user_token(&test_authority(), &user("alice"), "CI agent")
         .await
         .unwrap_err();
     assert_eq!(conflict.kind(), AppErrorKind::Conflict);
 
     let second = accounts
-        .create_user_token(&user("alice"), "laptop")
+        .create_user_token(&test_authority(), &user("alice"), "laptop")
         .await
         .unwrap();
     assert_eq!(
         accounts
-            .list_user_tokens(&user("alice"))
+            .list_user_tokens(&test_authority(), &user("alice"))
             .await
             .unwrap()
             .len(),
         2
     );
-    accounts.revoke_user_token(&second.id).await.unwrap();
+    accounts
+        .revoke_user_token(&test_authority(), &second.id)
+        .await
+        .unwrap();
     assert!(
         store
             .resolve_credential(&machine_credential(second.token.expose()))
@@ -977,10 +1028,13 @@ async fn machine_tokens_are_hashed_named_listed_and_revoked() {
             .unwrap()
             .is_some()
     );
-    let error = accounts.revoke_user_token(&second.id).await.unwrap_err();
+    let error = accounts
+        .revoke_user_token(&test_authority(), &second.id)
+        .await
+        .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
     let error = accounts
-        .create_user_token(&user("missing"), "CI")
+        .create_user_token(&test_authority(), &user("missing"), "CI")
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
@@ -993,6 +1047,7 @@ async fn roles_and_grants_are_managed_through_the_account_service() {
     let accounts = service(&store);
     let root = accounts
         .create_user(
+            &test_authority(),
             &user("root"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -1000,12 +1055,13 @@ async fn roles_and_grants_are_managed_through_the_account_service() {
         .await
         .unwrap();
     let error = accounts
-        .set_instance_role(&user("root"), InstanceRole::Member)
+        .set_instance_role(&test_authority(), &user("root"), InstanceRole::Member)
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::Conflict);
     accounts
         .create_user(
+            &test_authority(),
             &user("second"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -1013,12 +1069,12 @@ async fn roles_and_grants_are_managed_through_the_account_service() {
         .await
         .unwrap();
     accounts
-        .set_instance_role(&user("root"), InstanceRole::Member)
+        .set_instance_role(&test_authority(), &user("root"), InstanceRole::Member)
         .await
         .unwrap();
     assert_eq!(store.admin_count().await.unwrap(), 1);
     let error = accounts
-        .set_instance_role(&user("missing"), InstanceRole::Member)
+        .set_instance_role(&test_authority(), &user("missing"), InstanceRole::Member)
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
@@ -1031,7 +1087,10 @@ async fn roles_and_grants_are_managed_through_the_account_service() {
         .put_project_grant(&user("root"), &project("PROJ"), ProjectRole::Write)
         .await
         .unwrap();
-    let account = accounts.account(&user("root")).await.unwrap();
+    let account = accounts
+        .account(&test_authority(), &user("root"))
+        .await
+        .unwrap();
     assert_eq!(
         account.projects,
         vec![UserProjectGrant {
@@ -1040,17 +1099,17 @@ async fn roles_and_grants_are_managed_through_the_account_service() {
         }]
     );
     let error = accounts
-        .remove_project_grant(&user("root"), &project("missing"))
+        .remove_project_grant(&test_authority(), &user("root"), &project("missing"))
         .await
         .unwrap_err();
     assert_eq!(error.kind(), AppErrorKind::NotFound);
     accounts
-        .remove_project_grant(&user("root"), &project("PROJ"))
+        .remove_project_grant(&test_authority(), &user("root"), &project("PROJ"))
         .await
         .unwrap();
     assert!(
         accounts
-            .account(&user("root"))
+            .account(&test_authority(), &user("root"))
             .await
             .unwrap()
             .projects
@@ -1058,7 +1117,7 @@ async fn roles_and_grants_are_managed_through_the_account_service() {
     );
     assert_eq!(
         accounts
-            .account(&user(root.id.as_str()))
+            .account(&test_authority(), &user(root.id.as_str()))
             .await
             .unwrap_err()
             .kind(),
@@ -1080,6 +1139,7 @@ async fn changes_made_by_another_store_are_visible_immediately() {
 
     let actor = external_accounts
         .create_user(
+            &test_authority(),
             &user("alice"),
             Password::new("correct horse battery"),
             InstanceRole::Admin,
@@ -1116,7 +1176,7 @@ async fn changes_made_by_another_store_are_visible_immediately() {
     );
 
     external_accounts
-        .remove_project_grant(&user("alice"), &project("PROJ"))
+        .remove_project_grant(&test_authority(), &user("alice"), &project("PROJ"))
         .await
         .unwrap();
     let credential = primary
@@ -1127,7 +1187,11 @@ async fn changes_made_by_another_store_are_visible_immediately() {
     assert!(credential.principal().projects().is_empty());
 
     external_accounts
-        .reset_password(&user("alice"), Password::new("another correct horse"))
+        .reset_password(
+            &test_authority(),
+            &user("alice"),
+            Password::new("another correct horse"),
+        )
         .await
         .unwrap();
     assert!(
@@ -1139,7 +1203,7 @@ async fn changes_made_by_another_store_are_visible_immediately() {
     );
     assert_eq!(
         primary_accounts
-            .account(&user("alice"))
+            .account(&test_authority(), &user("alice"))
             .await
             .unwrap()
             .sessions

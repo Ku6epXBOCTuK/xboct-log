@@ -3,7 +3,7 @@ use std::io::{self, IsTerminal, stdin};
 use std::sync::Arc;
 
 use xboct_log_core::{AppError, Config, DataDir, InstanceRole, ProjectId};
-use xboct_log_server::accounts::{AccountService, ExistingDatabaseProjects};
+use xboct_log_server::accounts::{AccountService, ExistingDatabaseProjects, OfflineAuthority};
 use xboct_log_server::auth::{AuthRuntime, Password, Username};
 
 use crate::args::{AppCommand, TokenCommand, User, UserCommand};
@@ -39,17 +39,22 @@ pub async fn run(options: User) -> Result<(), String> {
         .await
         .map_err(|error| error.to_string())?;
     let accounts = runtime.accounts();
-    let result = execute(options.action, &accounts)
+    let authority = runtime.offline_authority();
+    let result = execute(options.action, &accounts, &authority)
         .await
         .map_err(|error| error.to_string());
     runtime.close().await;
     result
 }
 
-async fn execute(action: UserCommand, accounts: &AccountService) -> Result<(), UserError> {
+async fn execute(
+    action: UserCommand,
+    accounts: &AccountService,
+    authority: &OfflineAuthority,
+) -> Result<(), UserError> {
     match action {
         UserCommand::List => {
-            for account in accounts.list_accounts().await? {
+            for account in accounts.list_accounts(authority).await? {
                 let grants = account
                     .projects
                     .iter()
@@ -72,14 +77,18 @@ async fn execute(action: UserCommand, accounts: &AccountService) -> Result<(), U
                 InstanceRole::Member
             };
             let password = Password::new(read_password()?);
-            let actor = accounts.create_user(&username, password, role).await?;
+            let actor = accounts
+                .create_user(authority, &username, password, role)
+                .await?;
             println!("created {} as {role}", actor.name);
             Ok(())
         }
         UserCommand::Reset { username } => {
             let username = Username::parse(&username)?;
             let password = Password::new(read_password()?);
-            accounts.reset_password(&username, password).await?;
+            accounts
+                .reset_password(authority, &username, password)
+                .await?;
             println!("password reset for {username}; sessions and sign-in attempts cleared");
             Ok(())
         }
@@ -91,7 +100,7 @@ async fn execute(action: UserCommand, accounts: &AccountService) -> Result<(), U
             let username = Username::parse(&username)?;
             let project_id = ProjectId::new(project_id);
             accounts
-                .grant_project_role(&username, &project_id, role)
+                .grant_project_role(authority, &username, &project_id, role)
                 .await?;
             println!("granted {username} {role} on {project_id}");
             Ok(())
@@ -103,25 +112,27 @@ async fn execute(action: UserCommand, accounts: &AccountService) -> Result<(), U
             let username = Username::parse(&username)?;
             let project_id = ProjectId::new(project_id);
             accounts
-                .remove_project_grant(&username, &project_id)
+                .remove_project_grant(authority, &username, &project_id)
                 .await?;
             println!("revoked {username} on {project_id}");
             Ok(())
         }
         UserCommand::Promote { username } => {
             let username = Username::parse(&username)?;
-            set_instance_role(accounts, &username, InstanceRole::Admin).await?;
+            set_instance_role(accounts, authority, &username, InstanceRole::Admin).await?;
             Ok(())
         }
         UserCommand::Demote { username } => {
             let username = Username::parse(&username)?;
-            set_instance_role(accounts, &username, InstanceRole::Member).await?;
+            set_instance_role(accounts, authority, &username, InstanceRole::Member).await?;
             Ok(())
         }
         UserCommand::Token { action } => match action {
             TokenCommand::Create { username, name } => {
                 let username = Username::parse(&username)?;
-                let issued = accounts.create_user_token(&username, &name).await?;
+                let issued = accounts
+                    .create_user_token(authority, &username, &name)
+                    .await?;
                 println!("created token {} named {}", issued.id, issued.name);
                 println!("{}", issued.token.expose());
                 println!("store the token now; it will not be shown again");
@@ -129,13 +140,13 @@ async fn execute(action: UserCommand, accounts: &AccountService) -> Result<(), U
             }
             TokenCommand::List { username } => {
                 let username = Username::parse(&username)?;
-                for token in accounts.list_user_tokens(&username).await? {
+                for token in accounts.list_user_tokens(authority, &username).await? {
                     println!("{} {} {}", token.id, token.name, token.created_at);
                 }
                 Ok(())
             }
             TokenCommand::Revoke { token_id } => {
-                accounts.revoke_user_token(&token_id).await?;
+                accounts.revoke_user_token(authority, &token_id).await?;
                 println!("revoked token {token_id}");
                 Ok(())
             }
@@ -143,7 +154,7 @@ async fn execute(action: UserCommand, accounts: &AccountService) -> Result<(), U
         UserCommand::App { action } => match action {
             AppCommand::List { username } => {
                 let username = Username::parse(&username)?;
-                for app in accounts.list_connected_apps(&username).await? {
+                for app in accounts.list_connected_apps(authority, &username).await? {
                     println!(
                         "{} {} {} {} {}",
                         app.client_id,
@@ -160,7 +171,9 @@ async fn execute(action: UserCommand, accounts: &AccountService) -> Result<(), U
                 client_id,
             } => {
                 let username = Username::parse(&username)?;
-                accounts.revoke_connected_app(&username, &client_id).await?;
+                accounts
+                    .revoke_connected_app(authority, &username, &client_id)
+                    .await?;
                 println!("disconnected {client_id} from {username}");
                 Ok(())
             }
@@ -170,10 +183,13 @@ async fn execute(action: UserCommand, accounts: &AccountService) -> Result<(), U
 
 async fn set_instance_role(
     accounts: &AccountService,
+    authority: &OfflineAuthority,
     username: &Username,
     role: InstanceRole,
 ) -> Result<(), AppError> {
-    accounts.set_instance_role(username, role).await?;
+    accounts
+        .set_instance_role(authority, username, role)
+        .await?;
     println!("{username} is now {role}");
     Ok(())
 }

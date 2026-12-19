@@ -7,7 +7,7 @@ use xboct_log_core::{Config, DataDir, Db, InstanceRole, ProjectId};
 use xboct_log_test_support::scratch_dir;
 
 use super::*;
-use crate::accounts::{AccountService, ProjectCatalog};
+use crate::accounts::{AccountService, ProjectCatalog, test_authority};
 
 struct TestStore {
     auth: Arc<AuthService>,
@@ -98,7 +98,7 @@ async fn create_user(
     let username = Username::parse(username).unwrap();
     store
         .accounts()
-        .create_user(&username, Password::new(password), role)
+        .create_user(&test_authority(), &username, Password::new(password), role)
         .await
         .unwrap()
 }
@@ -161,6 +161,7 @@ async fn throttles_a_user_and_clears_attempts_on_reset() {
 
     accounts
         .reset_password(
+            &test_authority(),
             &Username::parse("carol").unwrap(),
             Password::new("another long password"),
         )

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::accounts::test_authority;
 use crate::auth::Password;
 use crate::oauth::{ClientMetadata, ClientMetadataResolver, OAuthRuntime, PublicOrigin};
 use async_trait::async_trait;
@@ -27,6 +28,7 @@ async fn app_with_user(name: &str) -> TestApp {
     app.state
         .accounts
         .create_user(
+            &test_authority(),
             &crate::auth::Username::parse(name).unwrap(),
             Password::new(PASSWORD),
             InstanceRole::Admin,
@@ -304,7 +306,11 @@ async fn authorization_code_flow_grants_scoped_mcp_access_and_can_be_revoked() {
         &app.router,
         Method::POST,
         "/api/auth/oauth_consent",
-        &[("content-type", "application/json"), ("cookie", &cookie)],
+        &[
+            ("content-type", "application/json"),
+            ("cookie", &cookie),
+            ("origin", ORIGIN),
+        ],
         &json!({ "requestId": request_id }).to_string(),
     )
     .await;
@@ -396,7 +402,11 @@ async fn authorization_code_flow_grants_scoped_mcp_access_and_can_be_revoked() {
         &app.router,
         Method::POST,
         "/api/auth/oauth_grants",
-        &[("content-type", "application/json"), ("cookie", &cookie)],
+        &[
+            ("content-type", "application/json"),
+            ("cookie", &cookie),
+            ("origin", ORIGIN),
+        ],
         "",
     )
     .await;
@@ -500,6 +510,7 @@ async fn refresh_rotation_detects_reuse_and_password_reset_revokes_tokens() {
     app.state
         .accounts
         .reset_password(
+            &test_authority(),
             &crate::auth::Username::parse("alice").unwrap(),
             Password::new("a new password"),
         )
@@ -558,7 +569,11 @@ async fn client_metadata_document_identifies_the_client() {
         &router,
         Method::POST,
         "/api/auth/oauth_consent",
-        &[("content-type", "application/json"), ("cookie", &cookie)],
+        &[
+            ("content-type", "application/json"),
+            ("cookie", &cookie),
+            ("origin", ORIGIN),
+        ],
         &json!({ "requestId": request_id }).to_string(),
     )
     .await;

@@ -3,11 +3,12 @@ use axum::{
     body::{Body, Bytes, to_bytes},
     extract::{Path, State},
     http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode, header},
+    middleware,
     response::{
         IntoResponse, Response,
         sse::{Event, Sse},
     },
-    routing::{any, get, post},
+    routing::{any, delete, get, post, put},
 };
 use chrono::Local;
 use schemars::JsonSchema;
@@ -21,13 +22,17 @@ use xboct_log_core::{
 use xboct_log_core::{AuthError, SourceOperation, UnexpectedError};
 use xboct_log_ops::{operation_schema, schema_of};
 
+use crate::accounts::{AccountDetails, UserAccount};
 use crate::auth::{
-    AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt, Password, parse_credential,
+    AdminApi, AdminSession, AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt,
+    Password, SessionCaller, Username, parse_credential,
 };
 use crate::contract::{
-    AuthState, Health, LoginInput, LoginOutput, LogoutOutput, OAuthConsent,
-    OAuthConsentDecisionInput, OAuthConsentInput, OAuthConsentResult, OAuthGrantRevokeInput,
-    OAuthGrants, OAuthRevokeGrantResult, Session, SessionSlot,
+    AccountDetailsView, AccountList, AccountOperationResult, AccountPasswordResetInput,
+    AccountView, AuthState, ChangePasswordInput, CreateAccountInput, Health, LoginInput,
+    LoginOutput, LogoutOutput, OAuthConsent, OAuthConsentDecisionInput, OAuthConsentInput,
+    OAuthConsentResult, OAuthGrantRevokeInput, OAuthGrants, OAuthRevokeGrantResult,
+    ProjectGrantView, Session, SessionSlot, SessionView, UserTokenView,
 };
 use crate::request::RequestInfo;
 use crate::{AppState, McpService, error_response, ok_response, parse_body, request_ctx};
@@ -42,6 +47,8 @@ pub(crate) enum RouteAccess {
 pub(crate) enum RouteMethod {
     Get,
     Post,
+    Put,
+    Delete,
     Any,
 }
 
@@ -50,6 +57,8 @@ impl RouteMethod {
         match self {
             Self::Get => Some("get"),
             Self::Post => Some("post"),
+            Self::Put => Some("put"),
+            Self::Delete => Some("delete"),
             Self::Any => None,
         }
     }
@@ -281,6 +290,155 @@ pub(crate) const ROUTES: &[Route] = &[
         }),
     },
     Route {
+        method: RouteMethod::Get,
+        path: "/api/accounts",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "account_list",
+            summary: "List accounts of the instance",
+            kind: RetryKind::Query,
+            request: None,
+            response: schema::<AccountList>,
+            errors: &[
+                (401, "Sign in is required"),
+                (403, "Administrator access is required"),
+                (404, "Authentication is disabled"),
+                (500, "The operation failed"),
+            ],
+        }),
+    },
+    Route {
+        method: RouteMethod::Get,
+        path: "/api/accounts/{username}",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "account_get",
+            summary: "Describe an account and its credentials",
+            kind: RetryKind::Query,
+            request: None,
+            response: schema::<AccountDetailsView>,
+            errors: &[
+                (401, "Sign in is required"),
+                (403, "Administrator access is required"),
+                (
+                    404,
+                    "The account does not exist or authentication is disabled",
+                ),
+                (500, "The operation failed"),
+            ],
+        }),
+    },
+    Route {
+        method: RouteMethod::Post,
+        path: "/api/accounts",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "account_create",
+            summary: "Create an account",
+            kind: RetryKind::Command,
+            request: Some(schema::<CreateAccountInput>),
+            response: schema::<AccountView>,
+            errors: &[
+                (400, "The input is not valid"),
+                (401, "Sign in is required"),
+                (403, "Administrator access is required"),
+                (404, "Authentication is disabled"),
+                (409, "The account already exists"),
+                (500, "The operation failed"),
+            ],
+        }),
+    },
+    Route {
+        method: RouteMethod::Post,
+        path: "/api/accounts/{username}/password-reset",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "account_password_reset",
+            summary: "Set a new password and revoke every credential of an account",
+            kind: RetryKind::Command,
+            request: Some(schema::<AccountPasswordResetInput>),
+            response: schema::<AccountOperationResult>,
+            errors: &[
+                (400, "The input is not valid"),
+                (401, "Sign in is required"),
+                (403, "Administrator access is required"),
+                (
+                    404,
+                    "The account does not exist or authentication is disabled",
+                ),
+                (500, "The operation failed"),
+            ],
+        }),
+    },
+    Route {
+        method: RouteMethod::Delete,
+        path: "/api/accounts/{username}/sessions",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "account_revoke_sessions",
+            summary: "Revoke every session of an account",
+            kind: RetryKind::Command,
+            request: None,
+            response: schema::<AccountOperationResult>,
+            errors: &[
+                (401, "Sign in is required"),
+                (403, "Administrator access is required"),
+                (
+                    404,
+                    "The account does not exist or authentication is disabled",
+                ),
+                (500, "The operation failed"),
+            ],
+        }),
+    },
+    Route {
+        method: RouteMethod::Delete,
+        path: "/api/accounts/{username}/tokens-and-oauth-grants",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "account_revoke_tokens_and_oauth",
+            summary: "Revoke machine tokens and OAuth grants of an account",
+            kind: RetryKind::Command,
+            request: None,
+            response: schema::<AccountOperationResult>,
+            errors: &[
+                (401, "Sign in is required"),
+                (403, "Administrator access is required"),
+                (
+                    404,
+                    "The account does not exist or authentication is disabled",
+                ),
+                (500, "The operation failed"),
+            ],
+        }),
+    },
+    Route {
+        method: RouteMethod::Put,
+        path: "/api/auth/password",
+        access: RouteAccess::Session,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "auth_change_password",
+            summary: "Change the current password and revoke other credentials",
+            kind: RetryKind::Command,
+            request: Some(schema::<ChangePasswordInput>),
+            response: schema::<AccountOperationResult>,
+            errors: &[
+                (400, "The input is not valid"),
+                (
+                    401,
+                    "Sign in is required or the current password is incorrect",
+                ),
+                (
+                    403,
+                    "An interactive session is required or the origin is not allowed",
+                ),
+                (404, "Authentication is disabled"),
+                (409, "The password was changed concurrently"),
+                (500, "The operation failed"),
+            ],
+        }),
+    },
+    Route {
         method: RouteMethod::Any,
         path: "/mcp",
         access: RouteAccess::Session,
@@ -318,6 +476,25 @@ pub(crate) fn protected_router() -> Router<AppState> {
         .route("/api/backup", post(backup))
         .route("/media/{id}", get(media))
         .route("/deleted/media/{id}", get(deleted_media))
+}
+
+pub(crate) fn sensitive_router() -> Router<AppState> {
+    Router::new()
+        .route("/api/accounts", get(account_list).post(account_create))
+        .route("/api/accounts/{username}", get(account_details))
+        .route(
+            "/api/accounts/{username}/password-reset",
+            post(account_password_reset),
+        )
+        .route(
+            "/api/accounts/{username}/sessions",
+            delete(account_revoke_sessions),
+        )
+        .route(
+            "/api/accounts/{username}/tokens-and-oauth-grants",
+            delete(account_revoke_tokens_and_oauth),
+        )
+        .route("/api/auth/password", put(change_own_password))
         .route(
             "/api/auth/oauth_consent",
             post(crate::oauth::routes::consent),
@@ -331,6 +508,7 @@ pub(crate) fn protected_router() -> Router<AppState> {
             "/api/auth/oauth_grants_revoke",
             post(crate::oauth::routes::revoke_grants),
         )
+        .layer(middleware::map_response(crate::no_store_response))
 }
 
 pub(crate) fn mcp_router() -> Router<AppState> {
@@ -480,6 +658,213 @@ fn throttled_response(retry_after_secs: i64) -> Response {
     response
 }
 
+fn account_view(account: UserAccount) -> AccountView {
+    AccountView {
+        username: account.username,
+        role: account.role,
+        projects: account
+            .projects
+            .into_iter()
+            .map(|grant| ProjectGrantView {
+                project_id: grant.project_id,
+                role: grant.role,
+            })
+            .collect(),
+    }
+}
+
+fn account_details_view(account: AccountDetails) -> AccountDetailsView {
+    AccountDetailsView {
+        username: account.username,
+        role: account.role,
+        projects: account
+            .projects
+            .into_iter()
+            .map(|grant| ProjectGrantView {
+                project_id: grant.project_id,
+                role: grant.role,
+            })
+            .collect(),
+        sessions: account
+            .sessions
+            .into_iter()
+            .map(|session| SessionView {
+                id: session.id,
+                created_at: session.created_at,
+                expires_at: session.expires_at,
+            })
+            .collect(),
+        tokens: account
+            .tokens
+            .into_iter()
+            .map(|token| UserTokenView {
+                id: token.id,
+                name: token.name,
+                created_at: token.created_at,
+            })
+            .collect(),
+        apps: account
+            .apps
+            .into_iter()
+            .map(|app| crate::contract::OAuthConnectedApp {
+                client_id: app.client_id,
+                client_name: app.client_name,
+                authorizations: app.authorizations,
+                connected_at: app.connected_at,
+                last_used_at: app.last_used_at,
+            })
+            .collect(),
+    }
+}
+
+fn account_ok() -> Response {
+    Json(AccountOperationResult { ok: true }).into_response()
+}
+
+async fn account_list(State(state): State<AppState>, admin: AdminSession) -> Response {
+    match state.accounts.list_accounts(&admin).await {
+        Ok(accounts) => Json(AccountList {
+            accounts: accounts.into_iter().map(account_view).collect(),
+        })
+        .into_response(),
+        Err(error) => error_response(&error),
+    }
+}
+
+async fn account_details(
+    State(state): State<AppState>,
+    admin: AdminSession,
+    Path(username): Path<String>,
+) -> Response {
+    let username = match Username::parse(&username) {
+        Ok(username) => username,
+        Err(error) => return error_response(&error),
+    };
+    match state.accounts.account(&admin, &username).await {
+        Ok(account) => Json(account_details_view(account)).into_response(),
+        Err(error) => error_response(&error),
+    }
+}
+
+async fn account_create(
+    State(state): State<AppState>,
+    admin: AdminSession,
+    body: Bytes,
+) -> Response {
+    let input: CreateAccountInput = match parse_body(&body) {
+        Ok(input) => input,
+        Err(error) => return error_response(&error),
+    };
+    let username = match Username::parse(&input.username) {
+        Ok(username) => username,
+        Err(error) => return error_response(&error),
+    };
+    match state
+        .accounts
+        .create_user(&admin, &username, Password::new(input.password), input.role)
+        .await
+    {
+        Ok(_) => match state.accounts.account(&admin, &username).await {
+            Ok(account) => Json(AccountView {
+                username: account.username,
+                role: account.role,
+                projects: account
+                    .projects
+                    .into_iter()
+                    .map(|grant| ProjectGrantView {
+                        project_id: grant.project_id,
+                        role: grant.role,
+                    })
+                    .collect(),
+            })
+            .into_response(),
+            Err(error) => error_response(&error),
+        },
+        Err(error) => error_response(&error),
+    }
+}
+
+async fn account_password_reset(
+    State(state): State<AppState>,
+    admin: AdminSession,
+    Path(username): Path<String>,
+    body: Bytes,
+) -> Response {
+    let username = match Username::parse(&username) {
+        Ok(username) => username,
+        Err(error) => return error_response(&error),
+    };
+    let input: AccountPasswordResetInput = match parse_body(&body) {
+        Ok(input) => input,
+        Err(error) => return error_response(&error),
+    };
+    match state
+        .accounts
+        .reset_password(&admin, &username, Password::new(input.password))
+        .await
+    {
+        Ok(()) => account_ok(),
+        Err(error) => error_response(&error),
+    }
+}
+
+async fn account_revoke_sessions(
+    State(state): State<AppState>,
+    admin: AdminSession,
+    Path(username): Path<String>,
+) -> Response {
+    let username = match Username::parse(&username) {
+        Ok(username) => username,
+        Err(error) => return error_response(&error),
+    };
+    match state.accounts.revoke_sessions(&admin, &username).await {
+        Ok(()) => account_ok(),
+        Err(error) => error_response(&error),
+    }
+}
+
+async fn account_revoke_tokens_and_oauth(
+    State(state): State<AppState>,
+    admin: AdminSession,
+    Path(username): Path<String>,
+) -> Response {
+    let username = match Username::parse(&username) {
+        Ok(username) => username,
+        Err(error) => return error_response(&error),
+    };
+    match state
+        .accounts
+        .revoke_tokens_and_oauth(&admin, &username)
+        .await
+    {
+        Ok(()) => account_ok(),
+        Err(error) => error_response(&error),
+    }
+}
+
+async fn change_own_password(
+    State(state): State<AppState>,
+    caller: SessionCaller,
+    body: Bytes,
+) -> Response {
+    let input: ChangePasswordInput = match parse_body(&body) {
+        Ok(input) => input,
+        Err(error) => return error_response(&error),
+    };
+    match state
+        .accounts
+        .change_own_password(
+            caller.session(),
+            Password::new(input.current_password),
+            Password::new(input.new_password),
+        )
+        .await
+    {
+        Ok(()) => account_ok(),
+        Err(error) => error_response(&error),
+    }
+}
+
 async fn health(State(state): State<AppState>) -> Response {
     (
         [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
@@ -594,17 +979,7 @@ struct BackupFailed {
     error: String,
 }
 
-async fn backup(
-    State(state): State<AppState>,
-    Extension(auth): Extension<AuthContext>,
-) -> Response {
-    let access = match auth.access() {
-        Ok(access) => access,
-        Err(error) => return error_response(&error),
-    };
-    if let Err(error) = access.require_admin() {
-        return error_response(&error);
-    }
+async fn backup(State(state): State<AppState>, _admin: AdminApi) -> Response {
     let backup_dir = state.config.data.backups();
     let saved = run_backup(
         &state.db,

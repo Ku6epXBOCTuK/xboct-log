@@ -97,7 +97,29 @@ pub fn document() -> Value {
             operation.insert("security".to_owned(), json!([]));
         }
         operation.insert("x-xboct-kind".to_owned(), json!(api.kind.as_str()));
-        let mut path_item = Map::new();
+        let parameters: Vec<Value> = route
+            .path
+            .split('/')
+            .filter_map(|segment| segment.strip_prefix('{')?.strip_suffix('}'))
+            .map(|name| {
+                json!({
+                    "name": name,
+                    "in": "path",
+                    "required": true,
+                    "schema": {"type": "string"},
+                })
+            })
+            .collect();
+        if !parameters.is_empty() {
+            operation.insert("parameters".to_owned(), json!(parameters));
+        }
+        let mut path_item = paths
+            .remove(route.path)
+            .and_then(|value| match value {
+                Value::Object(map) => Some(map),
+                _ => None,
+            })
+            .unwrap_or_default();
         path_item.insert(method.to_owned(), Value::Object(operation));
         paths.insert(route.path.to_owned(), Value::Object(path_item));
     }
@@ -176,11 +198,12 @@ mod tests {
         let document = document();
         let paths = document["paths"].as_object().unwrap();
         let operation_paths = metadata().iter().filter(|info| !info.webhook).count();
-        let json_routes = routes::ROUTES
+        let json_routes: BTreeSet<&str> = routes::ROUTES
             .iter()
             .filter(|route| matches!(route.transport, Transport::Json(_)))
-            .count();
-        assert_eq!(paths.len(), operation_paths + json_routes);
+            .map(|route| route.path)
+            .collect();
+        assert_eq!(paths.len(), operation_paths + json_routes.len());
         for info in metadata() {
             let kind = if info.kind == Kind::Query {
                 "query"
@@ -251,6 +274,22 @@ mod tests {
             let method = route.method.openapi().unwrap();
             let operation = &document["paths"][route.path][method];
             assert_eq!(operation["operationId"], api.operation_id);
+            let parameters: Vec<&str> = route
+                .path
+                .split('/')
+                .filter_map(|part| part.strip_prefix('{')?.strip_suffix('}'))
+                .collect();
+            if parameters.is_empty() {
+                assert!(operation.get("parameters").is_none(), "{}", route.path);
+            } else {
+                let described = operation["parameters"].as_array().unwrap();
+                assert_eq!(described.len(), parameters.len(), "{}", route.path);
+                for (parameter, name) in described.iter().zip(parameters) {
+                    assert_eq!(parameter["name"], name);
+                    assert_eq!(parameter["in"], "path");
+                    assert_eq!(parameter["required"], true);
+                }
+            }
             assert_eq!(operation["x-xboct-kind"], api.kind.as_str());
             if route.access == RouteAccess::Public {
                 assert_eq!(operation["security"], json!([]), "{}", route.path);
