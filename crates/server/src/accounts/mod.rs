@@ -7,7 +7,7 @@ use serde::Serialize;
 use sqlx::SqliteConnection;
 use xboct_log_core::{
     Actor, AppError, Db, InstanceRole, MissingEntity, ProjectId, ProjectRole, Result,
-    SqliteWriteResult, project_exists,
+    SqliteWriteResult, UserId, project_exists,
 };
 
 use crate::auth::{
@@ -22,15 +22,15 @@ const USERNAME_MAX_LENGTH: usize = 128;
 const TOKEN_NAME_MAX_LENGTH: usize = 128;
 const TOKEN_BYTES: usize = 32;
 
-struct UserRef<'a>(&'a str);
+struct UsernameRef<'a>(&'a str);
 
-impl fmt::Display for UserRef<'_> {
+impl fmt::Display for UsernameRef<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.0)
     }
 }
 
-impl MissingEntity for UserRef<'_> {
+impl MissingEntity for UsernameRef<'_> {
     const ENTITY: &'static str = "user";
 }
 
@@ -132,7 +132,7 @@ impl AccountService {
     }
 
     pub async fn list_accounts(&self) -> Result<Vec<UserAccount>> {
-        let users: Vec<(String, String, String)> =
+        let users: Vec<(UserId, String, String)> =
             sqlx::query_as("SELECT id, username, role FROM users ORDER BY username COLLATE NOCASE")
                 .fetch_all(self.auth.db().pool())
                 .await?;
@@ -149,14 +149,14 @@ impl AccountService {
     }
 
     pub async fn account(&self, username: &str) -> Result<AccountDetails> {
-        let row: Option<(String, String, String)> = sqlx::query_as(
+        let row: Option<(UserId, String, String)> = sqlx::query_as(
             "SELECT id, username, role FROM users WHERE username = ? COLLATE NOCASE",
         )
         .bind(username.trim())
         .fetch_optional(self.auth.db().pool())
         .await?;
         let Some((id, username, role)) = row else {
-            return Err(AppError::missing(&UserRef(username.trim())));
+            return Err(AppError::missing(&UsernameRef(username.trim())));
         };
         let projects = self.project_grants(self.auth.db().pool(), &id).await?;
         let sessions = self.sessions_for(&id).await?;
@@ -175,7 +175,7 @@ impl AccountService {
     async fn project_grants<'e>(
         &self,
         executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
-        user_id: &str,
+        user_id: &UserId,
     ) -> Result<Vec<UserProjectGrant>> {
         let rows: Vec<(String, String)> = sqlx::query_as(
             "SELECT project_id, role FROM project_grants WHERE user_id = ? ORDER BY project_id COLLATE NOCASE",
@@ -193,7 +193,7 @@ impl AccountService {
             .collect()
     }
 
-    async fn sessions_for(&self, user_id: &str) -> Result<Vec<SessionSummary>> {
+    async fn sessions_for(&self, user_id: &UserId) -> Result<Vec<SessionSummary>> {
         let rows: Vec<(String, i64, i64)> = sqlx::query_as(
             "SELECT id, created_at, expires_at FROM auth_sessions
              WHERE user_id = ? AND expires_at > ?
@@ -213,7 +213,7 @@ impl AccountService {
             .collect())
     }
 
-    async fn tokens_for(&self, user_id: &str) -> Result<Vec<UserToken>> {
+    async fn tokens_for(&self, user_id: &UserId) -> Result<Vec<UserToken>> {
         let rows: Vec<(String, String, i64)> = sqlx::query_as(
             "SELECT id, name, created_at FROM user_tokens
              WHERE user_id = ? ORDER BY name COLLATE NOCASE, id",
@@ -240,7 +240,7 @@ impl AccountService {
         let username = validate_username(username)?;
         validate_password(&password)?;
         let hash = self.auth.passwords().hash(password).await?;
-        let id = random_hex(TOKEN_BYTES)?;
+        let id = UserId::generate()?;
         let mut tx = self.auth.db().begin().await?;
         sqlx::query(
             "INSERT INTO users (id, username, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -279,7 +279,7 @@ impl AccountService {
                 .fetch_optional(self.auth.db().pool())
                 .await?;
         match current {
-            None => Err(AppError::missing(&UserRef(username))),
+            None => Err(AppError::missing(&UsernameRef(username))),
             Some(_) => Err(AppError::conflict("cannot demote the last administrator")),
         }
     }
@@ -411,7 +411,7 @@ impl AccountService {
                 .fetch_optional(self.auth.db().pool())
                 .await?;
         let Some((username, current_hash)) = row else {
-            return Err(AppError::missing(&UserRef(&actor.id)));
+            return Err(AppError::missing(&actor.id));
         };
         if !self
             .auth
@@ -425,7 +425,7 @@ impl AccountService {
         let new_hash = self.auth.passwords().hash(new_password).await?;
         let now = now_secs();
         let mut tx = self.auth.db().begin().await?;
-        let active: Option<(String, i64)> =
+        let active: Option<(UserId, i64)> =
             sqlx::query_as("SELECT user_id, expires_at FROM auth_sessions WHERE id = ?")
                 .bind(session.id().as_str())
                 .fetch_optional(&mut *tx)
@@ -509,26 +509,28 @@ impl AccountService {
         revoke_user_app_by_id(&self.auth, &user_id, client_id).await
     }
 
-    async fn user_id(&self, username: &str) -> Result<String> {
-        sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
-            .bind(username.trim())
-            .fetch_optional(self.auth.db().pool())
-            .await?
-            .ok_or_else(|| AppError::missing(&UserRef(username.trim())))
+    async fn user_id(&self, username: &str) -> Result<UserId> {
+        let user_id: Option<UserId> =
+            sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+                .bind(username.trim())
+                .fetch_optional(self.auth.db().pool())
+                .await?;
+        user_id.ok_or_else(|| AppError::missing(&UsernameRef(username.trim())))
     }
 }
 
-async fn user_id_in(conn: &mut SqliteConnection, username: &str) -> Result<String> {
-    sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
-        .bind(username.trim())
-        .fetch_optional(&mut *conn)
-        .await?
-        .ok_or_else(|| AppError::missing(&UserRef(username.trim())))
+async fn user_id_in(conn: &mut SqliteConnection, username: &str) -> Result<UserId> {
+    let user_id: Option<UserId> =
+        sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
+            .bind(username.trim())
+            .fetch_optional(&mut *conn)
+            .await?;
+    user_id.ok_or_else(|| AppError::missing(&UsernameRef(username.trim())))
 }
 
 async fn revoke_in(
     conn: &mut SqliteConnection,
-    user_id: &str,
+    user_id: &UserId,
     plan: RevocationPlan,
     now: i64,
 ) -> Result<()> {
@@ -556,7 +558,7 @@ async fn revoke_in(
 
 async fn delete_sessions(
     conn: &mut SqliteConnection,
-    user_id: &str,
+    user_id: &UserId,
     keep: Option<&SessionId>,
 ) -> Result<()> {
     if let Some(session_id) = keep {
@@ -574,7 +576,7 @@ async fn delete_sessions(
     Ok(())
 }
 
-async fn delete_tokens(conn: &mut SqliteConnection, user_id: &str) -> Result<()> {
+async fn delete_tokens(conn: &mut SqliteConnection, user_id: &UserId) -> Result<()> {
     sqlx::query("DELETE FROM user_tokens WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut *conn)

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tower_http::cors::{Any, CorsLayer};
 use url::Url;
-use xboct_log_core::AppError;
+use xboct_log_core::{AppError, UserId};
 
 use crate::{
     AppState,
@@ -606,7 +606,7 @@ fn verify_same_origin(headers: &HeaderMap, origin: &str) -> Result<(), AppError>
     Ok(())
 }
 
-fn actor_id(auth: &AuthContext) -> Result<String, AppError> {
+fn actor_id(auth: &AuthContext) -> Result<UserId, AppError> {
     auth.principal()
         .map(|principal| principal.actor().id.clone())
         .ok_or_else(|| AppError::unauthorized("sign in required"))

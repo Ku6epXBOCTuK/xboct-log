@@ -401,7 +401,7 @@ mod tests {
     #[test]
     fn write_grant_includes_read_access() {
         let principal = Principal::new(
-            Actor::new("id", "name"),
+            Actor::new(crate::UserId::generate().unwrap(), "name"),
             InstanceRole::Member,
             [(ProjectId::new("proj"), ProjectRole::Write)],
         );

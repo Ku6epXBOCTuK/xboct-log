@@ -3254,6 +3254,7 @@ version = "0.26.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
+ "getrandom 0.4.3",
  "icu_casemap",
  "icu_locale_core",
  "libsqlite3-sys",

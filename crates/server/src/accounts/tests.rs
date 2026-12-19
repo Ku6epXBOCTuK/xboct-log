@@ -58,7 +58,7 @@ async fn session_for(auth: &AuthStore, token: &str) -> AuthenticatedSession {
     }
 }
 
-async fn insert_oauth_state(auth: &AuthStore, user_id: &str) {
+async fn insert_oauth_state(auth: &AuthStore, user_id: &UserId) {
     let now = now_secs();
     let hash = format!("oauth-hash-{user_id}");
     sqlx::query("DELETE FROM oauth_grants WHERE id = ?")
@@ -121,7 +121,7 @@ async fn insert_oauth_state(auth: &AuthStore, user_id: &str) {
     .unwrap();
 }
 
-async fn oauth_state_is_revoked(auth: &AuthStore, user_id: &str) -> bool {
+async fn oauth_state_is_revoked(auth: &AuthStore, user_id: &UserId) -> bool {
     let revoked: Option<i64> =
         sqlx::query_scalar("SELECT revoked_at FROM oauth_grants WHERE id = ?")
             .bind(format!("grant-{user_id}"))
@@ -374,6 +374,29 @@ async fn migration_assigns_public_ids_to_existing_sessions() {
     let listed = reopened_accounts.list_sessions("Alicia").await.unwrap();
     assert_eq!(listed.len(), 2);
     reopened.close().await;
+}
+
+#[tokio::test]
+async fn oauth_tables_reject_unknown_user_ids() {
+    let store = store().await;
+    let inserts = [
+        "INSERT INTO oauth_requests (id, user_id, client_id, client_name, redirect_uri, scope, resource, code_challenge, code_challenge_method, created_at, expires_at)
+         VALUES ('request-1', 'unknown-user', 'client-1', 'Client', 'http://localhost/cb', 'mcp', 'http://localhost/mcp', 'challenge', 'S256', 0, 9999999999)",
+        "INSERT INTO oauth_grants (id, user_id, client_id, client_name, scope, resource, created_at, last_used_at)
+         VALUES ('grant-1', 'unknown-user', 'client-1', 'Client', 'mcp', 'http://localhost/mcp', 0, 0)",
+        "INSERT INTO oauth_codes (code_hash, user_id, client_id, client_name, redirect_uri, scope, resource, code_challenge, expires_at)
+         VALUES ('code-1', 'unknown-user', 'client-1', 'Client', 'http://localhost/cb', 'mcp', 'http://localhost/mcp', 'challenge', 9999999999)",
+        "INSERT INTO oauth_tokens (token_hash, grant_id, user_id, client_id, kind, scope, resource, created_at, expires_at)
+         VALUES ('token-1', 'grant-1', 'unknown-user', 'client-1', 'access', 'mcp', 'http://localhost/mcp', 0, 9999999999)",
+    ];
+    for statement in inserts {
+        let result = sqlx::query(statement).execute(store.db().pool()).await;
+        assert!(
+            result.is_err(),
+            "statement unexpectedly succeeded: {statement}"
+        );
+    }
+    store.close().await;
 }
 
 #[tokio::test]
@@ -895,7 +918,7 @@ async fn roles_and_grants_are_managed_through_the_account_service() {
     accounts.remove_project_grant("root", "PROJ").await.unwrap();
     assert!(accounts.account("root").await.unwrap().projects.is_empty());
     assert_eq!(
-        accounts.account(&root.id).await.unwrap_err().kind(),
+        accounts.account(root.id.as_str()).await.unwrap_err().kind(),
         AppErrorKind::NotFound
     );
     store.close().await;

@@ -11,7 +11,7 @@ use chrono::Utc;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use xboct_log_core::{ActivitySource, Actor, AppError, MissingEntity, RequestMeta, Result};
+use xboct_log_core::{ActivitySource, Actor, MissingEntity, RequestMeta, Result};
 
 pub use password::Password;
 pub(crate) use password::validate_password;
@@ -130,13 +130,7 @@ pub(crate) fn hex_digest(value: &[u8]) -> String {
         .collect()
 }
 
-pub(crate) fn random_hex(bytes: usize) -> Result<String> {
-    let mut buffer = vec![0u8; bytes];
-    getrandom::fill(&mut buffer).map_err(|error| {
-        AppError::unexpected(format!("cannot generate a random value: {error}"))
-    })?;
-    Ok(buffer.iter().map(|byte| format!("{byte:02x}")).collect())
-}
+pub(crate) use xboct_log_core::common::random::random_hex;
 
 pub(crate) fn now_secs() -> i64 {
     Utc::now().timestamp()

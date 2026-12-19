@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use xboct_log_core::{
-    ActivityEntry, ActivitySearch, ActivitySource, Actor, Db, RequestMeta, TaskKey, create_task,
-    list_activity, move_task, record_activity, search_activity, task_stats,
+    ActivityEntry, ActivitySearch, ActivitySource, Actor, Db, RequestMeta, TaskKey, UserId,
+    create_task, list_activity, move_task, record_activity, search_activity, task_stats,
 };
 
 mod common;
@@ -396,7 +396,7 @@ async fn stores_the_actor_and_filters_by_it() {
         &RequestMeta::new(
             ActivitySource::Mcp,
             Some("test/1".to_string()),
-            Some(Actor::new("u-1", "Alice")),
+            Some(Actor::new(UserId::generate().unwrap(), "Alice")),
             "test-instance".to_string(),
         ),
         "tasks_create",

@@ -95,7 +95,7 @@ pub use idempotency::{IdempotencyKey, find_fresh, fingerprint, store};
 pub use ids::{
     AssigneeName, AttachmentId, CommentId, DeletedAttachmentId, DocumentId, DocumentIdRef,
     DocumentKey, PlanId, PlanIdRef, PlanKey, PlanNoteId, Prefix, ProjectId, ScopeId, Seq, TagName,
-    TaskKey, TaskOrd, TaskUuid,
+    TaskKey, TaskOrd, TaskUuid, UserId,
 };
 pub use media::{
     AttachmentContents, AttachmentFormat, AttachmentKind, MediaStore, attachment_format,

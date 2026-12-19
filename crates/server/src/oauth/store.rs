@@ -1,7 +1,7 @@
 use chrono::Utc;
 use serde::Serialize;
 use sqlx::{Row, SqliteConnection};
-use xboct_log_core::{Actor, AppError, Result};
+use xboct_log_core::{Actor, AppError, Result, UserId};
 
 use crate::auth::{AuthStore, McpCredential};
 
@@ -26,7 +26,7 @@ pub(crate) struct StoredClient {
 #[derive(Clone, Debug)]
 pub(crate) struct PendingRequest {
     pub id: String,
-    pub user_id: String,
+    pub user_id: UserId,
     pub client_id: String,
     pub client_name: String,
     pub redirect_uri: String,
@@ -123,7 +123,7 @@ pub(crate) async fn find_client(auth: &AuthStore, client_id: &str) -> Result<Opt
 }
 
 pub(crate) struct NewRequest<'a> {
-    pub user_id: &'a str,
+    pub user_id: &'a UserId,
     pub client: &'a StoredClient,
     pub redirect_uri: &'a str,
     pub scope: &'a str,
@@ -179,7 +179,7 @@ fn pending_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<PendingRequest> {
 pub(crate) async fn pending_request(
     auth: &AuthStore,
     request_id: &str,
-    user_id: &str,
+    user_id: &UserId,
 ) -> Result<Option<PendingRequest>> {
     let row = sqlx::query(
         "SELECT id, user_id, client_id, client_name, redirect_uri, scope, resource,
@@ -198,7 +198,7 @@ pub(crate) async fn pending_request(
 pub(crate) async fn decide_request(
     auth: &AuthStore,
     request_id: &str,
-    user_id: &str,
+    user_id: &UserId,
     allow: bool,
 ) -> Result<DecisionOutcome> {
     let now = now_secs();
@@ -272,7 +272,7 @@ async fn revoke_grant(conn: &mut SqliteConnection, grant_id: &str, now: i64) -> 
 async fn issue_tokens(
     conn: &mut SqliteConnection,
     grant_id: &str,
-    user_id: &str,
+    user_id: &UserId,
     client_id: &str,
     scope: &str,
     resource: &str,
@@ -333,7 +333,7 @@ pub(crate) async fn exchange_code(
     let Some(row) = row else {
         return Ok(CodeExchange::InvalidGrant);
     };
-    let user_id: String = row.try_get("user_id")?;
+    let user_id: UserId = row.try_get("user_id")?;
     let stored_client_id: String = row.try_get("client_id")?;
     let client_name: String = row.try_get("client_name")?;
     let stored_redirect: String = row.try_get("redirect_uri")?;
@@ -421,7 +421,7 @@ pub(crate) async fn refresh_tokens(
         return Ok(RefreshOutcome::InvalidGrant);
     };
     let grant_id: String = row.try_get("grant_id")?;
-    let user_id: String = row.try_get("user_id")?;
+    let user_id: UserId = row.try_get("user_id")?;
     let stored_client_id: String = row.try_get("client_id")?;
     let scope: String = row.try_get("scope")?;
     let stored_resource: String = row.try_get("resource")?;
@@ -508,7 +508,7 @@ pub(crate) async fn revoke_token(auth: &AuthStore, token: &str, client_id: &str)
 
 pub(crate) async fn revoke_all_for_user(
     conn: &mut SqliteConnection,
-    user_id: &str,
+    user_id: &UserId,
     now: i64,
 ) -> Result<()> {
     sqlx::query("UPDATE oauth_grants SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
@@ -533,7 +533,7 @@ pub(crate) async fn revoke_all_for_user(
 
 pub(crate) async fn list_connected_apps(
     auth: &AuthStore,
-    user_id: &str,
+    user_id: &UserId,
 ) -> Result<Vec<ConnectedApp>> {
     let rows = sqlx::query(
         "SELECT g.client_id, g.client_name, COUNT(DISTINCT g.id) AS authorizations,
@@ -566,13 +566,13 @@ pub(crate) async fn list_connected_apps(
 
 pub(crate) async fn revoke_user_app_by_id(
     auth: &AuthStore,
-    user_id: &str,
+    user_id: &UserId,
     client_id: &str,
 ) -> Result<()> {
     revoke_client_grants(auth, user_id, client_id).await
 }
 
-async fn revoke_client_grants(auth: &AuthStore, user_id: &str, client_id: &str) -> Result<()> {
+async fn revoke_client_grants(auth: &AuthStore, user_id: &UserId, client_id: &str) -> Result<()> {
     let now = now_secs();
     let mut tx = auth.db().begin().await?;
     let grants: Vec<String> = sqlx::query_scalar(
@@ -596,7 +596,7 @@ pub(crate) async fn resolve_access_token(
     resource: &str,
 ) -> Result<Option<McpCredential>> {
     let now = now_secs();
-    let row: Option<(String,)> = sqlx::query_as(
+    let row: Option<(UserId,)> = sqlx::query_as(
         "SELECT t.user_id
          FROM oauth_tokens t
          JOIN oauth_grants g ON g.id = t.grant_id
@@ -613,7 +613,7 @@ pub(crate) async fn resolve_access_token(
     let Some((user_id,)) = row else {
         return Ok(None);
     };
-    let actor: Option<(String, String)> =
+    let actor: Option<(UserId, String)> =
         sqlx::query_as("SELECT id, username FROM users WHERE id = ?")
             .bind(&user_id)
             .fetch_optional(auth.db().pool())

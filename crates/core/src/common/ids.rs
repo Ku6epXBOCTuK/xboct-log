@@ -150,6 +150,53 @@ text_newtype!(DocumentKey);
 text_newtype!(PlanKey);
 text_newtype!(Prefix);
 
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    sqlx::Type,
+)]
+#[serde(transparent)]
+#[sqlx(transparent)]
+pub struct UserId(String);
+
+impl UserId {
+    pub fn generate() -> crate::Result<Self> {
+        crate::common::random::random_hex(32).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+impl fmt::Display for UserId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl AsRef<str> for UserId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl MissingEntity for UserId {
+    const ENTITY: &'static str = "user";
+}
+
 impl MissingEntity for DocumentKey {
     const ENTITY: &'static str = "document";
 }
@@ -872,6 +919,22 @@ mod tests {
         );
         let scope: ScopeId = serde_json::from_value(serde_json::json!(7)).unwrap();
         assert_eq!(scope.get(), 7);
+    }
+
+    #[test]
+    fn user_ids_keep_the_current_string_format() {
+        let id = UserId::generate().unwrap();
+        assert_eq!(id.as_str().len(), 64);
+        assert!(
+            id.as_str()
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte.is_ascii_lowercase() && byte <= b'f')
+        );
+        let actor = crate::Actor::new(id.clone(), "Alice");
+        let value = serde_json::to_value(&actor).unwrap();
+        assert_eq!(value["id"], serde_json::json!(id.as_str()));
+        let parsed: crate::Actor = serde_json::from_value(value).unwrap();
+        assert_eq!(parsed, actor);
     }
 
     #[test]

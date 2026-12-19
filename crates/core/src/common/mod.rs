@@ -9,6 +9,7 @@ pub mod patch;
 pub mod paths;
 mod primitives;
 pub mod query;
+pub mod random;
 pub mod stable_refs;
 pub mod tool_doc;
 pub use config::*;

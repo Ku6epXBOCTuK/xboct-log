@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use xboct_log_core::{
-    Actor, AppError, Config, Db, InstanceRole, Principal, ProjectId, ProjectRole, Result,
+    Actor, AppError, Config, Db, InstanceRole, Principal, ProjectId, ProjectRole, Result, UserId,
 };
 
 use super::password::{PasswordHasher, dummy_password};
@@ -249,7 +249,7 @@ impl AuthStore {
 
     async fn resolve_machine_token(&self, token: &str) -> Result<Option<Principal>> {
         let token_hash = hex_digest(token.as_bytes());
-        let row: Option<(String, String)> = sqlx::query_as(
+        let row: Option<(UserId, String)> = sqlx::query_as(
             "SELECT users.id, users.username
              FROM user_tokens JOIN users ON users.id = user_tokens.user_id
              WHERE user_tokens.token_hash = ?",
@@ -282,7 +282,7 @@ impl AuthStore {
             return Ok(AuthOutcome::Throttled { retry_after_secs });
         }
 
-        let row: Option<(String, String, String)> = sqlx::query_as(
+        let row: Option<(UserId, String, String)> = sqlx::query_as(
             "SELECT id, username, password_hash FROM users WHERE username = ? COLLATE NOCASE",
         )
         .bind(&username)
@@ -431,7 +431,7 @@ impl AuthStore {
     }
 
     async fn session_from_db(&self, token_hash: &str) -> Result<Option<(SessionId, Actor, i64)>> {
-        let row: Option<(String, String, String, i64)> = sqlx::query_as(
+        let row: Option<(String, UserId, String, i64)> = sqlx::query_as(
             "SELECT sessions.id, users.id, users.username, sessions.expires_at
              FROM auth_sessions sessions
              JOIN users ON users.id = sessions.user_id
