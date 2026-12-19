@@ -13,6 +13,17 @@ pub struct Health {
     pub instance_id: String,
 }
 
+#[derive(serde::Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RepoKeysInput {
+    pub values: Vec<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct RepoKeysOutput {
+    pub keys: Vec<Option<String>>,
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct Session {
     pub username: String,

@@ -1,3 +1,4 @@
+use std::fmt;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -31,6 +32,45 @@ fn scp_pattern() -> &'static Regex {
     PATTERN.get_or_init(|| {
         Regex::new(r"^[^@/\s]+@([^:/\s]+):(.+)$").expect("a valid ssh repository pattern")
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoKey(String);
+
+impl RepoKey {
+    pub fn parse(value: &str) -> std::result::Result<Self, WorkspaceError> {
+        let trimmed = value.trim();
+        if trimmed.chars().count() > REPO_MAX_LENGTH {
+            return Err(WorkspaceError::RepositoryTooLong {
+                max: REPO_MAX_LENGTH,
+            });
+        }
+        let (host, path) = split_repo(trimmed).ok_or(WorkspaceError::RepositoryInvalid)?;
+        if !repo_host_pattern().is_match(&host) {
+            return Err(WorkspaceError::RepositoryInvalid);
+        }
+        let segments: Vec<&str> = path.split('/').collect();
+        if segments.len() < 2
+            || !segments
+                .iter()
+                .all(|part| repo_segment_pattern().is_match(part))
+        {
+            return Err(WorkspaceError::RepositoryInvalid);
+        }
+        let mut canonical = format!("{host}/{path}");
+        canonical.make_ascii_lowercase();
+        Ok(Self(canonical))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for RepoKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
 }
 
 pub fn normalize_prefix(value: &str) -> String {
@@ -79,16 +119,15 @@ pub fn archive_base<'a>(value: &'a str, segment: &str) -> &'a str {
 }
 
 fn split_repo(value: &str) -> Option<(String, String)> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
+    if value.is_empty() {
         return None;
     }
 
-    let rest = match scheme_pattern().find(trimmed) {
-        Some(found) => trimmed[found.end()..].to_string(),
-        None => match scp_pattern().captures(trimmed) {
+    let rest = match scheme_pattern().find(value) {
+        Some(found) => value[found.end()..].to_string(),
+        None => match scp_pattern().captures(value) {
             Some(captures) => format!("{}/{}", &captures[1], &captures[2]),
-            None => trimmed.to_string(),
+            None => value.to_string(),
         },
     };
 
@@ -103,7 +142,6 @@ fn split_repo(value: &str) -> Option<(String, String)> {
         path.truncate(path.len() - 4);
     }
     trim_trailing_slashes(&mut path);
-
     if host.is_empty() || path.is_empty() {
         return None;
     }
@@ -122,10 +160,6 @@ fn trim_trailing_slashes(value: &mut String) {
     }
 }
 
-pub fn normalize_repo(value: &str) -> Option<String> {
-    split_repo(value).map(|(host, path)| format!("{host}/{path}"))
-}
-
 pub fn optional_repo(value: &str) -> Result<Option<String>> {
     if value.trim().is_empty() {
         return Ok(None);
@@ -134,35 +168,7 @@ pub fn optional_repo(value: &str) -> Result<Option<String>> {
 }
 
 pub fn require_repo(value: &str) -> Result<String> {
-    if let Some(error) = repo_error(value) {
-        return Err(error.into());
-    }
-    normalize_repo(value).ok_or_else(|| WorkspaceError::RepositoryInvalid.into())
-}
-
-pub fn repo_error(value: &str) -> Option<WorkspaceError> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if trimmed.chars().count() > REPO_MAX_LENGTH {
-        return Some(WorkspaceError::RepositoryTooLong {
-            max: REPO_MAX_LENGTH,
-        });
-    }
-    let Some((host, path)) = split_repo(value) else {
-        return Some(WorkspaceError::RepositoryInvalid);
-    };
-    if !repo_host_pattern().is_match(&host) {
-        return Some(WorkspaceError::RepositoryInvalid);
-    }
-    let segments: Vec<&str> = path.split('/').collect();
-    if segments.len() < 2
-        || !segments
-            .iter()
-            .all(|part| repo_segment_pattern().is_match(part))
-    {
-        return Some(WorkspaceError::RepositoryInvalid);
-    }
-    None
+    RepoKey::parse(value)
+        .map(|key| key.as_str().to_owned())
+        .map_err(Into::into)
 }

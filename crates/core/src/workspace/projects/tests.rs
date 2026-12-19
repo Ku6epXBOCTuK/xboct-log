@@ -2,78 +2,60 @@ use super::*;
 use crate::{Db, PatchField};
 
 #[test]
-fn normalizes_repositories_like_node() {
+fn parses_and_canonicalizes_repository_keys() {
     assert_eq!(
-        normalize_repo("https://GitHub.com/xboct/spa.git").as_deref(),
-        Some("github.com/xboct/spa")
-    );
-    assert_eq!(
-        normalize_repo("git@github.com:xboct/spa.git").as_deref(),
-        Some("github.com/xboct/spa")
-    );
-    assert_eq!(
-        normalize_repo("ssh://git@github.com/xboct/spa/").as_deref(),
-        Some("github.com/xboct/spa")
-    );
-    assert_eq!(normalize_repo("  "), None);
-    assert_eq!(normalize_repo("github.com"), None);
-    assert_eq!(normalize_repo("github.com/owner/../name"), None);
-}
-
-#[test]
-fn rejects_repositories_like_node() {
-    assert_eq!(repo_error("").map(|error| error.to_string()), None);
-    assert_eq!(
-        repo_error("github.com/xboct/spa").map(|error| error.to_string()),
-        None
-    );
-    assert_eq!(
-        repo_error("github.com/xboct").map(|error| error.to_string()),
-        Some("Repository must look like host/owner/name".to_string())
-    );
-    assert_eq!(
-        repo_error("github.com/xboct/sp a").map(|error| error.to_string()),
-        Some("Repository must look like host/owner/name".to_string())
-    );
-    assert_eq!(
-        repo_error(&format!("github.com/{}/spa", "a".repeat(REPO_MAX_LENGTH)))
-            .map(|error| error.to_string()),
-        Some("Repository must be 200 characters or fewer".to_string())
-    );
-}
-
-#[tokio::test]
-async fn finds_a_project_by_any_form_of_its_repository() {
-    let db = Db::open(":memory:").await.unwrap();
-    db.migrate().await.unwrap();
-    let project = create_project(
-        &db,
-        NewProject {
-            name: "Hook".to_owned(),
-            prefix: "HOK".to_owned(),
-            repo: Some(Some("https://GitHub.com/acme/hooks.git".to_owned())),
-        },
-    )
-    .await
-    .unwrap();
-
-    let found = project_by_repo(&db, "git@github.com:acme/hooks.git")
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(found.id, project.id);
-    assert!(
-        project_by_repo(&db, "github.com/acme/other")
-            .await
+        RepoKey::parse("https://GitHub.com/xboct/SPA.git")
             .unwrap()
-            .is_none()
+            .as_str(),
+        "github.com/xboct/spa"
     );
     assert_eq!(
-        project_by_repo(&db, "github.com/acme")
-            .await
+        RepoKey::parse("git@github.com:xboct/SPA.git")
+            .unwrap()
+            .as_str(),
+        "github.com/xboct/spa"
+    );
+    assert_eq!(
+        RepoKey::parse("ssh://git@GitHub.com:3000/xboct/SPA/")
+            .unwrap()
+            .as_str(),
+        "github.com:3000/xboct/spa"
+    );
+    assert_eq!(
+        RepoKey::parse("  gitea.local/Group/Sub/Repo.git ")
+            .unwrap()
+            .as_str(),
+        "gitea.local/group/sub/repo"
+    );
+    assert_eq!(
+        RepoKey::parse("").unwrap_err().to_string(),
+        "Repository must look like host/owner/name"
+    );
+    assert_eq!(
+        RepoKey::parse("github.com").unwrap_err().to_string(),
+        "Repository must look like host/owner/name"
+    );
+    assert_eq!(
+        RepoKey::parse("github.com/owner/../name")
             .unwrap_err()
-            .kind(),
-        crate::AppErrorKind::Validation
+            .to_string(),
+        "Repository must look like host/owner/name"
+    );
+    assert_eq!(
+        RepoKey::parse("github.com/owner").unwrap_err().to_string(),
+        "Repository must look like host/owner/name"
+    );
+    assert_eq!(
+        RepoKey::parse("github.com/xboct/sp a")
+            .unwrap_err()
+            .to_string(),
+        "Repository must look like host/owner/name"
+    );
+    assert_eq!(
+        RepoKey::parse(&format!("github.com/{}/spa", "a".repeat(REPO_MAX_LENGTH)))
+            .unwrap_err()
+            .to_string(),
+        "Repository must be 200 characters or fewer"
     );
 }
 
@@ -91,6 +73,7 @@ async fn keeps_one_owner_per_repository_and_allows_projects_without_one() {
     )
     .await
     .unwrap();
+    assert_eq!(first.repo.as_deref(), Some("github.com/acme/hooks"));
     let mut projects = Vec::new();
     for (name, prefix) in [("Second", "SEC"), ("Third", "THI")] {
         projects.push(

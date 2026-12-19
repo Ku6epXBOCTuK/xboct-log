@@ -16,7 +16,7 @@ use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    APP_NAME, Access, AppError, AttachmentId, BackupKind, attachment_format,
+    APP_NAME, Access, AppError, AttachmentId, BackupKind, RepoKey, attachment_format,
     media::AttachmentKind as Kind, read_attachment_file, read_deleted_attachment_file,
     resolve_webhook_token, run_backup,
 };
@@ -33,7 +33,8 @@ use crate::contract::{
     AccountView, AuthState, ChangePasswordInput, CreateAccountInput, Health, LoginInput,
     LoginOutput, LogoutOutput, OAuthConsent, OAuthConsentDecisionInput, OAuthConsentInput,
     OAuthConsentResult, OAuthGrantRevokeInput, OAuthGrants, OAuthRevokeGrantResult,
-    ProjectGrantView, Session, SessionSlot, SessionView, UserTokenView,
+    ProjectGrantView, RepoKeysInput, RepoKeysOutput, Session, SessionSlot, SessionView,
+    UserTokenView,
 };
 use crate::request::RequestInfo;
 use crate::{AppState, McpService, error_response, ok_response, parse_body, request_ctx};
@@ -129,6 +130,19 @@ pub(crate) const ROUTES: &[Route] = &[
             request: None,
             response: schema::<Health>,
             errors: &[],
+        }),
+    },
+    Route {
+        method: RouteMethod::Post,
+        path: "/api/repo_keys",
+        access: RouteAccess::Public,
+        transport: Transport::Json(JsonRoute {
+            operation_id: "repo_keys",
+            summary: "Normalize repository references to canonical host/owner/name keys",
+            kind: RetryKind::Query,
+            request: Some(schema::<RepoKeysInput>),
+            response: schema::<RepoKeysOutput>,
+            errors: &[(400, "The input is not valid")],
         }),
     },
     Route {
@@ -447,7 +461,9 @@ pub(crate) const ROUTES: &[Route] = &[
 pub(crate) fn stateless_router() -> Router<AppState> {
     Router::new()
         .route("/api/health", get(health))
+        .route("/api/repo_keys", post(repo_keys))
         .route("/api/auth/logout", post(logout))
+        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
 }
 
 pub(crate) fn auth_context_router() -> Router<AppState> {
@@ -882,6 +898,23 @@ async fn health(State(state): State<AppState>) -> Response {
         }),
     )
         .into_response()
+}
+
+async fn repo_keys(body: Bytes) -> Response {
+    let input: RepoKeysInput = match parse_body(&body) {
+        Ok(input) => input,
+        Err(error) => return error_response(&error),
+    };
+    let keys = input
+        .values
+        .iter()
+        .map(|value| {
+            RepoKey::parse(value)
+                .ok()
+                .map(|key| key.as_str().to_owned())
+        })
+        .collect();
+    Json(RepoKeysOutput { keys }).into_response()
 }
 
 async fn openapi_document() -> Json<serde_json::Value> {

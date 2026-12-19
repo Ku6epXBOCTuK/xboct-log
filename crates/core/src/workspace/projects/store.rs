@@ -1,6 +1,5 @@
 use sqlx::SqliteConnection;
 
-use super::rules::require_repo;
 use super::{
     ARCHIVE_SEGMENT, INBOX_PROJECT_ID, INBOX_PROJECT_PREFIX, Project, ProjectDetails,
     ProjectWithCounts, ScopeCount,
@@ -202,7 +201,7 @@ pub async fn repo_owner(
 ) -> Result<Option<(String, String)>> {
     sqlx::query_as(
         "SELECT id, name FROM projects
-         WHERE repo = ? COLLATE NOCASE AND (? IS NULL OR id <> ?)",
+         WHERE repo = ? AND (? IS NULL OR id <> ?)",
     )
     .bind(repo)
     .bind(except_id)
@@ -219,16 +218,6 @@ pub fn repo_conflict(repo: &str, owner: (String, String)) -> AppError {
         name: owner.1,
     }
     .into()
-}
-
-pub async fn project_by_repo(mut sql: impl Sql, repo: &str) -> Result<Option<Project>> {
-    let mut conn = sql.conn().await?;
-    let normalized = require_repo(repo)?;
-    fetch_by_id(
-        sqlx::query("SELECT id, slug, name, prefix, repo, created_at, archived_at FROM projects WHERE repo = ? COLLATE NOCASE").bind(normalized),
-        &mut *conn,
-    )
-    .await
 }
 
 pub async fn project_with_counts(

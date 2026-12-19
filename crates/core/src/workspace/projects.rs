@@ -4,12 +4,12 @@ mod store;
 
 pub use model::{NewProject, Project, ProjectDetails, ProjectPatch, ProjectWithCounts, ScopeCount};
 pub use rules::{
-    normalize_prefix, normalize_repo, optional_repo, project_prefix_error, repo_error,
-    require_repo, slugify_project_slug,
+    RepoKey, normalize_prefix, optional_repo, project_prefix_error, require_repo,
+    slugify_project_slug,
 };
 pub use store::{
-    ensure_inbox, get_project, list_projects, project_by_id, project_by_repo, project_details,
-    project_exists, project_with_counts, resolve_project_ref,
+    ensure_inbox, get_project, list_projects, project_by_id, project_details, project_exists,
+    project_with_counts, resolve_project_ref,
 };
 
 use self::rules::archive_base;

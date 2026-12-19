@@ -108,7 +108,9 @@ function attach(
 		}
 		if (isMessage(message, "xboct-log:open-file")) {
 			const { repo, path } = message as { repo?: unknown; path?: unknown };
+			const target = serverTarget();
 			void openRepoFile(
+				target.kind === "valid" ? target.url : undefined,
 				typeof repo === "string" ? repo : "",
 				typeof path === "string" ? path : "",
 			);

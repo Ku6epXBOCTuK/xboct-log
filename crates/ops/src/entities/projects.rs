@@ -20,7 +20,7 @@ pub struct ListInput {
     )]
     pub q: Option<String>,
     #[schemars(
-        description = "Exact repository lookup, canonical host/owner/name. Accepts a git URL and normalizes it."
+        description = "Exact repository lookup, canonical lowercase host/owner/name. Accepts a git URL and normalizes it."
     )]
     pub repo: Option<String>,
 }
@@ -45,7 +45,7 @@ impl Op for ProjectsList {
         crate::plain(async {
             let repo = match input.repo {
                 None => None,
-                Some(raw) => Some(require_repo(&raw)?.to_lowercase()),
+                Some(raw) => Some(require_repo(&raw)?),
             };
             let query = input
                 .q
@@ -59,9 +59,7 @@ impl Op for ProjectsList {
             {
                 let matches_repo = match &repo {
                     None => true,
-                    Some(repo) => {
-                        project.repo.as_deref().unwrap_or_default().to_lowercase() == *repo
-                    }
+                    Some(repo) => project.repo.as_deref() == Some(repo.as_str()),
                 };
                 if !matches_repo {
                     continue;
@@ -135,7 +133,7 @@ pub struct CreateInput {
     pub name: String,
     pub prefix: String,
     #[schemars(
-        description = "Git repository as host/owner/name; a full URL or SSH form is normalized. Optional."
+        description = "Git repository as canonical lowercase host/owner/name; a full URL or SSH form is normalized. Optional."
     )]
     pub repo: Option<Option<String>>,
     #[schemars(
@@ -206,7 +204,7 @@ pub struct PatchInput {
     pub archived: Option<bool>,
     #[serde(default)]
     #[schemars(
-        description = "Git repository as host/owner/name; a full URL or SSH form is normalized. null clears it."
+        description = "Git repository as canonical lowercase host/owner/name; a full URL or SSH form is normalized. null clears it."
     )]
     pub repo: PatchField<String>,
 }

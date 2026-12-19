@@ -112,10 +112,10 @@ pub use plans::{
 };
 pub use projects::{
     INBOX_PROJECT_ID, INBOX_PROJECT_PREFIX, NewProject, Project, ProjectDetails, ProjectPatch,
-    ProjectWithCounts, RESERVED_PROJECT_PREFIXES, ScopeCount, create_project, ensure_inbox,
-    get_project, list_projects, normalize_prefix, normalize_repo, optional_repo, project_by_id,
-    project_by_repo, project_details, project_exists, project_prefix_error, project_with_counts,
-    repo_error, require_repo, resolve_project_ref, update_project,
+    ProjectWithCounts, RESERVED_PROJECT_PREFIXES, RepoKey, ScopeCount, create_project,
+    ensure_inbox, get_project, list_projects, normalize_prefix, optional_repo, project_by_id,
+    project_details, project_exists, project_prefix_error, project_with_counts, require_repo,
+    resolve_project_ref, update_project,
 };
 pub use request_log::{
     RequestLogExport, RequestLogFilter, RequestLogPage, RequestLogRecord, RequestOutcome,

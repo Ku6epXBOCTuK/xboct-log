@@ -3,7 +3,6 @@
 	import Modal from "@ku6epxboctuk/ui-kit/components/Modal.svelte";
 	import TextInput from "@ku6epxboctuk/ui-kit/components/TextInput.svelte";
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
-	import { projectPrefixError, repoError } from "#lib/projects/create.ts";
 	import type { ProjectStore } from "#lib/state/workspace/projects.svelte.ts";
 	import { messageOf } from "#lib/tasks/presentation/display.ts";
 
@@ -22,12 +21,6 @@
 	let failure = $state<string | null>(null);
 	let nameInput: HTMLInputElement | undefined = $state();
 	let wasOpen = false;
-
-	const prefixTaken = $derived(
-		projects.all.some(
-			(project) => project.prefix.toUpperCase() === prefix.trim().toUpperCase(),
-		),
-	);
 
 	$effect(() => {
 		if (open && !wasOpen) {
@@ -53,35 +46,12 @@
 		event.preventDefault();
 		failure = null;
 
-		const cleanName = name.trim();
-		const cleanPrefix = prefix.trim().toUpperCase();
-		const cleanRepo = repo.trim();
-
-		if (cleanName === "") {
-			failure = "Project name is required";
-			return;
-		}
-		const prefixError = projectPrefixError(cleanPrefix);
-		if (prefixError !== null) {
-			failure = prefixError;
-			return;
-		}
-		if (prefixTaken) {
-			failure = `Prefix "${cleanPrefix}" is already taken`;
-			return;
-		}
-		const repositoryError = repoError(cleanRepo);
-		if (repositoryError !== null) {
-			failure = repositoryError;
-			return;
-		}
-
 		creating = true;
 		try {
 			await projects.create({
-				name: cleanName,
-				prefix: cleanPrefix,
-				repo: cleanRepo === "" ? null : cleanRepo,
+				name,
+				prefix,
+				repo,
 			});
 			onclose();
 		} catch (error) {

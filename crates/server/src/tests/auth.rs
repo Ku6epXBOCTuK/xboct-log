@@ -179,6 +179,21 @@ async fn required_mode_needs_a_session_for_protected_routes() {
     let (app, router, name) = required_app("alice").await;
     let (status, _, _) = call(&router, Method::GET, "/api/health", None, None, "").await;
     assert_eq!(status, StatusCode::OK);
+    let (status, _, body) = call(
+        &router,
+        Method::POST,
+        "/api/repo_keys",
+        None,
+        None,
+        r#"{"values":["https://GitHub.com/Acme/Hooks.git","github.com/acme"]}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let keys: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        keys["keys"],
+        serde_json::json!(["github.com/acme/hooks", null])
+    );
     let (status, _, _) = call(&router, Method::POST, "/api/tasks_list", None, None, "{}").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (status, _, _) = call(

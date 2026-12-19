@@ -7,5 +7,6 @@ and slug to 'slug-archn', so a new project can reuse the old prefix and slug.
 Restoring takes the original handles back when they are still free. Internal
 links stay on stable internal task rows, so old 'PREFIX-N' strings in external
 notes stop resolving. -ARCHn segments cannot be assigned by hand. repo takes
-host/owner/name or a git URL and null clears it. Returns: the updated project -
-{id, slug, name, prefix, repo, created_at, archived_at}.
+host/owner/name or a git URL, is normalized to canonical lowercase, and null
+clears it. Returns: the updated project - {id, slug, name, prefix, repo,
+created_at, archived_at}.

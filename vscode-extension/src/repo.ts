@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import * as vscode from "vscode";
 
 const GIT_TIMEOUT_MS = 3000;
+const REPO_KEYS_TIMEOUT_MS = 3000;
 
 function gitRemotes(folder: vscode.WorkspaceFolder): Promise<string[]> {
 	return new Promise((resolve) => {
@@ -14,50 +15,72 @@ function gitRemotes(folder: vscode.WorkspaceFolder): Promise<string[]> {
 					resolve([]);
 					return;
 				}
-				const keys = stdout
+				const remotes = stdout
 					.split(/\r?\n/)
-					.map((line) => repoKey(line.split(/\s+/)[1] ?? ""))
-					.filter((key): key is string => key !== null);
-				resolve(keys);
+					.map((line) => line.trim().split(/\s+/)[1] ?? "")
+					.filter((value) => value !== "");
+				resolve(remotes);
 			},
 		);
 	});
 }
 
-function repoKey(value: string): string | null {
-	const trimmed = value.trim();
-	if (trimmed === "") return null;
-	const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(trimmed);
-	let rest = scheme === null ? trimmed : trimmed.slice(scheme[0].length);
-	if (scheme === null) {
-		const scp = /^[^@/\s]+@([^:/\s]+):(.+)$/.exec(rest);
-		if (scp !== null) rest = `${scp[1]}/${scp[2]}`;
+async function repoKeys(
+	serverUrl: string,
+	values: string[],
+): Promise<Array<string | null> | null> {
+	let response: Response;
+	try {
+		response = await fetch(`${serverUrl}/api/repo_keys`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ values }),
+			signal: AbortSignal.timeout(REPO_KEYS_TIMEOUT_MS),
+		});
+	} catch {
+		return null;
 	}
-	const slash = rest.indexOf("/");
-	if (slash === -1) return null;
-	const host = rest.slice(0, slash).replace(/^.*@/, "").toLowerCase();
-	const path = rest
-		.slice(slash + 1)
-		.replace(/\/+$/, "")
-		.replace(/\.git$/i, "")
-		.replace(/\/+$/, "");
-	if (host === "" || path === "") return null;
-	return `${host}/${path}`.toLowerCase();
+	if (!response.ok) return null;
+
+	let body: unknown;
+	try {
+		body = await response.json();
+	} catch {
+		return null;
+	}
+	if (typeof body !== "object" || body === null) return null;
+	const keys = (body as { keys?: unknown }).keys;
+	if (!Array.isArray(keys) || keys.length !== values.length) return null;
+	if (!keys.every((key) => key === null || typeof key === "string"))
+		return null;
+	return keys as Array<string | null>;
 }
 
 async function repoFolder(
+	serverUrl: string | undefined,
 	repo: string,
 ): Promise<vscode.WorkspaceFolder | undefined> {
 	const folders = vscode.workspace.workspaceFolders ?? [];
 	if (folders.length === 0) return undefined;
-	const wanted = repoKey(repo);
-	if (wanted !== null) {
-		for (const folder of folders) {
-			const remotes = await gitRemotes(folder);
-			if (remotes.includes(wanted)) return folder;
+	const fallback = folders.length === 1 ? folders[0] : undefined;
+	if (serverUrl === undefined) return fallback;
+
+	const remotesByFolder = await Promise.all(folders.map(gitRemotes));
+	const remotes = remotesByFolder.flat();
+	const keys = await repoKeys(serverUrl, [repo, ...remotes]);
+	if (keys === null) return fallback;
+	const wanted = keys[0];
+	if (wanted === null) return fallback;
+
+	let offset = 1;
+	for (let index = 0; index < folders.length; index++) {
+		const count = remotesByFolder[index].length;
+		for (let remote = 0; remote < count; remote++) {
+			if (keys[offset + remote] === wanted) return folders[index];
 		}
+		offset += count;
 	}
-	return folders.length === 1 ? folders[0] : undefined;
+	return fallback;
 }
 
 function relativeSegments(path: string): string[] | null {
@@ -75,7 +98,11 @@ function relativeSegments(path: string): string[] | null {
 	return segments;
 }
 
-export async function openRepoFile(repo: string, path: string): Promise<void> {
+export async function openRepoFile(
+	serverUrl: string | undefined,
+	repo: string,
+	path: string,
+): Promise<void> {
 	if (path === "") return;
 	const segments = relativeSegments(path);
 	if (segments === null) {
@@ -84,7 +111,7 @@ export async function openRepoFile(repo: string, path: string): Promise<void> {
 		);
 		return;
 	}
-	const folder = await repoFolder(repo);
+	const folder = await repoFolder(serverUrl, repo);
 	if (folder === undefined) {
 		void vscode.window.showWarningMessage(
 			`Xboct Log: no workspace folder matches ${repo === "" ? "the link" : repo}`,

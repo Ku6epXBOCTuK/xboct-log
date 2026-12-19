@@ -406,4 +406,59 @@ mod tests {
                 .unwrap();
         assert_eq!(repeated, ids);
     }
+
+    #[tokio::test]
+    async fn lowercases_stored_repositories_and_rebuilds_the_indexes() {
+        let db = fresh_db().await;
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 23")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        for (id, slug, name, prefix, repo) in [
+            ("first", "first", "First", "FIR", "GitHub.com/Acme/Hooks"),
+            ("second", "second", "Second", "SEC", "github.com/Other/Repo"),
+        ] {
+            sqlx::query(
+                "INSERT INTO projects (id, slug, name, prefix, repo, created_at)
+                 VALUES (?, ?, ?, ?, ?, '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(id)
+            .bind(slug)
+            .bind(name)
+            .bind(prefix)
+            .bind(repo)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        }
+
+        db.migrate().await.unwrap();
+
+        let repos: Vec<(String, Option<String>)> =
+            sqlx::query_as("SELECT id, repo FROM projects ORDER BY id")
+                .fetch_all(db.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            repos,
+            vec![
+                ("first".to_owned(), Some("github.com/acme/hooks".to_owned())),
+                (
+                    "second".to_owned(),
+                    Some("github.com/other/repo".to_owned())
+                ),
+            ]
+        );
+        let definitions: Vec<String> = sqlx::query_scalar(
+            "SELECT sql FROM sqlite_master
+             WHERE type = 'index' AND name IN ('idx_projects_repo', 'idx_projects_repo_identity')",
+        )
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(definitions.len(), 2);
+        for definition in definitions {
+            assert!(!definition.to_lowercase().contains("collate nocase"));
+        }
+    }
 }

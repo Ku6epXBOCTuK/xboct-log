@@ -44,7 +44,7 @@ pub enum TaskRef {
 #[serde(deny_unknown_fields)]
 pub struct HookCloseInput {
     #[schemars(
-        description = "Git repository of the project. A URL or SSH form is normalized to host/owner/name and compared with the repository of the project selected by the hook token."
+        description = "Git repository of the project. A URL or SSH form is normalized to canonical lowercase host/owner/name and compared with the repository of the project selected by the hook token."
     )]
     pub remote: String,
     #[schemars(
@@ -82,10 +82,7 @@ impl Op for HookClose {
             let project = project_by_id(&mut conn, project_id.as_str())
                 .await?
                 .ok_or_else(|| AppError::missing(&project_id))?;
-            let matches = project
-                .repo
-                .as_deref()
-                .is_some_and(|repo| repo.eq_ignore_ascii_case(&remote));
+            let matches = project.repo.as_deref().is_some_and(|repo| repo == remote);
             if !matches {
                 return Err(AccessError::WebhookRepositoryMismatch.into());
             }

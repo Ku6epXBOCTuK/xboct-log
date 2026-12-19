@@ -237,6 +237,70 @@ async fn keeps_other_internal_errors_unchanged() {
 }
 
 #[tokio::test]
+async fn normalizes_repository_keys_for_project_matching() {
+    let app = test_migrated_app().await;
+    let (status, project) = json_post(
+        &app,
+        "/api/projects_create",
+        serde_json::json!({
+            "name": "Mixed",
+            "prefix": "MIX",
+            "repo": "https://GitHub.com/Acme/Hooks.git"
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{project}");
+    assert_eq!(project["repo"], "github.com/acme/hooks");
+
+    let (status, listed) = json_post(
+        &app,
+        "/api/projects_list",
+        serde_json::json!({"repo": "github.com/ACME/Hooks/"}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["items"].as_array().unwrap().len(), 1, "{listed}");
+    assert_eq!(listed["items"][0]["id"], project["id"]);
+
+    let (status, error) = json_post(
+        &app,
+        "/api/projects_list",
+        serde_json::json!({"repo": "github.com/acme"}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["kind"], "validation");
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn repo_keys_normalizes_values_and_returns_null_for_invalid_ones() {
+    let app = test_app().await;
+    let (status, result) = json_post(
+        &app,
+        "/api/repo_keys",
+        serde_json::json!({
+            "values": [
+                "https://GitHub.com/Acme/Hooks.git",
+                "github.com/owner",
+                "git@github.com:ACME/Hooks.git"
+            ]
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(
+        result["keys"],
+        serde_json::json!(["github.com/acme/hooks", null, "github.com/acme/hooks"])
+    );
+    app.stop().await;
+}
+
+#[tokio::test]
 async fn closes_hook_tasks_and_records_the_caller() {
     let app = test_migrated_app().await;
     let (status, project) = json_post(
