@@ -190,6 +190,16 @@ impl TestApp {
         body: &str,
         client: Option<&str>,
     ) -> (StatusCode, HeaderMap, Vec<u8>) {
+        self.post_json_with_headers(uri, body, client, &[]).await
+    }
+
+    async fn post_json_with_headers(
+        &self,
+        uri: &str,
+        body: &str,
+        client: Option<&str>,
+        extra_headers: &[(&str, &str)],
+    ) -> (StatusCode, HeaderMap, Vec<u8>) {
         let mut builder = Request::builder()
             .method(Method::POST)
             .uri(uri)
@@ -197,6 +207,9 @@ impl TestApp {
             .extension(ConnectInfo::<SocketAddr>(PEER.parse().unwrap()));
         if let Some(client) = client {
             builder = builder.header(CLIENT_HEADER, client);
+        }
+        for (name, value) in extra_headers {
+            builder = builder.header(*name, *value);
         }
         let request = builder.body(Body::from(body.to_owned())).unwrap();
         let response = self.router.clone().oneshot(request).await.unwrap();

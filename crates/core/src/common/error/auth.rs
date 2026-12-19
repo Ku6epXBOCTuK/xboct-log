@@ -20,6 +20,8 @@ pub enum AuthError {
     AuthenticationDisabled,
     #[error("the hook endpoint is disabled on a non-loopback address")]
     HookEndpointDisabled,
+    #[error("a valid hook token is required")]
+    HookTokenRequired,
     #[error("oauth consent request was not found")]
     OAuthConsentNotFound,
     #[error("oauth consent request expired or was not found")]
@@ -82,9 +84,10 @@ impl AppErrorDomain for AuthError {
             | Self::InvalidOriginHeader
             | Self::CrossOriginNotAllowed
             | Self::CurrentPasswordIncorrect => AppErrorKind::Forbidden,
-            Self::InvalidCredentials | Self::SignInRequired | Self::CurrentSessionInactive => {
-                AppErrorKind::Unauthorized
-            }
+            Self::InvalidCredentials
+            | Self::SignInRequired
+            | Self::CurrentSessionInactive
+            | Self::HookTokenRequired => AppErrorKind::Unauthorized,
             Self::TooManySignInAttempts => AppErrorKind::RateLimited,
             Self::CannotDemoteLastAdministrator
             | Self::PasswordChangedConcurrently

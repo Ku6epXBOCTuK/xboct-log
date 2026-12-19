@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{QueryBuilder, Sqlite};
 
 use crate::actor::Actor;
-use crate::common::ids::ProjectId;
+use crate::common::ids::{ProjectId, WebhookTokenId};
 use crate::{AppError, Result, Sql};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -122,6 +122,10 @@ impl Principal {
 pub enum Access {
     Local,
     User(Principal),
+    Webhook {
+        project_id: ProjectId,
+        token_id: WebhookTokenId,
+    },
 }
 
 impl Access {
@@ -133,16 +137,33 @@ impl Access {
         Self::User(principal)
     }
 
+    pub fn webhook(project_id: ProjectId, token_id: WebhookTokenId) -> Self {
+        Self::Webhook {
+            project_id,
+            token_id,
+        }
+    }
+
+    pub fn webhook_project(&self) -> Option<(&ProjectId, &WebhookTokenId)> {
+        match self {
+            Self::Webhook {
+                project_id,
+                token_id,
+            } => Some((project_id, token_id)),
+            Self::Local | Self::User(_) => None,
+        }
+    }
+
     pub fn actor(&self) -> Option<&Actor> {
         match self {
-            Self::Local => None,
+            Self::Local | Self::Webhook { .. } => None,
             Self::User(principal) => Some(principal.actor()),
         }
     }
 
     pub fn instance_role(&self) -> Option<InstanceRole> {
         match self {
-            Self::Local => None,
+            Self::Local | Self::Webhook { .. } => None,
             Self::User(principal) => Some(principal.instance_role()),
         }
     }
@@ -151,6 +172,7 @@ impl Access {
         match self {
             Self::Local => true,
             Self::User(principal) => principal.instance_role() == InstanceRole::Admin,
+            Self::Webhook { .. } => false,
         }
     }
 
@@ -172,6 +194,7 @@ impl Access {
                 .projects()
                 .get(&ProjectId::new(project.to_ascii_lowercase()))
                 .copied(),
+            Self::Webhook { .. } => None,
         }
     }
 
@@ -198,6 +221,7 @@ impl Access {
                 .projects()
                 .values()
                 .any(|role| role.allows(ProjectRole::Write)),
+            Self::Webhook { .. } => false,
         };
         if allowed {
             Ok(())
@@ -219,6 +243,9 @@ impl Access {
             Self::User(principal) => ReadScope {
                 inner: ReadScopeInner::Projects(principal.projects().keys().cloned().collect()),
             },
+            Self::Webhook { .. } => ReadScope {
+                inner: ReadScopeInner::Projects(BTreeSet::new()),
+            },
         }
     }
 
@@ -238,6 +265,10 @@ impl Access {
                     principal.instance_role().as_str()
                 )
             }
+            Self::Webhook {
+                project_id,
+                token_id,
+            } => format!("webhook:{}:{}", project_id.as_str(), token_id.as_str()),
         }
     }
 }

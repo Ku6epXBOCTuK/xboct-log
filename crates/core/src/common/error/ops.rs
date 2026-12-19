@@ -28,6 +28,10 @@ pub enum OpsError {
     UnknownOperation { tool: String },
     #[error("project_id must not be empty")]
     ProjectIdEmpty,
+    #[error(
+        "project {id} has no repository: set the repository with projects_update before creating a webhook token"
+    )]
+    ProjectRepositoryMissing { id: String },
     #[error("invalid backup name: {name}")]
     InvalidBackupName { name: String },
     #[error("unknown operation {name}")]
@@ -127,6 +131,7 @@ impl AppErrorDomain for OpsError {
             | Self::ToolNotAllowed { .. }
             | Self::UnknownOperation { .. }
             | Self::ProjectIdEmpty
+            | Self::ProjectRepositoryMissing { .. }
             | Self::InvalidBackupName { .. }
             | Self::UnknownActivityOperation { .. }
             | Self::NotTaskId { .. }

@@ -57,8 +57,10 @@ generated Rust output. Tool counts, test scenarios and work status live in
 - OAuth state in `auth.db` belongs to the server's auth module. One public
   origin is built at startup from `XBOCT_LOG_PUBLIC_URL` or the loopback bind
   address; it drives OAuth metadata, token audiences and the MCP host check.
-  OAuth access tokens work only on `/mcp`; REST and hook routes accept sessions
-  and machine tokens.
+  OAuth access tokens work only on `/mcp`; REST routes accept sessions and
+  machine tokens. `/api/hook` accepts only a project hook token as
+  `Authorization: Bearer`; a hook token grants only `hook` for its project and
+  is stored as a SHA-256 hash in the task database.
 - One request policy resolves the scheme and client address once from the peer
   and forwarded headers. Only a loopback peer in https-origin mode is a trusted
   proxy; direct requests ignore those headers. The HTTP body limit and the MCP

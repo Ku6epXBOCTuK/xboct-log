@@ -390,6 +390,7 @@ uuid_newtype!(AttachmentId, "attachment id");
 uuid_newtype!(DocumentId, "document id");
 uuid_newtype!(PlanId, "plan id");
 uuid_newtype!(PlanNoteId, "plan note id");
+uuid_newtype!(WebhookTokenId, "webhook token id");
 
 impl MissingEntity for TaskUuid {
     const ENTITY: &'static str = "task";
@@ -413,6 +414,10 @@ impl MissingEntity for PlanId {
 
 impl MissingEntity for PlanNoteId {
     const ENTITY: &'static str = "plan note";
+}
+
+impl MissingEntity for WebhookTokenId {
+    const ENTITY: &'static str = "webhook token";
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

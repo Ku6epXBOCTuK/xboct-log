@@ -73,7 +73,7 @@ pub(crate) fn parse_credential(headers: &HeaderMap) -> Option<Credential> {
     cookie_token(headers).map(Credential::CookieSession)
 }
 
-fn bearer_token(value: &str) -> Option<&str> {
+pub(crate) fn bearer_token(value: &str) -> Option<&str> {
     let mut parts = value.split_whitespace();
     let scheme = parts.next()?;
     let token = parts.next()?;

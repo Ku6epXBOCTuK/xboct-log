@@ -52,6 +52,51 @@ export async function run({ client, data, check }) {
 		assert.equal(project.name, "E2E renamed");
 		assert.equal(project.slug, "e2e-renamed");
 	});
+	await check("webhook token lifecycle", async () => {
+		ok(
+			await client.callTool("projects_update", {
+				project_id: e2eId,
+				patch: { repo: "github.com/acme/e2e" },
+			}),
+			"projects_update repo",
+		);
+		const created = ok(
+			await client.callTool("webhook_tokens_create", {
+				project_id: e2eId,
+				name: "e2e-hook",
+			}),
+			"webhook_tokens_create",
+		);
+		assert.match(created.token, /^xbl_hook_[0-9a-f]{64}$/);
+		assert.equal(created.project_id, e2eId);
+		assert.equal(created.revoked_at ?? null, null);
+		const listed = ok(
+			await client.callTool("webhook_tokens_list", { project_id: e2eId }),
+			"webhook_tokens_list",
+		);
+		const tokens = items(listed, "webhook_tokens_list");
+		assert.equal(tokens.length, 1);
+		assert.equal(tokens[0].id, created.id);
+		assert.ok(!("token" in tokens[0]));
+		assert.ok(!JSON.stringify(listed).includes(created.token));
+		const revoked = ok(
+			await client.callTool("webhook_tokens_revoke", {
+				token_id: created.id,
+			}),
+			"webhook_tokens_revoke",
+		);
+		assert.ok(revoked.revoked_at);
+		const history = ok(
+			await client.callTool("webhook_tokens_list", { project_id: e2eId }),
+			"webhook_tokens_list history",
+		);
+		assert.ok(
+			items(history, "webhook_tokens_list").some(
+				(item) => item.id === created.id && item.revoked_at,
+			),
+		);
+	});
+
 	await check("projects_create generates a stable id", async () => {
 		const project = ok(
 			await client.callTool("projects_create", {

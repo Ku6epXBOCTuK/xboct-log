@@ -158,7 +158,7 @@ pub fn document() -> Value {
                 "bearerToken": {
                     "type": "http",
                     "scheme": "bearer",
-                    "description": "A session token from POST /api/auth/login or a named machine token from 'user token create'; also accepted in x-xboct-token",
+                    "description": "A session token from POST /api/auth/login or a named machine token from 'user token create', also accepted in x-xboct-token; on /api/hook only a project hook token from webhook_tokens_create",
                 },
             },
             "schemas": Value::Object(schemas),

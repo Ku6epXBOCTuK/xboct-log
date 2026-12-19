@@ -1,8 +1,10 @@
 use super::*;
+use crate::accounts::test_authority;
+use crate::auth::{Password, Username};
 use crate::routes::{SESSION_EXPIRED_BODY, normalize_mcp_response};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use xboct_log_core::AppError;
-use xboct_log_core::{CommonError, VersionedEntity};
+use xboct_log_core::{CommonError, InstanceRole, VersionedEntity};
 
 async fn json_post(
     app: &TestApp,
@@ -10,8 +12,49 @@ async fn json_post(
     body: Value,
     client: Option<&str>,
 ) -> (StatusCode, Value) {
-    let (status, _, bytes) = app.post_json(uri, &body.to_string(), client).await;
+    json_post_with_headers(app, uri, body, client, &[]).await
+}
+
+async fn json_post_with_headers(
+    app: &TestApp,
+    uri: &str,
+    body: Value,
+    client: Option<&str>,
+    headers: &[(&str, &str)],
+) -> (StatusCode, Value) {
+    let (status, _, bytes) = app
+        .post_json_with_headers(uri, &body.to_string(), client, headers)
+        .await;
     (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+async fn create_hook_token(app: &TestApp, project_id: &str, name: &str) -> String {
+    let (status, created) = json_post(
+        app,
+        "/api/webhook_tokens_create",
+        serde_json::json!({"project_id": project_id, "name": name}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    created["token"].as_str().unwrap().to_owned()
+}
+
+async fn hook_post(
+    app: &TestApp,
+    token: &str,
+    body: Value,
+    client: Option<&str>,
+) -> (StatusCode, Value) {
+    let authorization = format!("Bearer {token}");
+    json_post_with_headers(
+        app,
+        "/api/hook",
+        body,
+        client,
+        &[("Authorization", authorization.as_str())],
+    )
+    .await
 }
 
 #[tokio::test]
@@ -209,6 +252,8 @@ async fn closes_hook_tasks_and_records_the_caller() {
     .await;
     assert_eq!(status, StatusCode::OK);
     let project_id = project["id"].as_str().unwrap();
+    let token = create_hook_token(&app, project_id, "post-commit").await;
+    assert!(token.starts_with("xbl_hook_"), "{token}");
 
     let mut tasks = Vec::new();
     for title in ["First", "Second"] {
@@ -223,9 +268,9 @@ async fn closes_hook_tasks_and_records_the_caller() {
         tasks.push(task);
     }
 
-    let (status, result) = json_post(
+    let (status, result) = hook_post(
         &app,
-        "/api/hook",
+        &token,
         serde_json::json!({
             "remote": "git@github.com:acme/hooks.git",
             "tasks": [tasks[0]["number"], tasks[1]["id"]],
@@ -234,7 +279,7 @@ async fn closes_hook_tasks_and_records_the_caller() {
         Some("git-hook"),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::OK, "{result}");
     assert_eq!(result["succeeded"], 2);
     assert_eq!(result["failed"], 0);
 
@@ -256,6 +301,22 @@ async fn closes_hook_tasks_and_records_the_caller() {
             .await
             .unwrap();
     assert_eq!(clients, vec!["git-hook".to_owned(), "git-hook".to_owned()]);
+    let stored: String = sqlx::query_scalar("SELECT token_hash FROM webhook_tokens")
+        .fetch_one(app.state.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(stored.len(), 64);
+    assert_ne!(stored, token);
+    let (status, listed) = json_post(
+        &app,
+        "/api/webhook_tokens_list",
+        serde_json::json!({"project_id": project_id}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!listed.to_string().contains(&token));
+    assert!(!listed.to_string().contains(&stored));
 
     app.stop().await;
 }
@@ -274,6 +335,7 @@ async fn rejects_hook_payloads_before_any_write() {
         None,
     )
     .await;
+    let project_id = project["id"].as_str().unwrap();
     let (_, foreign) = json_post(
         &app,
         "/api/projects_create",
@@ -284,7 +346,7 @@ async fn rejects_hook_payloads_before_any_write() {
     let (_, task) = json_post(
         &app,
         "/api/tasks_create",
-        serde_json::json!({"project_id": project["id"], "title": "Hook task"}),
+        serde_json::json!({"project_id": project_id, "title": "Hook task"}),
         None,
     )
     .await;
@@ -295,10 +357,11 @@ async fn rejects_hook_payloads_before_any_write() {
         None,
     )
     .await;
+    let token = create_hook_token(&app, project_id, "ci").await;
 
-    let (status, error) = json_post(
+    let (status, error) = hook_post(
         &app,
-        "/api/hook",
+        &token,
         serde_json::json!({
             "remote": "github.com/acme",
             "tasks": [task["number"]],
@@ -310,9 +373,9 @@ async fn rejects_hook_payloads_before_any_write() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(error["kind"], "validation");
 
-    let (status, error) = json_post(
+    let (status, error) = hook_post(
         &app,
-        "/api/hook",
+        &token,
         serde_json::json!({
             "remote": "github.com/acme/unknown",
             "tasks": [task["number"]],
@@ -321,17 +384,16 @@ async fn rejects_hook_payloads_before_any_write() {
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert!(
-        error["message"]
-            .as_str()
-            .unwrap()
-            .contains("set repo on the target project")
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(error["kind"], "forbidden");
+    assert_eq!(
+        error["message"],
+        "the remote does not match the project repository"
     );
 
-    let (status, error) = json_post(
+    let (status, error) = hook_post(
         &app,
-        "/api/hook",
+        &token,
         serde_json::json!({
             "remote": "github.com/acme/hooks",
             "tasks": [foreign_task["id"]],
@@ -349,12 +411,20 @@ async fn rejects_hook_payloads_before_any_write() {
         )
     );
 
-    let (status, _, _) = app.post_json("/api/hook", "not json", None).await;
+    let authorization = format!("Bearer {token}");
+    let (status, _, _) = app
+        .post_json_with_headers(
+            "/api/hook",
+            "not json",
+            None,
+            &[("Authorization", authorization.as_str())],
+        )
+        .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    let (status, result) = json_post(
+    let (status, result) = hook_post(
         &app,
-        "/api/hook",
+        &token,
         serde_json::json!({
             "remote": "github.com/acme/hooks",
             "tasks": [task["number"], 999999],
@@ -377,6 +447,194 @@ async fn rejects_hook_payloads_before_any_write() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(current["status"], "backlog");
+
+    let (_, no_repo) = json_post(
+        &app,
+        "/api/projects_create",
+        serde_json::json!({"name": "No repo", "prefix": "NOR"}),
+        None,
+    )
+    .await;
+    let (status, error) = json_post(
+        &app,
+        "/api/webhook_tokens_create",
+        serde_json::json!({"project_id": no_repo["id"], "name": "ci"}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("projects_update"),
+        "{error}"
+    );
+
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn hook_requires_an_active_project_token() {
+    let app = test_migrated_app().await;
+    let (_, project) = json_post(
+        &app,
+        "/api/projects_create",
+        serde_json::json!({
+            "name": "Hook",
+            "prefix": "HOK",
+            "repo": "github.com/acme/hooks"
+        }),
+        None,
+    )
+    .await;
+    let project_id = project["id"].as_str().unwrap();
+    let (_, task) = json_post(
+        &app,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": project_id, "title": "Hook task"}),
+        None,
+    )
+    .await;
+    let payload = serde_json::json!({
+        "remote": "github.com/acme/hooks",
+        "tasks": [task["number"]],
+        "reason": "fixed"
+    });
+    let token = create_hook_token(&app, project_id, "ci").await;
+
+    let (status, error) = json_post(&app, "/api/hook", payload.clone(), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(error["message"], "a valid hook token is required");
+
+    let invalid = "xbl_hook_invalid";
+    let (status, error) = hook_post(&app, invalid, payload.clone(), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(error["message"], "a valid hook token is required");
+    assert!(!error.to_string().contains(invalid));
+
+    let (status, error) = json_post_with_headers(
+        &app,
+        "/api/hook",
+        payload.clone(),
+        None,
+        &[("x-xboct-token", token.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(error["message"], "a valid hook token is required");
+
+    let cookie = format!("xboct_session={token}");
+    let (status, error) = json_post_with_headers(
+        &app,
+        "/api/hook",
+        payload.clone(),
+        None,
+        &[("Cookie", cookie.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(error["message"], "a valid hook token is required");
+
+    let (_, listed) = json_post(
+        &app,
+        "/api/webhook_tokens_list",
+        serde_json::json!({"project_id": project_id}),
+        None,
+    )
+    .await;
+    let token_id = listed["items"][0]["id"].as_str().unwrap().to_owned();
+    let (status, revoked) = json_post(
+        &app,
+        "/api/webhook_tokens_revoke",
+        serde_json::json!({"token_id": token_id}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(revoked["revoked_at"].is_string());
+
+    let (status, error) = hook_post(&app, &token, payload, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(error["message"], "a valid hook token is required");
+    assert!(!error.to_string().contains(&token));
+
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn hook_rejects_user_credentials_but_accepts_a_project_token() {
+    let app = test_migrated_app().await;
+    let (_, project) = json_post(
+        &app,
+        "/api/projects_create",
+        serde_json::json!({
+            "name": "Hook",
+            "prefix": "HOK",
+            "repo": "github.com/acme/hooks"
+        }),
+        None,
+    )
+    .await;
+    let project_id = project["id"].as_str().unwrap();
+    let (_, task) = json_post(
+        &app,
+        "/api/tasks_create",
+        serde_json::json!({"project_id": project_id, "title": "Hook task"}),
+        None,
+    )
+    .await;
+    let token = create_hook_token(&app, project_id, "ci").await;
+
+    let username = Username::parse("alice").unwrap();
+    app.state
+        .accounts
+        .create_user(
+            &test_authority(),
+            &username,
+            Password::new("correct horse battery"),
+            InstanceRole::Admin,
+        )
+        .await
+        .unwrap();
+    let machine = app
+        .state
+        .accounts
+        .create_user_token(&test_authority(), &username, "agent")
+        .await
+        .unwrap();
+    let payload = serde_json::json!({
+        "remote": "github.com/acme/hooks",
+        "tasks": [task["number"]],
+        "reason": "fixed"
+    });
+
+    let bearer = format!("Bearer {}", machine.token.expose());
+    let (status, error) = json_post_with_headers(
+        &app,
+        "/api/hook",
+        payload.clone(),
+        None,
+        &[("Authorization", bearer.as_str())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(error["message"], "a valid hook token is required");
+
+    let (status, error) = json_post_with_headers(
+        &app,
+        "/api/hook",
+        payload.clone(),
+        None,
+        &[("x-xboct-token", machine.token.expose())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(error["message"], "a valid hook token is required");
+
+    let (status, result) = hook_post(&app, &token, payload, Some("git-hook")).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["succeeded"], 1);
 
     app.stop().await;
 }

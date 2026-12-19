@@ -17,6 +17,7 @@ pub mod plans;
 pub mod shape;
 mod sql;
 pub mod tasks;
+pub mod webhooks;
 pub mod workspace;
 
 mod generated_descriptions {
@@ -92,7 +93,7 @@ pub use idempotency::{IdempotencyKey, find_fresh, fingerprint, store};
 pub use ids::{
     AssigneeName, AttachmentId, CommentId, DeletedAttachmentId, DocumentId, DocumentIdRef,
     DocumentKey, PlanId, PlanIdRef, PlanKey, PlanNoteId, Prefix, ProjectId, ScopeId, Seq, TagName,
-    TaskKey, TaskOrd, TaskUuid, UserId,
+    TaskKey, TaskOrd, TaskUuid, UserId, WebhookTokenId,
 };
 pub use media::{
     AttachmentContents, AttachmentFormat, AttachmentKind, MediaStore, attachment_format,
@@ -112,9 +113,9 @@ pub use plans::{
 pub use projects::{
     INBOX_PROJECT_ID, INBOX_PROJECT_PREFIX, NewProject, Project, ProjectDetails, ProjectPatch,
     ProjectWithCounts, RESERVED_PROJECT_PREFIXES, ScopeCount, create_project, ensure_inbox,
-    get_project, list_projects, normalize_prefix, normalize_repo, optional_repo, project_by_repo,
-    project_details, project_exists, project_prefix_error, project_with_counts, repo_error,
-    require_repo, resolve_project_ref, update_project,
+    get_project, list_projects, normalize_prefix, normalize_repo, optional_repo, project_by_id,
+    project_by_repo, project_details, project_exists, project_prefix_error, project_with_counts,
+    repo_error, require_repo, resolve_project_ref, update_project,
 };
 pub use request_log::{
     RequestLogExport, RequestLogFilter, RequestLogPage, RequestLogRecord, RequestOutcome,
@@ -153,6 +154,11 @@ pub use tasks::{
     resolve_task_id_any_str, resolve_task_id_scoped, resolve_task_id_str,
     resolve_task_id_str_scoped, restore_task, task_options, task_stats, update_task,
     update_task_detailed, warnings_for,
+};
+pub use webhooks::{
+    IssuedWebhookToken, WEBHOOK_TOKEN_BYTES, WEBHOOK_TOKEN_NAME_MAX_LENGTH, WEBHOOK_TOKEN_PREFIX,
+    WebhookToken, create_webhook_token, list_webhook_tokens, resolve_webhook_token,
+    revoke_webhook_token, webhook_token_by_id,
 };
 pub use workspace::assignees;
 pub use workspace::comments;

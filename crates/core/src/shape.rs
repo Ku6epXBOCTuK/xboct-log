@@ -275,6 +275,7 @@ fn spec() -> (Vec<TableSpec>, Vec<RelationSpec>) {
         "plan_documents",
         "activity",
         "task_move_history",
+        "webhook_tokens",
     ];
     let mut tables = vec![
         tasks,

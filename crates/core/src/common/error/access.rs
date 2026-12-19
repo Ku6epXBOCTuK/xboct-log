@@ -8,6 +8,10 @@ pub enum AccessError {
     ProjectWriteRequired { project: String },
     #[error("write access to at least one project is required")]
     AnyProjectWriteRequired,
+    #[error("a webhook token cannot call this operation")]
+    WebhookOperationForbidden,
+    #[error("the remote does not match the project repository")]
+    WebhookRepositoryMismatch,
 }
 
 impl AppErrorDomain for AccessError {

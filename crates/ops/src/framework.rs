@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 pub use xboct_log_core::CommandOutcome;
 
 use xboct_log_core::{
-    Access, ActivityEntry, AppError, Config, ConnRef, Db, Entity, Events, IdempotencyKey,
-    IntoEffects, NewTask, OpsError, ReadScope, RequestMeta, Result, Sql, ToolDoc, Tx, fingerprint,
-    prepare_task,
+    Access, AccessError, ActivityEntry, AppError, Config, ConnRef, Db, Entity, Events,
+    IdempotencyKey, IntoEffects, NewTask, OpsError, ReadScope, RequestMeta, Result, Sql, ToolDoc,
+    Tx, fingerprint, prepare_task,
 };
 
 pub fn schema_of<T: JsonSchema>() -> Value {
@@ -149,6 +149,9 @@ pub enum OpAccess {
 }
 
 pub(crate) fn check_access(access: &Access, required: OpAccess) -> Result<()> {
+    if access.webhook_project().is_some() {
+        return Err(AccessError::WebhookOperationForbidden.into());
+    }
     match required {
         OpAccess::Authenticated => Ok(()),
         OpAccess::Writer => access.dictionary_write(),

@@ -54,6 +54,8 @@ pub enum WorkspaceError {
     ProjectDisappearedAfterInsert { id: String },
     #[error("project {id} disappeared after update")]
     ProjectDisappearedAfterUpdate { id: String },
+    #[error("project {id} has no repository")]
+    ProjectHasNoRepository { id: String },
     #[error("project id, slug, prefix or repository already exists")]
     ProjectAlreadyExists,
     #[error("project repository already exists")]
@@ -96,6 +98,7 @@ impl AppErrorDomain for WorkspaceError {
             | Self::ProjectPrefixReserved { .. }
             | Self::RepositoryTooLong { .. }
             | Self::RepositoryInvalid
+            | Self::ProjectHasNoRepository { .. }
             | Self::InboxCannotBeArchived
             | Self::AssigneeUnknown { .. }
             | Self::AssigneeExistsAs { .. }

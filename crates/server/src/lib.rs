@@ -84,8 +84,9 @@ pub fn app(state: AppState, hook_enabled: bool) -> Router {
             require_mcp_session,
         ));
     let public = routes::stateless_router()
+        .merge(routes::hook_router(hook_enabled))
         .merge(
-            routes::auth_context_router(hook_enabled)
+            routes::auth_context_router()
                 .layer(middleware::from_fn_with_state(auth, load_auth_context)),
         )
         .layer(middleware::map_response(no_store_response));

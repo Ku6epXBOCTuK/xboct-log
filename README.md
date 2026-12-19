@@ -143,17 +143,19 @@ mode, and only the sequence and entity to other members. It sends no project or
 task rows.
 
 With at least one user, every route except `/api/health`, `/api/auth/*`, the
-OAuth discovery and authorization endpoints, and the local-only `/api/hook`
-requires a session or a machine token. The browser signs in at `/login` and gets
-an HttpOnly cookie. REST API and hook clients send a session token from
+OAuth discovery and authorization endpoints, and `/api/hook` requires a session
+or a machine token. The browser signs in at `/login` and gets an HttpOnly
+cookie. REST API and `/mcp` clients send a session token from
 `POST /api/auth/login` or a named machine token from `user token create` as
 `Authorization: Bearer <token>` or `x-xboct-token`. A machine token is never
 accepted from a cookie. Its permissions follow the current grants of its user,
 and a password reset revokes all machine tokens of that user. Session tokens in
-headers keep working until they expire. `XBOCT_LOG_SESSION_TTL_SECS` sets the
-session lifetime; the default is 604800. Accounts, sessions, machine tokens and
-OAuth state live in `<data>/auth.db`, separate from backups of the task
-database.
+headers keep working until they expire. `/api/hook` accepts only a project hook
+token sent as `Authorization: Bearer <token>`; sessions, machine tokens, cookies
+and `x-xboct-token` are rejected there, and a hook token is rejected on every
+other route. `XBOCT_LOG_SESSION_TTL_SECS` sets the session lifetime; the default
+is 604800. Accounts, sessions, machine tokens and OAuth state live in
+`<data>/auth.db`, separate from backups of the task database.
 
 Set `XBOCT_LOG_PUBLIC_URL` to the browser-facing origin, for example
 `https://tracker.example`, when the server runs behind a reverse proxy or binds
@@ -227,32 +229,53 @@ example.
 
 ## Hooks
 
-A git hook or CI job closes tasks with one POST to the loopback address. The
-server finds the project by its repository, so the hook does not need an
-operation name, a project id or the task prefix. Set `repo` on the project with
-`projects_update` first. A repository may be omitted, but it must be unique; the
-migration refuses to start when two projects share one.
+A git hook or CI job closes tasks with one POST to the loopback address using a
+project hook token. The token selects exactly one project; `remote` only has to
+match the repository of that project. Set `repo` on the project with
+`projects_update` before creating a token. A repository may be omitted, but it
+must be unique; the migration refuses to start when two projects share one.
+
+Create a token with `webhook_tokens_create` through MCP or REST:
+
+```sh
+curl -fsS -X POST http://127.0.0.1:45883/api/webhook_tokens_create \
+  -H 'content-type: application/json' \
+  -d '{"project_id":"<project id>","name":"post-commit"}'
+```
+
+The response contains the token value once. The server stores only its SHA-256
+hash; the value cannot be read again and does not appear in
+`webhook_tokens_list`. Keep it in an untracked environment variable or secret
+store, never in a tracked file, a URL or a payload.
 
 ```sh
 curl -fsS -X POST http://127.0.0.1:45883/api/hook \
   -H 'content-type: application/json' \
+  -H 'Authorization: Bearer <hook token>' \
   -H 'x-xboct-client: post-commit' \
   -d '{"remote":"https://github.com/acme/demo.git","tasks":[152,"LOG-153"],"reason":"fixed"}'
 ```
 
-`tasks` accepts bare numbers and full task ids. A bare number belongs to the
-project selected by `remote`; a full id from another project is rejected before
-any task is closed. `reason` is `fixed`, `wontfix`, `obsolete`, `duplicate` or
-`not-reproduced`. The response reports one item per task with `ok` or an
-`error`. A task that does not exist fails only its own item.
+`remote` is normalized to host/owner/name and compared with the repository of
+the project selected by the token; a different repository returns 403. `tasks`
+accepts bare numbers and full task ids. A bare number belongs to the token
+project; a full id from another project is rejected before any task is closed.
+`reason` is `fixed`, `wontfix`, `obsolete`, `duplicate` or `not-reproduced`. The
+response reports one item per task with `ok` or an `error`. A task that does not
+exist fails only its own item.
 
 The `x-xboct-client` header records the caller in activity. Use a short ASCII
 name such as `post-commit`; no token or secret belongs in the URL or payload.
 The endpoint is available only when the server binds a loopback address; on
-`0.0.0.0` and other non-loopback addresses it returns 404. In local mode it
-needs no token. With users configured it needs a session or machine token and
-write access to the project selected by `remote`; send it as
-`Authorization: Bearer` or `x-xboct-token` next to the `x-xboct-client` header.
+`0.0.0.0` and other non-loopback addresses it returns 404. It always requires a
+valid project hook token, even in local mode. A missing, invalid or revoked
+token returns 401. A hook token works only on `/api/hook` and only for its
+project.
+
+Two active tokens may exist at once. To rotate, create a new token, switch the
+client to it, then revoke the old one with `webhook_tokens_revoke`. A revoked
+token stops working immediately and stays in `webhook_tokens_list` history with
+`revoked_at` set.
 
 A post-commit hook can read the remote from git and pass a task number:
 
@@ -262,6 +285,7 @@ REMOTE=$(git remote get-url origin)
 curl -fsS -X POST http://127.0.0.1:45883/api/hook \
   -H 'content-type: application/json' \
   -H 'x-xboct-client: post-commit' \
+  -H "Authorization: Bearer $XBOCT_LOG_HOOK_TOKEN" \
   --data "{\"remote\":\"$REMOTE\",\"tasks\":[152],\"reason\":\"fixed\"}"
 ```
 

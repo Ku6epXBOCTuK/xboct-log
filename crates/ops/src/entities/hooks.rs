@@ -1,28 +1,13 @@
-use std::fmt;
-use xboct_log_core::OpsError;
-
-use crate::CommandOutcome;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use xboct_log_core::{
-    AppError, ClosedReason, Entity, MissingEntity, Result, TaskKey, Tx, close_task_detailed,
-    project_by_repo, require_repo, warnings_for,
+    AccessError, AppError, AuthError, ClosedReason, Entity, OpsError, Result, Sql, TaskKey, Tx,
+    close_task_detailed, project_by_id, require_repo, warnings_for,
 };
 
+use crate::CommandOutcome;
 use crate::batch::{BatchOk, BatchSummary, ItemError, run_items, updated_ok, validate_items};
 use crate::{Kind, Op};
-
-struct RepositoryRef<'a>(&'a str);
-
-impl fmt::Display for RepositoryRef<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.0)
-    }
-}
-
-impl MissingEntity for RepositoryRef<'_> {
-    const ENTITY: &'static str = "repository";
-}
 
 async fn hook_close_item(
     tx: &mut Tx,
@@ -59,11 +44,11 @@ pub enum TaskRef {
 #[serde(deny_unknown_fields)]
 pub struct HookCloseInput {
     #[schemars(
-        description = "Git repository of the project. A URL or SSH form is normalized to host/owner/name."
+        description = "Git repository of the project. A URL or SSH form is normalized to host/owner/name and compared with the repository of the project selected by the hook token."
     )]
     pub remote: String,
     #[schemars(
-        description = "Task numbers or full task ids. Bare numbers belong to the project selected by remote."
+        description = "Task numbers or full task ids. Bare numbers belong to the project selected by the hook token."
     )]
     pub tasks: Vec<TaskRef>,
     pub reason: ClosedReason,
@@ -71,7 +56,7 @@ pub struct HookCloseInput {
 
 impl Op for HookClose {
     const NAME: &'static str = "hook";
-    const SUMMARY: &'static str = "Close tasks found by repository from a hook payload.";
+    const SUMMARY: &'static str = "Close tasks in the project selected by the hook token.";
     const KIND: Kind = Kind::Command;
     const MCP: bool = false;
     const WEBHOOK: bool = true;
@@ -84,18 +69,27 @@ impl Op for HookClose {
         input: &Self::Input,
     ) -> impl std::future::Future<Output = Result<()>> + Send {
         let remote = input.remote.clone();
+        let project_id = call
+            .access
+            .webhook_project()
+            .map(|(project_id, _)| project_id.clone());
         async move {
+            let Some(project_id) = project_id else {
+                return Err(AuthError::HookTokenRequired.into());
+            };
             let remote = require_repo(&remote)?;
-            let project = project_by_repo(&mut *call, &remote).await?.ok_or_else(|| {
-                AppError::missing_with_hint(
-                    &RepositoryRef(&remote),
-                    "set repo on the target project with projects_update",
-                )
-            })?;
-            let access = call.access.clone();
-            access.check_write(project.id.as_str(), || {
-                AppError::missing(&RepositoryRef(&remote))
-            })
+            let mut conn = call.conn().await?;
+            let project = project_by_id(&mut conn, project_id.as_str())
+                .await?
+                .ok_or_else(|| AppError::missing(&project_id))?;
+            let matches = project
+                .repo
+                .as_deref()
+                .is_some_and(|repo| repo.eq_ignore_ascii_case(&remote));
+            if !matches {
+                return Err(AccessError::WebhookRepositoryMismatch.into());
+            }
+            Ok(())
         }
     }
 
@@ -106,13 +100,16 @@ impl Op for HookClose {
         crate::change_with(
             async {
                 validate_items(input.tasks.len())?;
-                let remote = require_repo(&input.remote)?;
-                let project = project_by_repo(&mut *ctx, &remote).await?.ok_or_else(|| {
-                    AppError::missing_with_hint(
-                        &RepositoryRef(&remote),
-                        "set repo on the target project with projects_update",
-                    )
-                })?;
+                let Some((project_id, _)) = ctx.access.webhook_project() else {
+                    return Err(AuthError::HookTokenRequired.into());
+                };
+                let project_id = project_id.clone();
+                let project = {
+                    let mut conn = ctx.conn().await?;
+                    project_by_id(&mut conn, project_id.as_str())
+                        .await?
+                        .ok_or_else(|| AppError::missing(&project_id))?
+                };
                 let prefix = project.prefix.as_str();
                 let mut keys = Vec::with_capacity(input.tasks.len());
                 for reference in input.tasks {

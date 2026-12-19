@@ -29,7 +29,7 @@ pub(crate) use store::ApiCredential;
 pub use store::{AuthService, AuthenticatedSession};
 #[cfg(test)]
 pub(crate) use transport::Credential;
-pub(crate) use transport::{AuthContext, parse_credential};
+pub(crate) use transport::{AuthContext, bearer_token, parse_credential};
 pub use transport::{COOKIE_NAME, TOKEN_HEADER};
 pub use username::Username;
 

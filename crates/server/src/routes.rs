@@ -16,8 +16,9 @@ use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    APP_NAME, AppError, AttachmentId, BackupKind, attachment_format, media::AttachmentKind as Kind,
-    read_attachment_file, read_deleted_attachment_file, run_backup,
+    APP_NAME, Access, AppError, AttachmentId, BackupKind, attachment_format,
+    media::AttachmentKind as Kind, read_attachment_file, read_deleted_attachment_file,
+    resolve_webhook_token, run_backup,
 };
 use xboct_log_core::{AuthError, SourceOperation, UnexpectedError};
 use xboct_log_ops::{operation_schema, schema_of};
@@ -25,7 +26,7 @@ use xboct_log_ops::{operation_schema, schema_of};
 use crate::accounts::{AccountDetails, UserAccount};
 use crate::auth::{
     AdminApi, AdminSession, AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt,
-    Password, SessionCaller, Username, parse_credential,
+    Password, SessionCaller, Username, bearer_token, parse_credential,
 };
 use crate::contract::{
     AccountDetailsView, AccountList, AccountOperationResult, AccountPasswordResetInput,
@@ -180,15 +181,15 @@ pub(crate) const ROUTES: &[Route] = &[
         access: RouteAccess::Public,
         transport: Transport::Json(JsonRoute {
             operation_id: "hook",
-            summary: "Close tasks found by repository from a hook payload",
+            summary: "Close tasks in the project selected by the hook token",
             kind: RetryKind::Command,
             request: Some(hook_input),
             response: hook_output,
             errors: &[
                 (400, "The input is not valid"),
-                (401, "Sign in is required"),
-                (403, "The caller lacks permission"),
-                (404, "The thing does not exist"),
+                (401, "A valid hook token is required"),
+                (403, "The remote does not match the project repository"),
+                (404, "The thing does not exist or the hook is disabled"),
                 (409, "The change clashes with the current state"),
                 (500, "The operation failed"),
             ],
@@ -449,21 +450,21 @@ pub(crate) fn stateless_router() -> Router<AppState> {
         .route("/api/auth/logout", post(logout))
 }
 
-pub(crate) fn auth_context_router(hook_enabled: bool) -> Router<AppState> {
+pub(crate) fn auth_context_router() -> Router<AppState> {
     Router::new()
-        .route(
-            "/api/hook",
-            post(
-                move |State(state): State<AppState>,
-                      Extension(auth): Extension<AuthContext>,
-                      headers: HeaderMap,
-                      body: Bytes| async move {
-                    hook_endpoint(&state, &headers, &auth, &body, hook_enabled).await
-                },
-            ),
-        )
         .route("/api/auth/state", get(auth_state))
         .route("/api/auth/login", post(login))
+}
+
+pub(crate) fn hook_router(hook_enabled: bool) -> Router<AppState> {
+    Router::new().route(
+        "/api/hook",
+        post(
+            move |State(state): State<AppState>, headers: HeaderMap, body: Bytes| async move {
+                hook_endpoint(&state, &headers, &body, hook_enabled).await
+            },
+        ),
+    )
 }
 
 pub(crate) fn protected_router() -> Router<AppState> {
@@ -515,21 +516,29 @@ pub(crate) fn mcp_router() -> Router<AppState> {
 async fn hook_endpoint(
     state: &AppState,
     headers: &HeaderMap,
-    auth: &AuthContext,
     body: &[u8],
     hook_enabled: bool,
 ) -> Response {
     if !hook_enabled {
         return error_response(&AuthError::HookEndpointDisabled.into());
     }
+    let Some(token) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(bearer_token)
+    else {
+        return error_response(&AuthError::HookTokenRequired.into());
+    };
+    let record = match resolve_webhook_token(&state.db, token).await {
+        Ok(Some(record)) => record,
+        Ok(None) => return error_response(&AuthError::HookTokenRequired.into()),
+        Err(error) => return error_response(&error),
+    };
     let input = match parse_body(body) {
         Ok(input) => input,
         Err(error) => return error_response(&error),
     };
-    let access = match auth.access() {
-        Ok(access) => access,
-        Err(error) => return error_response(&error),
-    };
+    let access = Access::webhook(record.project_id, record.id);
     let ctx = request_ctx(state, headers, access);
     match xboct_log_ops::dispatch(&ctx, "hook", input).await {
         Ok(value) => ok_response(value),
