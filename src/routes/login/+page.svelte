@@ -38,7 +38,7 @@
 			<SessionControl {auth} variant="login" />
 		</div>
 	{:else}
-		<form class="login-card" onsubmit={submit}>
+		<form class="login-card" method="post" onsubmit={submit}>
 			<h1>Sign in</h1>
 			<p>Enter your xboct-log account.</p>
 			<label>

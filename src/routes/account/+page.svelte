@@ -6,6 +6,7 @@
 		type OAuthConnectedApp,
 		revokeConnectedApp,
 	} from "#lib/api/auth/oauth.ts";
+	import PasswordChangeForm from "#lib/components/account/PasswordChangeForm.svelte";
 	import AppBar from "#lib/components/layout/AppBar.svelte";
 	import ErrorNote from "#lib/components/ui/ErrorNote.svelte";
 	import { messageOf } from "#lib/tasks/presentation/display.ts";
@@ -69,40 +70,48 @@
 			<p class="empty">
 				Connected apps are available when account authentication is enabled.
 			</p>
-		{:else if loading}
-			<p class="empty">Loading...</p>
-		{:else if apps.length === 0}
-			<p class="empty" data-testid="oauth-empty">
-				No MCP clients are connected to this account.
-			</p>
 		{:else}
-			<ul class="apps" data-testid="oauth-apps">
-				{#each apps as app (app.clientId)}
-					<li class="app" data-testid="oauth-app">
-						<div class="app-info">
-							<strong class="app-name">{app.clientName}</strong>
-							<span class="app-meta">
-								{app.authorizations}
-								{app.authorizations === 1 ? "authorization" : "authorizations"}
-								- last used {formatTimestamp(app.lastUsedAt)}
-							</span>
-							<span class="app-meta">
-								Connected {formatTimestamp(app.connectedAt)}
-							</span>
-						</div>
-						<Button
-							variant="ghost"
-							size="sm"
-							loading={revoking === app.clientId}
-							disabled={revoking !== null}
-							onclick={() => disconnect(app)}
-							data-testid="oauth-revoke"
-						>
-							Disconnect
-						</Button>
-					</li>
-				{/each}
-			</ul>
+			<PasswordChangeForm onchanged={load} />
+			<section class="apps-section">
+				<h2>Connected MCP clients</h2>
+				{#if loading}
+					<p class="empty">Loading...</p>
+				{:else if apps.length === 0}
+					<p class="empty" data-testid="oauth-empty">
+						No MCP clients are connected to this account.
+					</p>
+				{:else}
+					<ul class="apps" data-testid="oauth-apps">
+						{#each apps as app (app.clientId)}
+							<li class="app" data-testid="oauth-app">
+								<div class="app-info">
+									<strong class="app-name">{app.clientName}</strong>
+									<span class="app-meta">
+										{app.authorizations}
+										{app.authorizations === 1
+											? "authorization"
+											: "authorizations"}
+										- last used {formatTimestamp(app.lastUsedAt)}
+									</span>
+									<span class="app-meta">
+										Connected {formatTimestamp(app.connectedAt)}
+									</span>
+								</div>
+								<Button
+									variant="ghost"
+									size="sm"
+									loading={revoking === app.clientId}
+									disabled={revoking !== null}
+									onclick={() => disconnect(app)}
+									data-testid="oauth-revoke"
+								>
+									Disconnect
+								</Button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</section>
 		{/if}
 		<ErrorNote message={failure} />
 	</div>
@@ -121,8 +130,19 @@
 
 	.content {
 		display: grid;
-		gap: var(--ui-space-3);
-		padding: 0 var(--app-edge-pad) var(--ui-space-4);
+		gap: var(--ui-space-4);
+		padding: var(--ui-space-3) var(--app-edge-pad) var(--ui-space-4);
+	}
+
+	.apps-section {
+		display: grid;
+		gap: var(--ui-space-2);
+		max-width: 48rem;
+	}
+
+	.apps-section h2 {
+		margin: 0;
+		font-size: var(--ui-fs-lg);
 	}
 
 	.empty {

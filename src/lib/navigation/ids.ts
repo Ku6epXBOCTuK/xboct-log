@@ -7,6 +7,7 @@ export const NAV_IDS = [
 	"documents",
 	"tags",
 	"backups",
+	"users",
 	"account",
 ] as const;
 

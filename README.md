@@ -107,6 +107,13 @@ accounts from an older `auth.db` become administrators on the first start.
 hash in `<data>/auth.db`; the name labels it in `user token list`, and
 `user token revoke` removes it by id.
 
+An administrator signed in to a remote instance manages the same accounts from
+the `Users` page: list accounts, create a user with a role, reset a password,
+revoke sessions, and revoke machine tokens and connected OAuth applications.
+Members do not see `Users`, `Backups` or `Activity`, and a direct visit
+redirects to `/tasks`; the server still checks the role on every request. Local
+mode has no `Users` page because account authentication is disabled.
+
 A member gets access only to projects with an explicit grant. A `read` grant
 allows queries, list counts, comments and attachment reads in that project. A
 `write` grant allows all operations in the project, including creating and
@@ -190,7 +197,10 @@ access token bound to `<public-url>/mcp` and the `mcp` scope plus a rotating
 refresh token. Refresh token reuse revokes the whole authorization. OAuth access
 tokens work only on `/mcp`, never on the REST API. Disconnect a client at
 `/account` or with `xboct-log user app revoke <username> <client_id>`; a
-password reset disconnects every OAuth client of that user.
+password reset disconnects every OAuth client of that user. An authenticated
+user changes their own password at `/account`: the server checks the current
+password, keeps the current session, and revokes other sessions, machine tokens
+and connected OAuth applications.
 
 CLI and agent clients can keep using a named machine token with a static header:
 

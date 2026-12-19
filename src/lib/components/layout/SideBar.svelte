@@ -3,6 +3,7 @@
 	import type { AuthState } from "#lib/api/auth/session.ts";
 	import SessionControl from "#lib/components/auth/SessionControl.svelte";
 	import ProjectSection from "#lib/components/projects/ProjectSection.svelte";
+	import { isStandalonePath } from "#lib/navigation/pages.ts";
 	import { useBoard } from "#lib/state/board.svelte.ts";
 	import { page } from "$app/state";
 	import ChevronDown from "~icons/lucide/chevron-down";
@@ -15,11 +16,7 @@
 
 	const { stats, ui } = useBoard();
 
-	const standalonePage = $derived(
-		page.url.pathname === "/backups" ||
-			page.url.pathname === "/tags" ||
-			page.url.pathname === "/account",
-	);
+	const standalonePage = $derived(isStandalonePath(page.url.pathname));
 </script>
 
 <aside class="sidebar">
@@ -41,6 +38,7 @@
 		</div>
 	</div>
 	<PrimaryNav
+		{auth}
 		taskCount={stats.activeTasks}
 		inProgressCount={stats.inProgress}
 		collapsed={ui.navCollapsed}

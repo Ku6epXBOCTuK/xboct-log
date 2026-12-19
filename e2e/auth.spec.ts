@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 type AuthState =
 	| { mode: "local" }
-	| { mode: "required"; session: { username: string } | null };
+	| { mode: "required"; session: { username: string; role: "member" } | null };
 
 async function mockAuth(page: Page, initial: AuthState) {
 	let state = initial;
@@ -17,7 +17,7 @@ async function mockAuth(page: Page, initial: AuthState) {
 			const body = request.postDataJSON() as { username: string };
 			state = {
 				mode: "required",
-				session: { username: body.username },
+				session: { username: body.username, role: "member" },
 			};
 			await route.fulfill({
 				json: { ok: true, username: body.username, token: "e2e-token" },
@@ -57,7 +57,7 @@ test("the login page shows the current account and offers to switch", async ({
 }) => {
 	await mockAuth(page, {
 		mode: "required",
-		session: { username: "alice" },
+		session: { username: "alice", role: "member" },
 	});
 	await page.goto("/login");
 

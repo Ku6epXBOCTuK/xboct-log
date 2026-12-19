@@ -8,11 +8,18 @@ const signedIn: AuthState = {
 	mode: "required",
 	session: { username: "alice", role: "member" },
 };
+const admin: AuthState = {
+	mode: "required",
+	session: { username: "root", role: "admin" },
+};
 
 describe("authRedirect", () => {
 	it("does not show the login page when authentication is disabled", () => {
 		expect(authRedirect(local, "/login")).toBe("/");
 		expect(authRedirect(local, "/tasks")).toBeNull();
+		expect(authRedirect(local, "/backups")).toBeNull();
+		expect(authRedirect(local, "/activity")).toBeNull();
+		expect(authRedirect(local, "/users")).toBe("/tasks");
 	});
 
 	it("sends an anonymous visitor to the login page", () => {
@@ -24,6 +31,19 @@ describe("authRedirect", () => {
 	it("keeps a signed-in user in the app and lets them open the login page", () => {
 		expect(authRedirect(signedIn, "/tasks")).toBeNull();
 		expect(authRedirect(signedIn, "/login")).toBeNull();
+	});
+
+	it("redirects a member away from administrator pages", () => {
+		expect(authRedirect(signedIn, "/users")).toBe("/tasks");
+		expect(authRedirect(signedIn, "/backups")).toBe("/tasks");
+		expect(authRedirect(signedIn, "/activity")).toBe("/tasks");
+		expect(authRedirect(signedIn, "/account")).toBeNull();
+	});
+
+	it("lets an administrator open every instance page", () => {
+		expect(authRedirect(admin, "/users")).toBeNull();
+		expect(authRedirect(admin, "/backups")).toBeNull();
+		expect(authRedirect(admin, "/activity")).toBeNull();
 	});
 
 	it("lets anonymous visitors reach the consent page", () => {

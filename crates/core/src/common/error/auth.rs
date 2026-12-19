@@ -80,11 +80,11 @@ impl AppErrorDomain for AuthError {
             | Self::SignInRequiresHttps
             | Self::CrossOriginCookieAccess
             | Self::InvalidOriginHeader
-            | Self::CrossOriginNotAllowed => AppErrorKind::Forbidden,
-            Self::InvalidCredentials
-            | Self::SignInRequired
-            | Self::CurrentPasswordIncorrect
-            | Self::CurrentSessionInactive => AppErrorKind::Unauthorized,
+            | Self::CrossOriginNotAllowed
+            | Self::CurrentPasswordIncorrect => AppErrorKind::Forbidden,
+            Self::InvalidCredentials | Self::SignInRequired | Self::CurrentSessionInactive => {
+                AppErrorKind::Unauthorized
+            }
             Self::TooManySignInAttempts => AppErrorKind::RateLimited,
             Self::CannotDemoteLastAdministrator
             | Self::PasswordChangedConcurrently

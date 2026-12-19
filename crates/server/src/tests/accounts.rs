@@ -429,7 +429,7 @@ async fn account_routes_revoke_credentials_and_change_own_password_without_leaki
         .to_string(),
     )
     .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, headers, body) = send(
         &app.router,
         Method::PUT,

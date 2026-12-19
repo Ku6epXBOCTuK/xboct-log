@@ -424,13 +424,10 @@ pub(crate) const ROUTES: &[Route] = &[
             response: schema::<AccountOperationResult>,
             errors: &[
                 (400, "The input is not valid"),
-                (
-                    401,
-                    "Sign in is required or the current password is incorrect",
-                ),
+                (401, "Sign in is required"),
                 (
                     403,
-                    "An interactive session is required or the origin is not allowed",
+                    "An interactive session is required, the origin is not allowed, or the current password is incorrect",
                 ),
                 (404, "Authentication is disabled"),
                 (409, "The password was changed concurrently"),

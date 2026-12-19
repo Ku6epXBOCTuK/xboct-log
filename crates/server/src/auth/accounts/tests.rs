@@ -836,7 +836,7 @@ async fn change_own_password_checks_current_password_and_keeps_only_current_sess
         )
         .await
         .unwrap_err();
-    assert_eq!(error.kind(), AppErrorKind::Unauthorized);
+    assert_eq!(error.kind(), AppErrorKind::Forbidden);
     assert_eq!(
         store
             .authenticate(attempt("alice", "correct horse battery"))

@@ -1,4 +1,5 @@
 import { isTaskId } from "#lib/tasks/route.ts";
+import { isPagePath } from "./pages.ts";
 
 export const CATEGORIES = [
 	"tasks",
@@ -52,13 +53,7 @@ export function appPath(pathname: string): string | null {
 	const category = CATEGORIES.find((item) => item === head);
 
 	if (segments.length === 1) {
-		if (
-			category !== undefined ||
-			head === "backups" ||
-			head === "tags" ||
-			head === "plans" ||
-			head === "account"
-		) {
+		if (category !== undefined || isPagePath(pathname)) {
 			return pathname;
 		}
 		return null;

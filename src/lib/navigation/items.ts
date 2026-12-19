@@ -14,6 +14,7 @@ import FolderKanban from "~icons/lucide/folder-kanban";
 import ListOrdered from "~icons/lucide/list-ordered";
 import Tag from "~icons/lucide/tag";
 import User from "~icons/lucide/user";
+import Users from "~icons/lucide/users";
 
 type Icon = Component<SvelteHTMLElements["svg"]>;
 
@@ -84,6 +85,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
 		icon: DatabaseBackup,
 		href: () => resolve("/backups"),
 		active: (pathname) => pathname === "/backups",
+	},
+	{
+		id: "users",
+		label: "Users",
+		icon: Users,
+		href: () => resolve("/users"),
+		active: (pathname) => pathname === "/users",
 	},
 	{
 		id: "account",

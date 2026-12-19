@@ -1,6 +1,8 @@
 <script lang="ts">
 	import IconButton from "@ku6epxboctuk/ui-kit/components/IconButton.svelte";
+	import type { AuthState } from "#lib/api/auth/session.ts";
 	import { NAV_ITEMS } from "#lib/navigation/items.ts";
+	import { allows, pageFor } from "#lib/navigation/pages.ts";
 	import { parsePath } from "#lib/navigation/paths.ts";
 	import { useBoard } from "#lib/state/board.svelte.ts";
 	import { page } from "$app/state";
@@ -8,20 +10,24 @@
 	import PinOff from "~icons/lucide/pin-off";
 
 	interface Props {
+		auth: AuthState;
 		taskCount: number;
 		inProgressCount: number;
 		collapsed?: boolean;
 	}
 
-	let { taskCount, inProgressCount, collapsed = false }: Props = $props();
+	let { auth, taskCount, inProgressCount, collapsed = false }: Props = $props();
 
 	const { ui } = useBoard();
 
 	const project = $derived(parsePath(page.url.pathname).project);
+	const items = $derived(
+		NAV_ITEMS.filter((item) => allows(auth, pageFor(item.id).access)),
+	);
 </script>
 
 <nav class="primary-nav" class:collapsed aria-label="Primary navigation">
-	{#each NAV_ITEMS as item (item.id)}
+	{#each items as item (item.id)}
 		{@const active = item.active(page.url.pathname)}
 		{@const pinned = ui.isPinned(item.id)}
 		<div

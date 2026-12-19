@@ -121,6 +121,8 @@ describe("appPath", () => {
 		expect(appPath("/tags")).toBe("/tags");
 		expect(appPath("/plans")).toBe("/plans");
 		expect(appPath("/documents")).toBe("/documents");
+		expect(appPath("/users")).toBe("/users");
+		expect(appPath("/account")).toBe("/account");
 		expect(appPath("/tags/x")).toBeNull();
 	});
 
