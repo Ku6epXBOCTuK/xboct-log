@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.27.1](https://github.com/Ku6epXBOCTuK/xboct-log/compare/a15627bd60e19c3943c7bb353cb46f5a4e07faf1..v0.27.1) - 2026-12-20
+#### Bug Fixes
+- (**backups**) keep server filesystem paths out of client responses - ([a15627b](https://github.com/Ku6epXBOCTuK/xboct-log/commit/a15627bd60e19c3943c7bb353cb46f5a4e07faf1)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.27.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/0da678f2f5783fd62d90daa6c22c1721fed93262..v0.27.0) - 2026-12-20
 #### Features
 - (**accounts**) unify account management in AccountService - ([b7d7dfe](https://github.com/Ku6epXBOCTuK/xboct-log/commit/b7d7dfeef09faa9b498dde80c4143c1726f13d26)) - Ku6epXBOCTuK
