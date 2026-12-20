@@ -2,6 +2,32 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.27.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/0da678f2f5783fd62d90daa6c22c1721fed93262..v0.27.0) - 2026-12-20
+#### Features
+- (**accounts**) unify account management in AccountService - ([b7d7dfe](https://github.com/Ku6epXBOCTuK/xboct-log/commit/b7d7dfeef09faa9b498dde80c4143c1726f13d26)) - Ku6epXBOCTuK
+- (**auth**) serve the signed-in board through a loopback gateway - ([a6810a8](https://github.com/Ku6epXBOCTuK/xboct-log/commit/a6810a86f6c8193f45db50e67ad74977095c8841)) - Ku6epXBOCTuK
+- (**auth**) add user management and password change to the UI - ([9312e19](https://github.com/Ku6epXBOCTuK/xboct-log/commit/9312e19d475cee83ad2bb24cbcf0962b0ff5cfb6)) - Ku6epXBOCTuK
+- (**auth**) add typed user identifiers - ([66e0250](https://github.com/Ku6epXBOCTuK/xboct-log/commit/66e0250ea121d2c8f4c4b252a21c116821f80c81)) - Ku6epXBOCTuK
+- (**auth**) give session a public id and carry it through authentication - ([e1842ff](https://github.com/Ku6epXBOCTuK/xboct-log/commit/e1842ff52559aaec06710c691f98b0550423feb6)) - Ku6epXBOCTuK
+- (**auth**) add OAuth 2.1 authorization for MCP clients - ([caa0148](https://github.com/Ku6epXBOCTuK/xboct-log/commit/caa0148a3a2da073d70fac30bd8d11144d5ad0f9)) - Ku6epXBOCTuK
+- (**auth**) add named machine tokens for API and MCP clients - ([70d1e55](https://github.com/Ku6epXBOCTuK/xboct-log/commit/70d1e553c65d5ecdaebbb0ddaed68039aa097e8c)) - Ku6epXBOCTuK
+- (**demo**) ad generated demo instance with scheduled reset - ([0f62f24](https://github.com/Ku6epXBOCTuK/xboct-log/commit/0f62f24d7d09d9754ccfb244ee7e979af0928e18)) - Ku6epXBOCTuK
+- (**deploy**) ship Linux release and installer - ([28fa12f](https://github.com/Ku6epXBOCTuK/xboct-log/commit/28fa12ff3956a32d0999468a071a525e56a2535f)) - Ku6epXBOCTuK
+- (**projects**) centralize projects repository key normalization - ([b11c46a](https://github.com/Ku6epXBOCTuK/xboct-log/commit/b11c46afcbfd3930712cdfad69da63cbf0b2d23a)) - Ku6epXBOCTuK
+- (**server**) add account management REST API - ([85df3cf](https://github.com/Ku6epXBOCTuK/xboct-log/commit/85df3cf441ec2a8193afa32d111c99c1f7629559)) - Ku6epXBOCTuK
+- (**server**) model reverse proxy request origin and limits - ([bb51eb9](https://github.com/Ku6epXBOCTuK/xboct-log/commit/bb51eb975a1aa0f24aa31b6b90681383bd631e8a)) - Ku6epXBOCTuK
+- (**server**) serve the SPA from an external web folder and unify data paths - ([0da678f](https://github.com/Ku6epXBOCTuK/xboct-log/commit/0da678f2f5783fd62d90daa6c22c1721fed93262)) - Ku6epXBOCTuK
+- require per-project hook tokens for /api/hook - ([0dacb08](https://github.com/Ku6epXBOCTuK/xboct-log/commit/0dacb08fff484ce892d2f023a07d12541fe658ff)) - Ku6epXBOCTuK
+#### Bug Fixes
+- (**tasks**) reconcile linked statuses when an epic closes - ([4b70021](https://github.com/Ku6epXBOCTuK/xboct-log/commit/4b700213c59391528be59e243e7119dc3e1890aa)) - Ku6epXBOCTuK
+#### Refactoring
+- (**auth**) unify account ownership and route CLI users through it - ([27e8d7a](https://github.com/Ku6epXBOCTuK/xboct-log/commit/27e8d7a13f5a7949c6e277dcf754d91f94dba511)) - Ku6epXBOCTuK
+- (**cli**) parse commands with clap derive and env attributes - ([63c3b24](https://github.com/Ku6epXBOCTuK/xboct-log/commit/63c3b24cf48931576a1dcda4b2be70cc61d611c6)) - Ku6epXBOCTuK
+- (**error**) replace free-form AppError messages with typerd errors - ([81182f1](https://github.com/Ku6epXBOCTuK/xboct-log/commit/81182f1cfefd138e17f695c61edb7a7c88fd239e)) - Ku6epXBOCTuK
+- (**vscode-ext**) remove server lifecycle management - ([b7c5db9](https://github.com/Ku6epXBOCTuK/xboct-log/commit/b7c5db99f8bb10040acafc958ac2e8df72e3f267)) - Ku6epXBOCTuK
+
+- - -
+
 ## [v0.26.0](https://github.com/Ku6epXBOCTuK/xboct-log/compare/1f08d118e85e1e90e45b8444f6bc93622f860325..v0.26.0) - 2026-12-17
 #### Features
 - (**activity**) store and expose full call context - ([fb1f3ad](https://github.com/Ku6epXBOCTuK/xboct-log/commit/fb1f3ad59889cdc7492ac540ff935f2e0a641ef2)) - Ku6epXBOCTuK
