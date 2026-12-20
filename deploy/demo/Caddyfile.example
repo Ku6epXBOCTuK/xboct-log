@@ -1,0 +1,16 @@
+# Caddy template for the xboct-log demo instance.
+# install.sh renders this file into /etc/caddy/conf.d/xboct-log-demo.caddy.
+# Keep the original Host header: Caddy passes it through by default.
+# max_size covers one 20 MB attachment encoded as base64 plus the JSON body.
+
+{$XBOCT_LOG_PUBLIC_HOST} {
+	request_body {
+		max_size 30MB
+	}
+
+	reverse_proxy 127.0.0.1:{$XBOCT_LOG_PORT} {
+		flush_interval -1
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

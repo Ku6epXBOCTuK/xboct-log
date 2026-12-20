@@ -15,6 +15,7 @@ pub struct Config {
     pub login_max_per_source: i64,
     pub login_max_per_user: i64,
     pub login_window_secs: i64,
+    pub password_min_length: usize,
     pub public_url: Option<String>,
 }
 
@@ -60,6 +61,7 @@ impl Config {
             login_max_per_source: positive_int(&read, "XBOCT_LOG_LOGIN_MAX_PER_SOURCE", 100),
             login_max_per_user: positive_int(&read, "XBOCT_LOG_LOGIN_MAX_PER_USER", 10),
             login_window_secs: positive_int(&read, "XBOCT_LOG_LOGIN_WINDOW_SECS", 900),
+            password_min_length: password_min_length(&read)?,
             public_url: read("XBOCT_LOG_PUBLIC_URL"),
         })
     }
@@ -188,6 +190,23 @@ fn session_ttl_secs(lookup: &impl Fn(&str) -> Option<String>) -> i64 {
     if secs > 0 { secs } else { 604_800 }
 }
 
+fn password_min_length(read: &impl Fn(&str) -> Option<String>) -> Result<usize, ConfigError> {
+    let name = "XBOCT_LOG_PASSWORD_MIN_LENGTH";
+    let Some(value) = read(name) else {
+        return Ok(12);
+    };
+    value
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .filter(|length| (1..=4096).contains(length))
+        .ok_or_else(|| ConfigError::InvalidValue {
+            name: name.to_owned(),
+            value,
+            expected: "an integer from 1 to 4096",
+        })
+}
+
 fn positive_int(lookup: &impl Fn(&str) -> Option<String>, name: &str, fallback: i64) -> i64 {
     lookup(name)
         .and_then(|value| parse_int(&value))
@@ -271,6 +290,7 @@ mod tests {
         assert_eq!(config.login_max_per_source, 100);
         assert_eq!(config.login_max_per_user, 10);
         assert_eq!(config.login_window_secs, 900);
+        assert_eq!(config.password_min_length, 12);
         assert_eq!(config.public_url, None);
     }
 
@@ -297,6 +317,7 @@ mod tests {
                 ("XBOCT_LOG_LOGIN_MAX_PER_SOURCE", "200"),
                 ("XBOCT_LOG_LOGIN_MAX_PER_USER", "5"),
                 ("XBOCT_LOG_LOGIN_WINDOW_SECS", "60"),
+                ("XBOCT_LOG_PASSWORD_MIN_LENGTH", "4"),
                 ("XBOCT_LOG_PUBLIC_URL", "https://tracker.example"),
             ]),
         )
@@ -319,6 +340,7 @@ mod tests {
         assert_eq!(config.login_max_per_source, 200);
         assert_eq!(config.login_max_per_user, 5);
         assert_eq!(config.login_window_secs, 60);
+        assert_eq!(config.password_min_length, 4);
         assert_eq!(
             config.public_url.as_deref(),
             Some("https://tracker.example")
@@ -352,6 +374,9 @@ mod tests {
             ("XBOCT_LOG_BACKUP_WEEKDAY", "7"),
             ("XBOCT_LOG_BACKUP_DAILY_KEEP", "-1"),
             ("XBOCT_LOG_BACKUP_AUTO_INTERVAL_MIN", "0"),
+            ("XBOCT_LOG_PASSWORD_MIN_LENGTH", "0"),
+            ("XBOCT_LOG_PASSWORD_MIN_LENGTH", "4097"),
+            ("XBOCT_LOG_PASSWORD_MIN_LENGTH", "abc"),
         ] {
             let error = Config::from_lookup(
                 data(),

@@ -4,8 +4,6 @@ use argon2::{Argon2, PasswordHash, PasswordHasher as _, PasswordVerifier};
 use tokio::sync::Semaphore;
 use xboct_log_core::{AppError, AuthError, Result, SourceOperation, UnexpectedError};
 
-const PASSWORD_MIN_LENGTH: usize = 12;
-
 // NOTE: unknown users verify this hash so their work matches a wrong password.
 const DUMMY_PASSWORD: &str = "xboct-log dummy password";
 
@@ -32,12 +30,9 @@ pub(crate) fn dummy_password() -> Password {
     Password::new(DUMMY_PASSWORD)
 }
 
-pub(crate) fn validate_password(password: &Password) -> Result<()> {
-    if password.0.chars().count() < PASSWORD_MIN_LENGTH {
-        return Err(AuthError::PasswordTooShort {
-            min: PASSWORD_MIN_LENGTH,
-        }
-        .into());
+pub(crate) fn validate_password(password: &Password, min_length: usize) -> Result<()> {
+    if password.0.chars().count() < min_length {
+        return Err(AuthError::PasswordTooShort { min: min_length }.into());
     }
     if password.0.len() > 4096 {
         return Err(AuthError::PasswordTooLong.into());

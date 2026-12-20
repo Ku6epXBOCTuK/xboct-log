@@ -90,6 +90,7 @@ async fn test_app_with(events: Events, migrated: bool) -> TestApp {
         login_max_per_source: 100,
         login_max_per_user: 10,
         login_window_secs: 900,
+        password_min_length: 12,
         public_url: None,
     };
     let db = Arc::new(db);

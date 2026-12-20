@@ -15,7 +15,11 @@ impl AuthRuntime {
     pub async fn open(config: &Config, projects: Arc<dyn ProjectCatalog>) -> Result<Self> {
         let repo = Arc::new(AuthRepository::open(config.data.auth_db(), config).await?);
         let auth = Arc::new(AuthService::new(repo));
-        let accounts = Arc::new(AccountService::new(auth.clone(), projects));
+        let accounts = Arc::new(AccountService::new(
+            auth.clone(),
+            projects,
+            config.password_min_length,
+        ));
         Ok(Self { auth, accounts })
     }
 

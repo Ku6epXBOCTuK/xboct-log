@@ -13,6 +13,7 @@
 		"dev": "pnpm contract:generate && node scripts/dev.mjs",
 		"dev:seed": "node scripts/dev-seed.mjs",
 		"seed:profile": "node scripts/seed-from-shape.mjs",
+		"demo:build": "node scripts/demo/build.mjs",
 		"build": "pnpm contract:generate && pnpm build:spa",
 		"build:spa": "vite build && node scripts/web-manifest.mjs",
 		"build:ext": "node vscode-extension/scripts/build-ext.mjs",

@@ -176,11 +176,20 @@ pub(crate) fn test_authority() -> OfflineAuthority {
 pub struct AccountService {
     auth: Arc<AuthService>,
     projects: Arc<dyn ProjectCatalog>,
+    password_min_length: usize,
 }
 
 impl AccountService {
-    pub(super) fn new(auth: Arc<AuthService>, projects: Arc<dyn ProjectCatalog>) -> Self {
-        Self { auth, projects }
+    pub(super) fn new(
+        auth: Arc<AuthService>,
+        projects: Arc<dyn ProjectCatalog>,
+        password_min_length: usize,
+    ) -> Self {
+        Self {
+            auth,
+            projects,
+            password_min_length,
+        }
     }
 
     pub async fn list_accounts<A: AdminAuthority>(&self, _: &A) -> Result<Vec<UserAccount>> {
@@ -295,7 +304,7 @@ impl AccountService {
         password: Password,
         role: InstanceRole,
     ) -> Result<Actor> {
-        validate_password(&password)?;
+        validate_password(&password, self.password_min_length)?;
         let hash = self.auth.repo().passwords.hash(password).await?;
         let id = UserId::generate()?;
         let mut tx = self.auth.repo().db.begin().await?;
@@ -467,7 +476,7 @@ impl AccountService {
         username: &Username,
         password: Password,
     ) -> Result<()> {
-        validate_password(&password)?;
+        validate_password(&password, self.password_min_length)?;
         let hash = self.auth.repo().passwords.hash(password).await?;
         let now = now_secs();
         let mut tx = self.auth.repo().db.begin().await?;
@@ -507,7 +516,7 @@ impl AccountService {
         {
             return Err(xboct_log_core::AuthError::CurrentPasswordIncorrect.into());
         }
-        validate_password(&new_password)?;
+        validate_password(&new_password, self.password_min_length)?;
         let new_hash = self.auth.repo().passwords.hash(new_password).await?;
         let now = now_secs();
         let mut tx = self.auth.repo().db.begin().await?;

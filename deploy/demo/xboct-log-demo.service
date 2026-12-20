@@ -1,0 +1,27 @@
+[Unit]
+Description=Xboct Log demo task tracker
+Documentation=https://github.com/Ku6epXBOCTuK/xboct-log
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xboct-log-demo
+Group=xboct-log-demo
+EnvironmentFile=/etc/xboct-log-demo/xboct-log-demo.env
+ExecStart=/opt/xboct-log-demo/current/xboct-log --host 127.0.0.1 --no-open
+Restart=on-failure
+RestartSec=5
+StateDirectory=xboct-log-demo
+StateDirectoryMode=0750
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
