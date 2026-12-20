@@ -153,12 +153,22 @@ export async function run({ client, data, check }) {
 			await client.callTool("backup_create", {}),
 			"backup_create",
 		);
-		assert.ok(result.path.endsWith(".db"), `unexpected path ${result.path}`);
-		backupName = result.path;
+		assert.equal(
+			result.path,
+			undefined,
+			"backup_create must not return a path",
+		);
+		assert.equal(result.kind, "manual");
+		assert.ok(result.name.endsWith(".db"), `unexpected name ${result.name}`);
+		assert.ok(result.size > 0, "the fresh backup is empty");
+		assert.equal(typeof result.mtime, "string");
+		backupName = result.name;
 	});
 	await check("backup_list", async () => {
 		const result = ok(await client.callTool("backup_list", {}), "backup_list");
-		const names = items(result, "backup_list").map((item) => item.path);
+		const listed = items(result, "backup_list");
+		assert.ok(listed.every((item) => item.path === undefined));
+		const names = listed.map((item) => item.name);
 		assert.ok(names.includes(backupName), "the fresh backup is not listed");
 	});
 

@@ -133,6 +133,7 @@ async fn a_failed_auto_backup_rejects_the_command_before_any_change() {
     let result = call_tool(&router, &session, "tags_create", json!({"name": "active"})).await;
 
     assert_eq!(result.get("isError"), Some(&json!(true)), "{result}");
+    assert!(!result.to_string().contains(&dir.display().to_string()));
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM tags WHERE name = 'active'")
         .fetch_one(state.db.pool())
         .await

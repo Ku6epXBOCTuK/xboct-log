@@ -10,23 +10,22 @@ use axum::{
     },
     routing::{any, delete, get, post, put},
 };
-use chrono::Local;
 use schemars::JsonSchema;
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use xboct_log_core::{
-    APP_NAME, Access, AppError, AttachmentId, BackupKind, RepoKey, attachment_format,
+    APP_NAME, Access, AppError, AttachmentId, RepoKey, attachment_format,
     media::AttachmentKind as Kind, read_attachment_file, read_deleted_attachment_file,
-    resolve_webhook_token, run_backup,
+    resolve_webhook_token,
 };
 use xboct_log_core::{AuthError, SourceOperation, UnexpectedError};
 use xboct_log_ops::{operation_schema, schema_of};
 
 use crate::accounts::{AccountDetails, UserAccount};
 use crate::auth::{
-    AdminApi, AdminSession, AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt,
-    Password, SessionCaller, Username, bearer_token, parse_credential,
+    AdminSession, AuthContext, AuthMode, AuthOutcome, COOKIE_NAME, LoginAttempt, Password,
+    SessionCaller, Username, bearer_token, parse_credential,
 };
 use crate::contract::{
     AccountDetailsView, AccountList, AccountOperationResult, AccountPasswordResetInput,
@@ -96,7 +95,6 @@ pub(crate) enum Transport {
     Binary,
     Document,
     Protocol,
-    Snapshot,
 }
 
 pub(crate) struct Route {
@@ -220,12 +218,6 @@ pub(crate) const ROUTES: &[Route] = &[
         path: "/api/events",
         access: RouteAccess::Session,
         transport: Transport::Stream,
-    },
-    Route {
-        method: RouteMethod::Post,
-        path: "/api/backup",
-        access: RouteAccess::Session,
-        transport: Transport::Snapshot,
     },
     Route {
         method: RouteMethod::Get,
@@ -487,7 +479,6 @@ pub(crate) fn protected_router() -> Router<AppState> {
     Router::new()
         .route("/api/openapi.json", get(openapi_document))
         .route("/api/events", get(events))
-        .route("/api/backup", post(backup))
         .route("/media/{id}", get(media))
         .route("/deleted/media/{id}", get(deleted_media))
 }
@@ -1009,49 +1000,6 @@ async fn events(
 fn sse_event<T: serde::Serialize>(name: &str, data: &T) -> Event {
     let payload = serde_json::to_string(data).unwrap_or_else(|_| "null".to_owned());
     Event::default().event(name).data(payload)
-}
-
-#[derive(serde::Serialize)]
-struct BackupSaved {
-    ok: bool,
-    path: String,
-}
-
-#[derive(serde::Serialize)]
-struct BackupFailed {
-    ok: bool,
-    error: String,
-}
-
-async fn backup(State(state): State<AppState>, _admin: AdminApi) -> Response {
-    let backup_dir = state.config.data.backups();
-    let saved = run_backup(
-        &state.db,
-        &backup_dir,
-        &state.config.backup,
-        BackupKind::Manual,
-        Local::now(),
-    )
-    .await;
-
-    match saved {
-        Ok(path) => (
-            StatusCode::OK,
-            Json(BackupSaved {
-                ok: true,
-                path: path.to_string_lossy().into_owned(),
-            }),
-        )
-            .into_response(),
-        Err(error) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(BackupFailed {
-                ok: false,
-                error: error.message(),
-            }),
-        )
-            .into_response(),
-    }
 }
 
 async fn media(

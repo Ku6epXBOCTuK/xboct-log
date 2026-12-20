@@ -4,8 +4,8 @@ use super::{AppError, AppErrorDomain, AppErrorKind, ConflictReason};
 pub enum BackupsError {
     #[error("the backup directory is not configured")]
     DirectoryNotConfigured,
-    #[error("not a SQLite database: {path}")]
-    NotSqlite { path: String },
+    #[error("not a SQLite database")]
+    NotSqlite,
     #[error("integrity check failed: {verdict}")]
     IntegrityCheckFailed { verdict: String },
     #[error("no migration history table, this is not a backup")]
@@ -14,18 +14,17 @@ pub enum BackupsError {
     NewerVersion { versions: String },
     #[error("another restore is already running")]
     RestoreAlreadyRunning,
-    #[error("no free backup file name for {path}")]
-    NoFreeFileName { path: String },
-    #[error("{primary}; removing {path} failed: {cleanup}")]
+    #[error("no free backup file name for {name}")]
+    NoFreeFileName { name: String },
+    #[error("{primary}; removing the temporary file for {name} failed: {cleanup}")]
     CleanupFailed {
         primary: Box<AppError>,
-        path: String,
+        name: String,
         cleanup: std::io::Error,
     },
-    #[error("snapshot saved to {target} but temporary file {temporary} was not removed: {cleanup}")]
+    #[error("snapshot {name} was saved but its temporary file was not removed: {cleanup}")]
     TemporaryNotRemoved {
-        target: String,
-        temporary: String,
+        name: String,
         cleanup: std::io::Error,
     },
     #[error("{primary}; cleanup failed: {cleanup}")]
@@ -39,7 +38,7 @@ impl AppErrorDomain for BackupsError {
     fn kind(&self) -> AppErrorKind {
         match self {
             Self::DirectoryNotConfigured
-            | Self::NotSqlite { .. }
+            | Self::NotSqlite
             | Self::IntegrityCheckFailed { .. }
             | Self::NoMigrationHistory
             | Self::NewerVersion { .. } => AppErrorKind::Validation,

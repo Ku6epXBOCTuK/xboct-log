@@ -39,16 +39,13 @@ foreach ($instance in $instances) {
 
 foreach ($target in $targets) {
 	try {
-		$backup = Invoke-RestMethod -Uri "http://127.0.0.1:$($target.Port)/api/backup" -Method Post `
+		$backup = Invoke-RestMethod -Uri "http://127.0.0.1:$($target.Port)/api/backup_create" -Method Post `
 			-ContentType "application/json" -Body "{}" -TimeoutSec 30
 	}
 	catch {
 		throw "$($target.Instance): the database backup failed: $($_.Exception.Message)"
 	}
-	if ($backup.ok -ne $true) {
-		throw "$($target.Instance): the database backup failed: $($backup.error)"
-	}
-	Write-Host "$($target.Instance) database backup: $($backup.path)"
+	Write-Host "$($target.Instance) database backup: $($backup.kind)/$($backup.name)"
 }
 
 Write-Host "building the spa"

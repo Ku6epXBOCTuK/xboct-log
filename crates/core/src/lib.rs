@@ -123,7 +123,7 @@ pub use request_log::{
     record_request, search_request_log,
 };
 pub use restore::{
-    BackupPath, RestoreOutcome, SnapshotInfo, inspect_snapshot, resolve_backup, restore_backup,
+    OfflineRestoreOutcome, RestoreOutcome, SnapshotInfo, inspect_backup, restore_backup,
     restore_snapshot_offline,
 };
 pub use scheduler::{

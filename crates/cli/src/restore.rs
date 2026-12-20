@@ -5,7 +5,7 @@ use std::{
 };
 
 use chrono::{SecondsFormat, Utc};
-use xboct_log_core::{BackupPath, DataDir, Missing, list_backups, restore_snapshot_offline};
+use xboct_log_core::{DataDir, list_backups, restore_snapshot_offline};
 
 use crate::{
     args::{Restore, RestoreCommand},
@@ -39,12 +39,13 @@ fn list(backup_dir: &Path) -> Result<(), String> {
         return Ok(());
     }
     for file in files {
+        let path = backup_dir.join(file.kind.directory()).join(&file.name);
         println!(
             "{}  {:<6}  {:>8}  {}",
             file.mtime,
             file.kind.directory(),
             file.size,
-            file.path.display()
+            path.display()
         );
     }
     Ok(())
@@ -58,7 +59,7 @@ async fn apply(
 ) -> Result<(), String> {
     let source = absolute(source)?;
     if !source.is_file() {
-        return Err(Missing::new(&BackupPath::new(&source)).to_string());
+        return Err(format!("backup {} not found", source.display()));
     }
     if let Some(port) = port
         && listening(port).await
@@ -74,8 +75,9 @@ async fn apply(
         .await
         .map_err(|error| error.to_string())?;
 
-    if !outcome.safety_path.is_empty() {
-        println!("current database saved to {}", outcome.safety_path);
+    if let Some(safety) = &outcome.safety {
+        let path = backup_dir.join(safety.kind.directory()).join(&safety.name);
+        println!("current database saved to {}", path.display());
     }
     println!("restored {} -> {}", source.display(), db.display());
     println!("snapshot date: {}", modified_at(&metadata));

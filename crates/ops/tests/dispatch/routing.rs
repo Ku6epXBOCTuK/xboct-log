@@ -51,6 +51,34 @@ async fn rejects_unknown_operations_and_fields() {
 }
 
 #[tokio::test]
+async fn backup_responses_expose_details_without_server_paths() {
+    let dir = xboct_log_test_support::scratch_dir("backup-ops");
+    let ctx = media_context(&dir).await;
+    let root = dir.display().to_string();
+
+    let created = dispatch(&ctx, "backup_create", json!({})).await.unwrap();
+    assert!(created.get("path").is_none());
+    assert_eq!(created["kind"], "manual");
+    let name = created["name"].as_str().unwrap();
+    assert!(name.ends_with(".db"));
+    assert!(created["size"].as_u64().unwrap() > 0);
+    assert!(created["mtime"].is_string());
+    assert!(!created.to_string().contains(&root));
+
+    let listed = dispatch(&ctx, "backup_list", json!({})).await.unwrap();
+    assert!(!listed.to_string().contains(&root));
+    let items = listed["items"].as_array().unwrap();
+    assert!(items.iter().all(|item| item.get("path").is_none()));
+    assert!(
+        items
+            .iter()
+            .any(|item| item["kind"] == "manual" && item["name"] == name)
+    );
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn empty_input_accepts_empty_object_and_rejects_fields() {
     let ctx = context().await;
     dispatch(&ctx, "scopes_project_ids", json!({}))

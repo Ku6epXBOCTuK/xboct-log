@@ -1,11 +1,11 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, Local};
 
 use crate::{
-    AppError, BackupConfig, BackupKind, Db, Result, SourceOperation, UnexpectedError,
+    AppError, BackupConfig, BackupFile, BackupKind, Db, Result, SourceOperation, UnexpectedError,
     backup::run_backup,
 };
 
@@ -80,7 +80,7 @@ pub async fn maybe_auto_backup(
     config: &BackupConfig,
     state: &AutoBackup,
     now: DateTime<Local>,
-) -> Result<Option<PathBuf>> {
+) -> Result<Option<BackupFile>> {
     if config.disabled {
         return Ok(None);
     }
@@ -98,17 +98,18 @@ pub async fn maybe_auto_backup(
         return Ok(None);
     }
 
-    let path = run_backup(db, dir, config, BackupKind::Auto, now).await?;
+    let backup = run_backup(db, dir, config, BackupKind::Auto, now).await?;
     state
         .last_at
         .store(now.timestamp_millis(), Ordering::SeqCst);
-    Ok(Some(path))
+    Ok(Some(backup))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use std::path::PathBuf;
 
     fn at(hour: u32, minute: u32, second: u32) -> DateTime<Local> {
         Local
@@ -138,7 +139,13 @@ mod tests {
         let first = maybe_auto_backup(&db, &backups, &config(), &state, start)
             .await
             .unwrap();
-        assert!(first.is_some_and(|path| path.exists()));
+        let saved = first.expect("first auto backup");
+        assert!(
+            backups
+                .join(saved.kind.directory())
+                .join(&saved.name)
+                .exists()
+        );
 
         let second = maybe_auto_backup(
             &db,
@@ -229,7 +236,7 @@ mod tests {
         let retried = maybe_auto_backup(&db, &backups, &config(), &state, now)
             .await
             .unwrap();
-        assert!(retried.is_some_and(|path| path.is_file()));
+        assert!(retried.is_some_and(|backup| backup.name.ends_with(".db")));
 
         db.close().await;
         let _ = std::fs::remove_dir_all(dir);

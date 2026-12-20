@@ -22,7 +22,7 @@
 		<span class="kind">{item.kind}</span>
 		<span class="date">{formatDateTime(item.mtime)}</span>
 		<span class="muted">{formatSize(item.size)}</span>
-		<span class="name" title={item.path}>{item.name}</span>
+		<span class="name">{item.name}</span>
 		<button type="button" class="restore" onclick={onselect}>
 			<RotateCcw />
 			Restore

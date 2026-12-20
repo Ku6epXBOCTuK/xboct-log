@@ -40,7 +40,7 @@
 		detail = "";
 		try {
 			const result = await createBackup({});
-			settle("done", result.path);
+			settle("done", result.name);
 		} catch (error) {
 			settle("error", messageOf(error));
 		}

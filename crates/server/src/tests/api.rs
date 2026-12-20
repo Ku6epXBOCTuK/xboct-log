@@ -95,7 +95,7 @@ async fn health_reports_the_app_and_the_instance_id() {
 }
 
 #[tokio::test]
-async fn backup_returns_the_snapshot_path_and_replaces_it() {
+async fn backup_create_returns_details_without_the_server_path() {
     let app = test_app().await;
     sqlx::query("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
         .execute(app.state.db.pool())
@@ -106,13 +106,18 @@ async fn backup_returns_the_snapshot_path_and_replaces_it() {
         .await
         .unwrap();
 
-    let (status, headers, body) = app.post("/api/backup").await;
+    let (status, headers, body) = app.post("/api/backup_create").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, "content-type"), "application/json");
 
     let value: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(value["ok"], true);
-    let path = PathBuf::from(value["path"].as_str().unwrap());
+    assert!(value.get("path").is_none());
+    assert_eq!(value["kind"], "manual");
+    let name = value["name"].as_str().unwrap();
+    assert!(name.ends_with(".db"));
+    assert!(value["size"].as_u64().unwrap() > 0);
+    assert!(value["mtime"].is_string());
+    let path = app.state.config.data.backups().join("manual").join(name);
     assert!(path.exists());
 
     let snapshot = Db::open(&path).await.unwrap();
@@ -123,7 +128,7 @@ async fn backup_returns_the_snapshot_path_and_replaces_it() {
     assert_eq!(count, 1);
     snapshot.close().await;
 
-    let (status, _, _) = app.post("/api/backup").await;
+    let (status, _, _) = app.post("/api/backup_create").await;
     assert_eq!(status, StatusCode::OK);
 
     app.stop().await;

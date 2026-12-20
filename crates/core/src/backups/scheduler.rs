@@ -6,7 +6,7 @@ use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 use tracing::{info, warn};
 
 use super::backup::{file_name, run_backup};
-use crate::{BackupConfig, BackupKind, Db, Result};
+use crate::{BackupConfig, BackupFile, BackupKind, Db, Result};
 
 pub fn scheduled_for(config: &BackupConfig, now: DateTime<Local>) -> DateTime<Local> {
     let naive = now.date_naive().and_hms_opt(0, 0, 0);
@@ -37,7 +37,7 @@ pub async fn run_scheduled(
     dir: &Path,
     config: &BackupConfig,
     now: DateTime<Local>,
-) -> Result<Vec<PathBuf>> {
+) -> Result<Vec<BackupFile>> {
     if config.disabled {
         return Ok(Vec::new());
     }
@@ -53,7 +53,7 @@ pub async fn catch_up(
     dir: &Path,
     config: &BackupConfig,
     now: DateTime<Local>,
-) -> Result<Vec<PathBuf>> {
+) -> Result<Vec<BackupFile>> {
     if config.disabled || now < scheduled_for(config, now) {
         return Ok(Vec::new());
     }
@@ -143,8 +143,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(sunday.len(), 2);
-        assert!(sunday[0].ends_with("daily/xboct-log-2026-01-04.db"));
-        assert!(sunday[1].ends_with("weekly/xboct-log-2026-W01.db"));
+        assert_eq!(sunday[0].kind, BackupKind::Daily);
+        assert_eq!(sunday[0].name, "xboct-log-2026-01-04.db");
+        assert_eq!(sunday[1].kind, BackupKind::Weekly);
+        assert_eq!(sunday[1].name, "xboct-log-2026-W01.db");
 
         let monday = run_scheduled(&db, &dir.join("backups"), &config(), at(5, 3, 0))
             .await

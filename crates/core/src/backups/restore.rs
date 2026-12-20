@@ -10,25 +10,43 @@ use chrono::{DateTime, Local};
 use serde::Serialize;
 use sqlx::{Connection, Row, SqliteConnection, sqlite::SqliteConnectOptions};
 
-use crate::{AppError, BackupKind, Db, MissingEntity, RelativePath, Result};
+use crate::{AppError, BackupFile, BackupKind, Db, MissingEntity, RelativePath, Result};
 
 const SQLITE_HEADER: &[u8; 15] = b"SQLite format 3";
 
-pub struct BackupPath<'a>(&'a Path);
-
-impl<'a> BackupPath<'a> {
-    pub fn new(path: &'a Path) -> Self {
-        Self(path)
-    }
+struct BackupTarget<'a> {
+    kind: BackupKind,
+    name: &'a RelativePath,
 }
 
-impl fmt::Display for BackupPath<'_> {
+impl fmt::Display for BackupTarget<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}", self.0.display())
+        write!(
+            formatter,
+            "{}/{}",
+            self.kind.directory(),
+            self.name.as_path().display()
+        )
     }
 }
 
-impl MissingEntity for BackupPath<'_> {
+impl MissingEntity for BackupTarget<'_> {
+    const ENTITY: &'static str = "backup";
+}
+
+struct BackupFileLabel<'a>(&'a Path);
+
+impl fmt::Display for BackupFileLabel<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(name) = self.0.file_name() {
+            write!(formatter, "{}", name.to_string_lossy())
+        } else {
+            write!(formatter, "file")
+        }
+    }
+}
+
+impl MissingEntity for BackupFileLabel<'_> {
     const ENTITY: &'static str = "backup";
 }
 
@@ -41,19 +59,33 @@ pub struct SnapshotInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct RestoreOutcome {
     pub snapshot: SnapshotInfo,
-    #[serde(rename = "safetyPath")]
-    pub safety_path: String,
+    pub safety: BackupFile,
 }
 
-pub fn resolve_backup(dir: &Path, kind: BackupKind, name: &RelativePath) -> Result<PathBuf> {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct OfflineRestoreOutcome {
+    pub snapshot: SnapshotInfo,
+    pub safety: Option<BackupFile>,
+}
+
+fn resolve_backup(dir: &Path, kind: BackupKind, name: &RelativePath) -> Result<PathBuf> {
     if dir.as_os_str().is_empty() {
         return Err(BackupsError::DirectoryNotConfigured.into());
     }
     let path = name.resolve_under(&dir.join(kind.directory()));
     if !path.is_file() {
-        return Err(AppError::missing(&BackupPath::new(&path)));
+        return Err(AppError::missing(&BackupTarget { kind, name }));
     }
     Ok(path)
+}
+
+pub async fn inspect_backup(
+    dir: &Path,
+    kind: BackupKind,
+    name: &RelativePath,
+) -> Result<SnapshotInfo> {
+    let path = resolve_backup(dir, kind, name)?;
+    inspect_snapshot(&path).await
 }
 
 fn remove_optional_file(path: &Path) -> Result<()> {
@@ -114,15 +146,12 @@ fn drop_empty_sidecars(path: &Path) -> Result<()> {
     drop_sidecars(path)
 }
 
-pub async fn inspect_snapshot(path: &Path) -> Result<SnapshotInfo> {
+async fn inspect_snapshot(path: &Path) -> Result<SnapshotInfo> {
     if !path.is_file() {
-        return Err(AppError::missing(&BackupPath::new(path)));
+        return Err(AppError::missing(&BackupFileLabel(path)));
     }
     if !header_looks_like_database(path)? {
-        return Err(BackupsError::NotSqlite {
-            path: path.display().to_string(),
-        }
-        .into());
+        return Err(BackupsError::NotSqlite.into());
     }
 
     let mut connection = open_read_only(path).await?;
@@ -300,9 +329,9 @@ async fn copy_tables_inner(connection: &mut SqliteConnection) -> Result<()> {
     Ok(())
 }
 
-async fn copy_closed_database(db_path: &Path, dir: &Path, base: &str) -> Result<PathBuf> {
+async fn copy_closed_database(db_path: &Path, dir: &Path, base: &str) -> Result<BackupFile> {
     let db = Db::open(db_path).await?;
-    let copied = crate::backup::copy_database_unique(&db, dir, base).await;
+    let copied = crate::backup::copy_database_unique(&db, dir, base, BackupKind::Manual).await;
     db.close().await;
     copied
 }
@@ -312,21 +341,21 @@ pub async fn restore_snapshot_offline(
     db_path: &Path,
     backup_dir: &Path,
     now: DateTime<Local>,
-) -> Result<RestoreOutcome> {
+) -> Result<OfflineRestoreOutcome> {
     let snapshot = inspect_snapshot(source).await?;
 
     let staged = PathBuf::from(format!("{}.new", db_path.display()));
     stage_snapshot(source, &staged).await?;
 
-    let mut safety_path = String::new();
+    let mut safety = None;
     if db_path.is_file() {
         let manual_dir = backup_dir.join(BackupKind::Manual.directory());
         std::fs::create_dir_all(&manual_dir)?;
-        let safety = match copy_closed_database(db_path, &manual_dir, &safety_name(now)).await {
+        let saved = match copy_closed_database(db_path, &manual_dir, &safety_name(now)).await {
             Ok(safety) => safety,
             Err(error) => return Err(with_cleanup(error, remove_optional_file(&staged))),
         };
-        safety_path = safety.to_string_lossy().into_owned();
+        safety = Some(saved);
     }
 
     if let Err(error) = std::fs::rename(&staged, db_path) {
@@ -337,10 +366,7 @@ pub async fn restore_snapshot_offline(
     }
     drop_sidecars(db_path)?;
 
-    Ok(RestoreOutcome {
-        snapshot,
-        safety_path,
-    })
+    Ok(OfflineRestoreOutcome { snapshot, safety })
 }
 
 pub async fn restore_backup(
@@ -363,8 +389,9 @@ pub async fn restore_backup(
 
     let manual_dir = backup_dir.join(BackupKind::Manual.directory());
     std::fs::create_dir_all(&manual_dir)?;
-    let safety = crate::backup::copy_database_unique(db, &manual_dir, &safety_name(now)).await?;
-    let safety_path = safety.to_string_lossy().into_owned();
+    let safety =
+        crate::backup::copy_database_unique(db, &manual_dir, &safety_name(now), BackupKind::Manual)
+            .await?;
 
     let swapped = replace_contents(db, &staged).await;
     let cleanup = drop_sidecars(&staged).and_then(|()| remove_optional_file(&staged));
@@ -379,10 +406,7 @@ pub async fn restore_backup(
         .execute(db.pool())
         .await?;
 
-    Ok(RestoreOutcome {
-        snapshot,
-        safety_path,
-    })
+    Ok(RestoreOutcome { snapshot, safety })
 }
 
 #[cfg(test)]
@@ -446,9 +470,11 @@ mod tests {
 
         assert_eq!(outcome.snapshot.projects, 0);
         assert_eq!(project_count(&db_path).await, 0);
-        let safety = PathBuf::from(&outcome.safety_path);
-        assert!(safety.is_file());
-        assert_eq!(project_count(&safety).await, 1);
+        let safety = outcome.safety.expect("safety backup");
+        assert_eq!(safety.kind, BackupKind::Manual);
+        let safety_path = dir.join("backups/manual").join(&safety.name);
+        assert!(safety_path.is_file());
+        assert_eq!(project_count(&safety_path).await, 1);
         assert!(!dir.join("xboct-log.db.new").exists());
         assert!(!dir.join("xboct-log.db-wal").exists());
 
@@ -467,7 +493,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(outcome.safety_path.is_empty());
+        assert!(outcome.safety.is_none());
         assert_eq!(project_count(&db_path).await, 0);
 
         let _ = std::fs::remove_dir_all(dir);
@@ -566,12 +592,21 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert_eq!(
-            error.to_string(),
-            format!("not a SQLite database: {}", source.display())
-        );
+        assert_eq!(error.to_string(), "not a SQLite database");
+        assert!(!error.to_string().contains(&dir.display().to_string()));
         assert_eq!(std::fs::read(&db_path).unwrap(), b"kept");
 
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn missing_backup_error_uses_kind_and_name() {
+        let dir = xboct_log_test_support::scratch_dir("missing-backup");
+        let name = RelativePath::file("snapshot.db").unwrap();
+
+        let error = resolve_backup(&dir, BackupKind::Manual, &name).unwrap_err();
+
+        assert_eq!(error.message(), "backup manual/snapshot.db not found");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

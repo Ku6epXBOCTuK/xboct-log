@@ -14,7 +14,10 @@
 		Restored {outcome.snapshot.tasks} tasks from {outcome.snapshot.projects}
 		projects.
 	</p>
-	<p class="path">The database it replaced is saved as {outcome.safetyPath}.</p>
+	<p class="saved">
+		The database it replaced is saved as {outcome.safety.name} in the manual
+		backups.
+	</p>
 	<button type="button" onclick={ondismiss}>Dismiss</button>
 </div>
 
@@ -36,7 +39,7 @@
 		margin: 0;
 	}
 
-	.result .path {
+	.result .saved {
 		font-family: var(--ui-font-mono);
 		font-size: var(--ui-fs-xs);
 		overflow-wrap: anywhere;

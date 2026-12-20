@@ -1,14 +1,11 @@
 use crate::CommandOutcome;
 use schemars::JsonSchema;
-use xboct_log_core::OpsError;
-
-use std::path::PathBuf;
 
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use xboct_log_core::{
-    AppError, BackupKind, RelativePath, RestoreOutcome, Result, SnapshotInfo, inspect_snapshot,
-    list_backups, resolve_backup, restore_backup, run_backup,
+    AppError, BackupFile, BackupKind, OpsError, RelativePath, RestoreOutcome, Result, SnapshotInfo,
+    inspect_backup, list_backups, restore_backup, run_backup,
 };
 
 use crate::{EmptyInput, Kind};
@@ -29,13 +26,8 @@ pub struct TargetInput {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct BackupCreated {
-    pub path: PathBuf,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
 pub struct BackupList {
-    pub items: Vec<xboct_log_core::BackupFile>,
+    pub items: Vec<BackupFile>,
 }
 
 pub struct BackupCreate;
@@ -50,7 +42,7 @@ impl crate::Op for BackupCreate {
     const ACCESS: crate::OpAccess = crate::OpAccess::Admin;
 
     type Input = EmptyInput;
-    type Output = BackupCreated;
+    type Output = BackupFile;
 
     async fn run(
         ctx: &mut crate::Call<'_>,
@@ -58,15 +50,14 @@ impl crate::Op for BackupCreate {
     ) -> Result<CommandOutcome<Self::Output>> {
         crate::plain(async {
             let backup_dir = ctx.config.data.backups();
-            let path = run_backup(
+            run_backup(
                 &ctx.db,
                 &backup_dir,
                 &ctx.config.backup,
                 BackupKind::Manual,
                 Local::now(),
             )
-            .await?;
-            Ok(BackupCreated { path })
+            .await
         })
         .await
     }
@@ -121,8 +112,7 @@ impl crate::Op for BackupsInspect {
         crate::plain(async {
             let name = target_name(&input.name)?;
             let backup_dir = ctx.config.data.backups();
-            let path = resolve_backup(&backup_dir, input.kind, &name)?;
-            inspect_snapshot(&path).await
+            inspect_backup(&backup_dir, input.kind, &name).await
         })
         .await
     }

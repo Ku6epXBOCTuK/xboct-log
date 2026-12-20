@@ -121,47 +121,58 @@ pub async fn run_backup(
     config: &BackupConfig,
     kind: BackupKind,
     now: DateTime<Local>,
-) -> Result<PathBuf> {
+) -> Result<BackupFile> {
     let target_dir = dir.join(kind.directory());
     std::fs::create_dir_all(&target_dir)?;
     let base = file_name(kind, now);
-    let target = match kind {
+    let backup = match kind {
         BackupKind::Daily | BackupKind::Weekly => {
-            copy_database_once(db, &target_dir, &base).await?
+            copy_database_once(db, &target_dir, &base, kind).await?
         }
         BackupKind::Manual | BackupKind::Auto => {
-            copy_database_unique(db, &target_dir, &base).await?
+            copy_database_unique(db, &target_dir, &base, kind).await?
         }
     };
     if let Some(keep) = kind.keep(config) {
         prune(&target_dir, Some(keep))?;
     }
-    Ok(target)
+    Ok(backup)
 }
 
-async fn copy_database_once(db: &Db, dir: &Path, base: &str) -> Result<PathBuf> {
+async fn copy_database_once(
+    db: &Db,
+    dir: &Path,
+    base: &str,
+    kind: BackupKind,
+) -> Result<BackupFile> {
     let target = dir.join(base);
     if target.is_file() {
-        return Ok(target);
+        return backup_file(kind, dir, base);
     }
-    match copy_database(db, &target).await {
-        Ok(()) => Ok(target),
-        Err(_error) if target.is_file() => Ok(target),
+    match copy_database(db, dir, base).await {
+        Ok(()) => backup_file(kind, dir, base),
+        Err(_error) if target.is_file() => backup_file(kind, dir, base),
         Err(error) => Err(error),
     }
 }
 
-pub(crate) async fn copy_database_unique(db: &Db, dir: &Path, base: &str) -> Result<PathBuf> {
+pub(crate) async fn copy_database_unique(
+    db: &Db,
+    dir: &Path,
+    base: &str,
+    kind: BackupKind,
+) -> Result<BackupFile> {
     let mut attempt = 0_u32;
     loop {
-        let target = dir.join(candidate_name(base, attempt));
-        match copy_database(db, &target).await {
-            Ok(()) => return Ok(target),
+        let name = candidate_name(base, attempt);
+        let target = dir.join(&name);
+        match copy_database(db, dir, &name).await {
+            Ok(()) => return backup_file(kind, dir, &name),
             Err(_error) if target.is_file() => {
                 attempt = attempt
                     .checked_add(1)
                     .ok_or_else(|| BackupsError::NoFreeFileName {
-                        path: dir.join(base).display().to_string(),
+                        name: base.to_owned(),
                     })?;
             }
             Err(error) => return Err(error),
@@ -169,8 +180,9 @@ pub(crate) async fn copy_database_unique(db: &Db, dir: &Path, base: &str) -> Res
     }
 }
 
-pub async fn copy_database(db: &Db, target: &Path) -> Result<()> {
-    let temporary = temporary_path(target);
+async fn copy_database(db: &Db, dir: &Path, name: &str) -> Result<()> {
+    let target = dir.join(name);
+    let temporary = temporary_path(&target);
     let vacuum = sqlx::query("VACUUM INTO ?")
         .bind(temporary.to_string_lossy().into_owned())
         .execute(db.pool())
@@ -181,20 +193,19 @@ pub async fn copy_database(db: &Db, target: &Path) -> Result<()> {
             Ok(()) => Err(primary),
             Err(cleanup) => Err(BackupsError::CleanupFailed {
                 primary: Box::new(primary),
-                path: temporary.display().to_string(),
+                name: name.to_owned(),
                 cleanup,
             }
             .into()),
         };
     }
 
-    let linked = std::fs::hard_link(&temporary, target);
+    let linked = std::fs::hard_link(&temporary, &target);
     let cleanup = remove_optional(&temporary);
     match (linked, cleanup) {
         (Ok(()), Ok(())) => Ok(()),
         (Ok(()), Err(cleanup)) => Err(BackupsError::TemporaryNotRemoved {
-            target: target.display().to_string(),
-            temporary: temporary.display().to_string(),
+            name: name.to_owned(),
             cleanup,
         }
         .into()),
@@ -203,7 +214,7 @@ pub async fn copy_database(db: &Db, target: &Path) -> Result<()> {
             let primary = AppError::from(error);
             Err(BackupsError::CleanupFailed {
                 primary: Box::new(primary),
-                path: temporary.display().to_string(),
+                name: name.to_owned(),
                 cleanup,
             }
             .into())
@@ -215,9 +226,23 @@ pub async fn copy_database(db: &Db, target: &Path) -> Result<()> {
 pub struct BackupFile {
     pub kind: BackupKind,
     pub name: String,
-    pub path: PathBuf,
     pub size: u64,
     pub mtime: String,
+}
+
+fn backup_file(kind: BackupKind, dir: &Path, name: &str) -> Result<BackupFile> {
+    let metadata = std::fs::metadata(dir.join(name))?;
+    backup_item(kind, name, &metadata)
+}
+
+fn backup_item(kind: BackupKind, name: &str, metadata: &std::fs::Metadata) -> Result<BackupFile> {
+    let modified = metadata.modified()?;
+    Ok(BackupFile {
+        kind,
+        name: name.to_owned(),
+        size: metadata.len(),
+        mtime: iso_timestamp(modified),
+    })
 }
 
 pub fn list_backups(dir: &Path) -> Result<Vec<BackupFile>> {
@@ -244,14 +269,7 @@ pub fn list_backups(dir: &Path) -> Result<Vec<BackupFile>> {
             if !metadata.is_file() {
                 continue;
             }
-            let modified = metadata.modified()?;
-            files.push(BackupFile {
-                kind,
-                name,
-                path: entry.path(),
-                size: metadata.len(),
-                mtime: iso_timestamp(modified),
-            });
+            files.push(backup_item(kind, &name, &metadata)?);
         }
     }
     files.sort_by(|a, b| b.mtime.cmp(&a.mtime));
@@ -323,7 +341,7 @@ mod tests {
             .await
             .unwrap();
 
-        let path = run_backup(
+        let backup = run_backup(
             &db,
             &dir.join("backups"),
             &config(),
@@ -333,10 +351,9 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(
-            path,
-            dir.join("backups/manual/xboct-log-2026-01-04-031500.000.db")
-        );
+        assert_eq!(backup.kind, BackupKind::Manual);
+        assert_eq!(backup.name, "xboct-log-2026-01-04-031500.000.db");
+        let path = dir.join("backups/manual").join(&backup.name);
         assert!(path.exists());
 
         db.close().await;
@@ -364,9 +381,11 @@ mod tests {
             .await
             .unwrap();
 
-        assert_ne!(first, second);
-        assert!(first.is_file());
-        assert!(second.is_file());
+        assert_ne!(first.name, second.name);
+        let first_path = backups.join("manual").join(&first.name);
+        let second_path = backups.join("manual").join(&second.name);
+        assert!(first_path.is_file());
+        assert!(second_path.is_file());
         assert_eq!(list_backups(&backups).unwrap().len(), 2);
 
         db.close().await;
@@ -399,9 +418,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(first, second);
+        assert_eq!(first.name, second.name);
+        let path = backups.join("daily").join(&first.name);
         db.close().await;
-        let snapshot = Db::open(&first).await.unwrap();
+        let snapshot = Db::open(&path).await.unwrap();
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notes")
             .fetch_one(snapshot.pool())
             .await
@@ -443,9 +463,9 @@ mod tests {
 
         let backups = dir.join("backups");
         let now = at(2026, 1, 4, 3, 15, 0);
-        let mut paths = Vec::new();
+        let mut backups_saved = Vec::new();
         for _ in 0..5 {
-            paths.push(
+            backups_saved.push(
                 run_backup(&db, &backups, &config(), BackupKind::Manual, now)
                     .await
                     .unwrap(),
@@ -454,7 +474,8 @@ mod tests {
         stop.store(true, Ordering::SeqCst);
         writer.await.unwrap();
 
-        for path in paths {
+        for backup in backups_saved {
+            let path = backups.join("manual").join(&backup.name);
             let snapshot = Db::open(&path).await.unwrap();
             let verdict: String = sqlx::query_scalar("PRAGMA integrity_check")
                 .fetch_one(snapshot.pool())
